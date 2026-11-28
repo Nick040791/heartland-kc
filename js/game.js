@@ -3611,8 +3611,8 @@ function makeCarObject(spot) {
     driver: null,
     gunner: null,
     passengers: [],
-    /* Seated INSIDE Tank commander cupola hatch (turret-local) / Humvee roof turret ring (hull-local)! */
-    seatOffsetGunner: isTank ? [0.55, 1.18, 0.35] : [0, 0.68, 0.36],
+    /* Seated LOW & deep INSIDE Tank commander cupola hatch / Humvee roof turret ring behind the gun shield! */
+    seatOffsetGunner: isTank ? [0.55, 1.06, 0.44] : [0, 0.56, 0.44],
     seatOffsetPassenger: [0.55, 0.35, 0.45],
     onFire: false,
     wrecked: false
@@ -8948,7 +8948,7 @@ function updateCameraCar(dt) {
   if (player.cameraMode === '1p') {
     if (activeSeat === 'gunner') {
       const gp = getGunnerSeatWorldPos(car);
-      camera.position.set(gp.x + sx, gp.y + 1.56 + sy, gp.z);
+      camera.position.set(gp.x + sx, gp.y + 1.68 + sy, gp.z);
       camera.rotation.order = 'YXZ';
       camera.rotation.set(camPitch, camYaw, 0);
     } else if (isTank) {
