@@ -521,12 +521,14 @@ const DEFAULT_CONTROL_BINDINGS = {
   fire: { label: 'Fire', category: 'COMBAT', key: null, pad: { kind: 'button', index: 7 } },
   aim: { label: 'Aim', category: 'COMBAT', key: null, pad: { kind: 'button', index: 6 } },
   reload: { label: 'Reload', category: 'COMBAT', key: 'KeyR', pad: { kind: 'button', index: 2 } },
-  grenade: { label: 'Throw grenade', category: 'COMBAT', key: 'KeyG', pad: null },
+  grenade: { label: 'Throw grenade', category: 'COMBAT', key: 'KeyG', pad: { kind: 'button', index: 5, modifier: 8 } },
+  melee: { label: 'Melee', category: 'COMBAT', key: 'KeyX', pad: { kind: 'button', index: 11 } },
+  weaponReady: { label: 'Lower / raise weapon', category: 'COMBAT', key: 'KeyU', pad: { kind: 'button', index: 11, modifier: 8 } },
   weapon1: { label: 'Weapon slot 1', category: 'COMBAT', key: 'Digit1', pad: { kind: 'button', index: 4 } },
   weapon2: { label: 'Weapon slot 2', category: 'COMBAT', key: 'Digit2', pad: { kind: 'button', index: 5 } },
-  weapon3: { label: 'Weapon slot 3', category: 'COMBAT', key: 'Digit3', pad: null },
-  weapon4: { label: 'Weapon slot 4', category: 'COMBAT', key: 'Digit4', pad: null },
-  weapon5: { label: 'Weapon slot 5', category: 'COMBAT', key: 'Digit5', pad: null },
+  weapon3: { label: 'Weapon slot 3', category: 'COMBAT', key: 'Digit3', pad: { kind: 'button', index: 4, modifier: 8 } },
+  weapon4: { label: 'Weapon slot 4', category: 'COMBAT', key: 'Digit4', pad: { kind: 'button', index: 2, modifier: 8 } },
+  weapon5: { label: 'Weapon slot 5', category: 'COMBAT', key: 'Digit5', pad: { kind: 'button', index: 3, modifier: 8 } },
   vehicleAim: { label: 'Vehicle aim', category: 'VEHICLES', key: null, pad: { kind: 'button', index: 4 } },
   vehicleFire: { label: 'Vehicle fire', category: 'VEHICLES', key: null, pad: { kind: 'button', index: 5 } },
   throttle: { label: 'Throttle / helicopter lift', category: 'VEHICLES', key: 'KeyW', pad: { kind: 'button', index: 7 } },
@@ -538,16 +540,16 @@ const DEFAULT_CONTROL_BINDINGS = {
   camera: { label: 'Change camera', category: 'ACTIONS', key: 'KeyV', pad: { kind: 'button', index: 13 } },
   zoomIn: { label: 'Zoom in', category: 'ACTIONS', key: 'KeyB', pad: { kind: 'button', index: 15 } },
   zoomOut: { label: 'Zoom out', category: 'ACTIONS', key: null, pad: { kind: 'button', index: 14 } },
-  nightVision: { label: 'Night vision', category: 'ACTIONS', key: 'KeyI', pad: null },
-  thermal: { label: 'Thermal vision', category: 'ACTIONS', key: 'KeyO', pad: null },
-  weather: { label: 'Cycle weather', category: 'ACTIONS', key: 'KeyN', pad: null },
-  timeOfDay: { label: 'Advance time', category: 'ACTIONS', key: 'KeyK', pad: null },
-  liveEvent: { label: 'Live event', category: 'ACTIONS', key: 'KeyJ', pad: null },
-  roleplayMenu: { label: 'Roleplay menu', category: 'ACTIONS', key: 'KeyH', pad: null },
-  callCrew: { label: 'Call vehicle crew', category: 'ACTIONS', key: 'KeyZ', pad: null },
-  mapOrMute: { label: 'Battlefield map / mute', category: 'ACTIONS', key: 'KeyM', pad: null },
-  voiceMode: { label: 'Voice mode', category: 'ACTIONS', key: 'KeyY', pad: { kind: 'button', index: 8 } },
-  voicePushToTalk: { label: 'Push to talk', category: 'ACTIONS', key: 'KeyT', pad: null },
+  nightVision: { label: 'Night vision', category: 'ACTIONS', key: 'KeyI', pad: { kind: 'button', index: 12, modifier: 8 } },
+  thermal: { label: 'Thermal vision', category: 'ACTIONS', key: 'KeyO', pad: { kind: 'button', index: 13, modifier: 8 } },
+  weather: { label: 'Cycle weather', category: 'ACTIONS', key: 'KeyN', pad: { kind: 'button', index: 14, modifier: 8 } },
+  timeOfDay: { label: 'Advance time', category: 'ACTIONS', key: 'KeyK', pad: { kind: 'button', index: 15, modifier: 8 } },
+  liveEvent: { label: 'Live event', category: 'ACTIONS', key: 'KeyJ', pad: { kind: 'button', index: 0, modifier: 8 } },
+  roleplayMenu: { label: 'Roleplay menu', category: 'ACTIONS', key: 'KeyH', pad: { kind: 'button', index: 1, modifier: 8 } },
+  callCrew: { label: 'Call vehicle crew', category: 'ACTIONS', key: 'KeyZ', pad: { kind: 'button', index: 10, modifier: 8 } },
+  mapOrMute: { label: 'Battlefield map / mute', category: 'ACTIONS', key: 'KeyM', pad: { kind: 'button', index: 9, modifier: 8 } },
+  voiceMode: { label: 'Voice mode', category: 'ACTIONS', key: 'KeyY', pad: { kind: 'button', index: 6, modifier: 8 } },
+  voicePushToTalk: { label: 'Push to talk', category: 'ACTIONS', key: 'KeyT', pad: { kind: 'button', index: 7, modifier: 8 } },
   pause: { label: 'Pause', category: 'MENUS', key: 'Escape', pad: { kind: 'button', index: 9 } },
   uiConfirm: { label: 'Menu confirm', category: 'MENUS', key: 'Enter', pad: { kind: 'button', index: 0 } },
   uiBack: { label: 'Menu back', category: 'MENUS', key: 'Escape', pad: { kind: 'button', index: 1 } },
@@ -558,7 +560,8 @@ const DEFAULT_CONTROL_BINDINGS = {
 };
 
 function isValidPadBinding(binding) {
-  return binding === null || (binding && (
+  return binding === null || (binding && (binding.modifier === undefined ||
+    (Number.isInteger(binding.modifier) && binding.modifier >= 0 && binding.modifier < 32 && binding.modifier !== binding.index)) && (
     (binding.kind === 'button' && Number.isInteger(binding.index) && binding.index >= 0 && binding.index < 32) ||
     (binding.kind === 'axis' && Number.isInteger(binding.index) && binding.index >= 0 && binding.index < 8 && (binding.direction === -1 || binding.direction === 1))
   ));
@@ -581,7 +584,9 @@ function loadControlBindings() {
     const key = binding.key === null || (typeof binding.key === 'string' && binding.key.length <= 32)
       ? binding.key
       : defaults.key;
-    const pad = isValidPadBinding(binding.pad)
+    const legacyDefault = defaults.pad && defaults.pad.modifier === 8 &&
+      (binding.pad === null || (id === 'voiceMode' && binding.pad && binding.pad.kind === 'button' && binding.pad.index === 8 && binding.pad.modifier === undefined));
+    const pad = !legacyDefault && isValidPadBinding(binding.pad)
       ? (binding.pad && { ...binding.pad })
       : (defaults.pad && { ...defaults.pad });
     return [id, { ...defaults, key, pad }];
@@ -626,12 +631,13 @@ function formatControlKey(code) {
 
 function formatControlPad(binding) {
   if (!binding) return 'UNBOUND';
+  const buttons = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D-PAD ↑', 'D-PAD ↓', 'D-PAD ←', 'D-PAD →'];
+  const modifier = binding.modifier === undefined ? '' : `${buttons[binding.modifier] || `BUTTON ${binding.modifier + 1}`} + `;
   if (binding.kind === 'axis') {
     const axis = ['LS X', 'LS Y', 'RS X', 'RS Y', 'AXIS 5', 'AXIS 6', 'AXIS 7', 'AXIS 8'][binding.index] || `AXIS ${binding.index + 1}`;
-    return `${axis} ${binding.direction < 0 ? '−' : '+'}`;
+    return `${modifier}${axis} ${binding.direction < 0 ? '−' : '+'}`;
   }
-  const buttons = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D-PAD ↑', 'D-PAD ↓', 'D-PAD ←', 'D-PAD →'];
-  return buttons[binding.index] || `BUTTON ${binding.index + 1}`;
+  return modifier + (buttons[binding.index] || `BUTTON ${binding.index + 1}`);
 }
 
 function renderControlSettings() {
@@ -748,8 +754,8 @@ const G = {
 const WEAPONS = [
   { name: '9MM PISTOL', slot: '01', mag: 12, damage: 42, rate: 0.17, spread: 0.011, adsSpread: 0.0035, moveSpread: 0.022, range: 110, falloff: 0.55, recoil: 0.013, recoilH: 0.005, reload: 1.25, sound: 'pistol', headMult: 2.8, torsoMult: 0.88, limbMult: 0.45 },
   { name: 'VECTOR CARBINE', slot: '02', mag: 24, damage: 55, rate: 0.095, spread: 0.007, adsSpread: 0.002, moveSpread: 0.016, range: 175, falloff: 0.72, recoil: 0.0085, recoilH: 0.0038, reload: 1.6, sound: 'rifle', headMult: 2.8, torsoMult: 0.95, limbMult: 0.50 },
-  { name: 'PUMP SHOTGUN', slot: '03', mag: 8, damage: 240, rate: 0.82, spread: 0.026, adsSpread: 0.018, moveSpread: 0.04, range: 48, falloff: 0.18, recoil: 0.024, recoilH: 0.010, reload: 2.2, sound: 'rifle', headMult: 2.2, torsoMult: 0.95, limbMult: 0.65, pellets: 8 },
-  { name: 'SNIPER RIFLE', slot: '04', mag: 5, damage: 118, rate: 0.85, spread: 0.0012, adsSpread: 0.0003, moveSpread: 0.010, range: 300, falloff: 0.88, recoil: 0.025, recoilH: 0.007, reload: 2.6, sound: 'rifle', headMult: 3.5, torsoMult: 0.96, limbMult: 0.55, scoped: true }
+  { name: 'PUMP SHOTGUN', slot: '03', mag: 8, damage: 240, rate: 0.82, spread: 0.026, adsSpread: 0.018, moveSpread: 0.04, range: 48, falloff: 0.18, recoil: 0.024, recoilH: 0.010, reload: 2.2, sound: 'shotgun', headMult: 2.2, torsoMult: 0.95, limbMult: 0.65, pellets: 8 },
+  { name: 'SNIPER RIFLE', slot: '04', mag: 5, damage: 118, rate: 0.85, spread: 0.0012, adsSpread: 0.0003, moveSpread: 0.010, range: 300, falloff: 0.88, recoil: 0.025, recoilH: 0.007, reload: 2.6, sound: 'sniper', headMult: 3.5, torsoMult: 0.96, limbMult: 0.55, scoped: true }
 ];
 
 const BF_WEAPONS = [
@@ -757,7 +763,7 @@ const BF_WEAPONS = [
   { ...WEAPONS[1], name: 'M4A1 CARBINE', mag: 30, damage: 36, rate: 0.09, spread: 0.008, range: 190, reload: 1.7 },
   { ...WEAPONS[2], name: 'AK-47 ASSAULT RIFLE', mag: 30, damage: 43, rate: 0.12, spread: 0.012, adsSpread: 0.004, moveSpread: 0.022, range: 175, falloff: 0.68, recoil: 0.012, reload: 1.9, pellets: 1 },
   { ...WEAPONS[3], name: 'M24 MARKSMAN RIFLE', mag: 5, damage: 118 },
-  { name: 'RPG-7 ROCKET LAUNCHER', slot: '05', mag: 3, damage: 190, rate: 0.9, spread: 0, adsSpread: 0, moveSpread: 0, range: 220, falloff: 0.72, recoil: 0.065, recoilH: 0.02, reload: 2.8, sound: 'rifle', headMult: 1, torsoMult: 1, limbMult: 1, kind: 'rocket', blastRadius: 9.5 }
+  { name: 'RPG-7 ROCKET LAUNCHER', slot: '05', mag: 3, damage: 190, rate: 0.9, spread: 0, adsSpread: 0, moveSpread: 0, range: 220, falloff: 0.72, recoil: 0.065, recoilH: 0.02, reload: 2.8, sound: 'rocket', headMult: 1, torsoMult: 1, limbMult: 1, kind: 'rocket', blastRadius: 9.5 }
 ];
 
 function getWeaponSpec(index = state.weapon) {
@@ -894,6 +900,8 @@ const state = {
   recoilPitch: 0,
   recoilYaw: 0,
   muzzleTimer: 0,
+  weaponLowered: false,
+  meleeTimer: 0,
   hornTimer: 0,
   kills: 0,
   contracts: 0,
@@ -1887,7 +1895,7 @@ function buildSniperView() {
   gunBox(g, 0.03, 0.03, 0.34, dark, -0.08, -0.08, -0.95);
   gunBox(g, 0.03, 0.03, 0.34, dark, 0.08, -0.08, -0.95);
   /* Magazine, Grip & Hands */
-  gunBox(g, 0.10, 0.22, 0.18, dark, 0, -0.18, -0.26);
+  const magazine = gunBox(g, 0.10, 0.22, 0.18, dark, 0, -0.18, -0.26);
   gunBox(g, 0.12, 0.24, 0.16, dark, 0, -0.20, 0.08, -0.18);
   gunBox(g, 0.17, 0.17, 0.24, skin, 0.01, -0.20, 0.10, -0.1);
   gunBox(g, 0.20, 0.20, 0.54, sleeve, 0.04, -0.34, 0.45, 0.09);
@@ -1898,7 +1906,7 @@ function buildSniperView() {
     adsPos: new THREE.Vector3(0.0, -0.205, -0.62),
     baseRot: new THREE.Euler(0.012, 0.15, 0.008),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
-    flash, muzzle
+    flash, muzzle, magazine
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
@@ -1932,19 +1940,20 @@ function buildBattlefieldPistolView(camo) {
   const slide = new THREE.MeshStandardMaterial({ color: 0x73796f, roughness: 0.4, metalness: 0.68, flatShading: true });
   const grip = new THREE.MeshStandardMaterial({ map: camo, color: 0xb9b7a5, roughness: 0.9, flatShading: true });
   const glove = new THREE.MeshStandardMaterial({ color: 0x8c8068, roughness: 0.95, flatShading: true });
-  gunBox(g, 0.15, 0.13, 0.49, slide, 0, 0.04, -0.18);
+  const slideMesh = gunBox(g, 0.15, 0.13, 0.49, slide, 0, 0.04, -0.18);
   gunBox(g, 0.11, 0.035, 0.36, metal, 0, 0.125, -0.21);
   gunCylinder(g, 0.033, 0.12, metal, 0, 0.04, -0.48);
   gunBox(g, 0.14, 0.16, 0.16, grip, 0, -0.12, 0.08, -0.16);
-  gunBox(g, 0.045, 0.12, 0.09, metal, 0, -0.24, 0.09);
+  const magazine = gunBox(g, 0.045, 0.12, 0.09, metal, 0, -0.24, 0.09);
   gunBox(g, 0.12, 0.035, 0.05, metal, 0, -0.02, 0.055);
   gunBox(g, 0.035, 0.04, 0.035, metal, 0, 0.12, -0.42);
   gunBox(g, 0.025, 0.035, 0.03, slide, 0, 0.12, 0.02);
+  for (let i = 0; i < 4; i++) gunBox(g, 0.006, 0.065, 0.012, metal, 0.077, 0.05, 0.01 - i * 0.027, -0.25);
   gunBox(g, 0.17, 0.15, 0.2, glove, 0, -0.19, 0.2);
   gunBox(g, 0.18, 0.18, 0.34, glove, 0.03, -0.33, 0.4);
   const muzzle = new THREE.Vector3(0, 0.04, -0.53);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.34, -0.225, -1), adsPos: new THREE.Vector3(0, -0.11, -0.8), baseRot: new THREE.Euler(0.02, 0.2, 0.02), adsRot: new THREE.Euler(), flash, muzzle };
+  g.userData = { basePos: new THREE.Vector3(0.34, -0.225, -1), adsPos: new THREE.Vector3(0, -0.11, -0.8), baseRot: new THREE.Euler(0.02, 0.2, 0.02), adsRot: new THREE.Euler(), flash, muzzle, magazine, slideMesh };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
   g.scale.setScalar(0.55);
@@ -1960,7 +1969,7 @@ function buildBattlefieldM4View(camo) {
   gunBox(g, 0.12, 0.13, 0.17, metal, 0, 0.02, 0.11);
   gunBox(g, 0.15, 0.14, 0.32, metal, 0, 0.045, -0.13);
   gunBox(g, 0.08, 0.2, 0.16, polymer, 0, -0.16, -0.08, -0.16);
-  gunBox(g, 0.11, 0.28, 0.12, metal, 0, -0.2, -0.24, -0.08);
+  const magazine = gunBox(g, 0.11, 0.28, 0.12, metal, 0, -0.2, -0.24, -0.08);
   gunBox(g, 0.09, 0.07, 0.38, metal, 0, 0.035, -0.48);
   gunCylinder(g, 0.027, 0.54, metal, 0, 0.035, -0.91);
   gunBox(g, 0.045, 0.055, 0.16, metal, 0, 0.035, -1.24);
@@ -1969,11 +1978,13 @@ function buildBattlefieldM4View(camo) {
   gunBox(g, 0.06, 0.1, 0.23, metal, 0, 0.145, -0.3);
   gunBox(g, 0.15, 0.12, 0.3, polymer, 0, -0.16, -0.43);
   for (let i = 0; i < 5; i++) gunBox(g, 0.018, 0.025, 0.035, metal, 0.086, 0.04, -0.34 - i * 0.07);
+  for (let i = 0; i < 4; i++) gunBox(g, 0.1, 0.018, 0.025, metal, 0, 0.09, -0.37 - i * 0.075);
+  gunBox(g, 0.16, 0.035, 0.04, metal, 0, 0.015, 0.52);
   gunBox(g, 0.18, 0.16, 0.24, glove, 0.015, -0.17, 0.13);
   gunBox(g, 0.19, 0.19, 0.45, glove, 0.04, -0.33, 0.44, 0.08);
   const muzzle = new THREE.Vector3(0, 0.035, -1.28);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.12), adsPos: new THREE.Vector3(0, -0.145, -0.84), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle };
+  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.12), adsPos: new THREE.Vector3(0, -0.145, -0.84), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
   g.scale.setScalar(0.52);
@@ -1996,12 +2007,18 @@ function buildBattlefieldAKView(camo) {
   gunBox(g, 0.04, 0.1, 0.06, metal, 0, 0.15, -0.86);
   gunBox(g, 0.035, 0.085, 0.055, metal, 0, 0.15, -0.15);
   gunBox(g, 0.1, 0.22, 0.13, polymer, 0, -0.15, -0.01, -0.18);
-  gunBox(g, 0.11, 0.26, 0.18, metal, 0, -0.32, -0.17, -0.28);
+  const magazine = new THREE.Group();
+  magazine.position.set(0, -0.22, -0.17);
+  gunBox(magazine, 0.11, 0.15, 0.18, metal, 0, 0, 0, -0.16);
+  gunBox(magazine, 0.105, 0.16, 0.17, metal, 0, -0.14, 0.035, -0.40);
+  g.add(magazine);
+  gunBox(g, 0.035, 0.035, 0.12, metal, 0.09, 0.08, 0.03);
+  gunBox(g, 0.14, 0.025, 0.035, metal, 0, 0.02, 0.56);
   gunBox(g, 0.18, 0.16, 0.27, glove, 0.01, -0.17, 0.11);
   gunBox(g, 0.2, 0.2, 0.48, glove, 0.04, -0.33, 0.45, 0.08);
   const muzzle = new THREE.Vector3(0, 0.045, -1.57);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.14), adsPos: new THREE.Vector3(0, -0.145, -0.86), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle };
+  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.14), adsPos: new THREE.Vector3(0, -0.145, -0.86), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
   g.scale.setScalar(0.5);
@@ -2039,7 +2056,7 @@ function buildBattlefieldRPGView(camo) {
     adsPos: new THREE.Vector3(0, -0.16, -0.88),
     baseRot: new THREE.Euler(0.015, 0.17, 0.01),
     adsRot: new THREE.Euler(),
-    flash,
+    flash, rocket: warheadShape,
     muzzle: new THREE.Vector3(0, 0.02, -1.34)
   };
   g.position.copy(g.userData.basePos);
@@ -2063,6 +2080,19 @@ function setupWeapons() {
     buildSniperView(),
     buildBattlefieldRPGView(camo)
   );
+  const glove = new THREE.MeshStandardMaterial({ color: 0x8c8068, roughness: 0.95, flatShading: true });
+  const sleeve = new THREE.MeshStandardMaterial({ map: camo, color: 0xc3c1a8, roughness: 0.9, flatShading: true });
+  for (let i = 0; i < battlefieldWeaponGroups.length; i++) {
+    const g = battlefieldWeaponGroups[i];
+    const support = new THREE.Group();
+    support.position.set(-0.09, -0.13, i === 0 ? 0.10 : i === 4 ? -0.43 : -0.52);
+    gunBox(support, 0.16, 0.14, 0.20, glove, 0, 0, 0);
+    gunBox(support, 0.17, 0.17, 0.46, sleeve, -0.06, -0.12, 0.27, 0.12, -0.24);
+    g.add(support);
+    g.userData.supportHand = support;
+    g.userData.supportBase = support.position.clone();
+    if (g.userData.magazine) g.userData.magazineBase = g.userData.magazine.position.clone();
+  }
   for (const g of weaponGroups.concat(battlefieldWeaponGroups)) {
     g.visible = false;
     weaponRoot.add(g);
@@ -2260,6 +2290,23 @@ function setupCarCockpit() {
   gunBox(consoleGroup, 0.042, 0.036, 0.055, leatherMat, -0.02, -0.08, 0.14);
   g.add(consoleGroup);
 
+  const humveeInterior = new THREE.Group();
+  const militaryPanel = new THREE.MeshStandardMaterial({ color: 0x454d3b, roughness: 0.9, metalness: 0.2, flatShading: true });
+  const militaryDark = new THREE.MeshStandardMaterial({ color: 0x252b24, roughness: 0.88, metalness: 0.2, flatShading: true });
+  gunBox(humveeInterior, 0.38, 0.20, 0.09, militaryPanel, 0.34, -0.23, -0.66);
+  gunBox(humveeInterior, 0.28, 0.09, 0.025, militaryDark, 0.34, -0.19, -0.605);
+  for (const x of [0.23, 0.30, 0.37, 0.44]) {
+    gunBox(humveeInterior, 0.035, 0.025, 0.012, chromeMat, x, -0.19, -0.588);
+  }
+  gunBox(humveeInterior, 0.22, 0.16, 0.35, militaryDark, 0.34, -0.43, -0.53);
+  gunBox(humveeInterior, 0.11, 0.045, 0.02, needleRedMat, 0.34, -0.30, -0.60);
+  gunBox(humveeInterior, 0.08, 0.64, 0.09, militaryPanel, -0.52, 0.06, -0.69, -0.2, 0, -0.08);
+  gunBox(humveeInterior, 0.08, 0.64, 0.09, militaryPanel, 1.0, 0.06, -0.75, -0.2, 0, 0.08);
+  gunBox(humveeInterior, 0.055, 0.52, 0.08, militaryPanel, 0.25, 0.10, -0.83, -0.18);
+  gunBox(humveeInterior, 1.5, 0.08, 0.12, militaryPanel, 0.24, 0.36, -0.70);
+  humveeInterior.visible = false;
+  g.add(humveeInterior);
+
   /* 6. Steering Column, 3-Spoke Steering Wheel & Driver Hands */
   const steeringCol = new THREE.Group();
   steeringCol.position.set(clusterX, -0.235, -0.52);
@@ -2324,6 +2371,8 @@ function setupCarCockpit() {
     group: g,
     hoodMat,
     policeStripe,
+    consoleGroup,
+    humveeInterior,
     skinMat,
     sleeveMat,
     wheelPivot,
@@ -2339,7 +2388,8 @@ function setupCarCockpit() {
     wiperPhase: 0,
     canvasTimer: 0,
     lastCarColor: -1,
-    lastIsPolice: null
+    lastIsPolice: null,
+    lastIsHumvee: null
   };
 }
 
@@ -2504,14 +2554,22 @@ function updateCarCockpitView(dt) {
   }
 
   const car = activeVehicle;
+  const isHumvee = car.style === 'humvee';
+  carCockpit.humveeInterior.visible = isHumvee;
+  carCockpit.consoleGroup.visible = !isHumvee;
   /* Sync exterior hood paint color with the active vehicle */
   const desiredColor = car.isPolice ? 0x182030 : (car.color || 0xa32b2b);
-  if (carCockpit.lastCarColor !== desiredColor || carCockpit.lastIsPolice !== car.isPolice) {
+  if (carCockpit.lastCarColor !== desiredColor || carCockpit.lastIsPolice !== car.isPolice || carCockpit.lastIsHumvee !== isHumvee) {
     carCockpit.lastCarColor = desiredColor;
     carCockpit.lastIsPolice = car.isPolice;
+    carCockpit.lastIsHumvee = isHumvee;
     carCockpit.hoodMat.color.setHex(desiredColor);
     carCockpit.policeStripe.visible = !!car.isPolice;
     syncCockpitDriverColors();
+    if (isHumvee) {
+      carCockpit.sleeveMat.color.setHex(0x505c40);
+      carCockpit.skinMat.color.setHex(0x252b24);
+    }
   }
 
   /* Steering wheel & hands rotation */
@@ -2567,14 +2625,16 @@ function updateWeaponView(dt) {
   const aimingInVehicle = !!activeVehicle && !hasVehWep && (player.aiming || pointer.aiming || pointer.firing || gamepadState.vehAim || gamepadState.vehFire || isControlDown('vehicleAim') || isControlDown('vehicleFire'));
   const activeWeaponGroups = G.gameMode === 'bf' ? battlefieldWeaponGroups : weaponGroups;
   const inactiveWeaponGroups = G.gameMode === 'bf' ? weaponGroups : battlefieldWeaponGroups;
-  const show = G.mode === 'playing' && player.cameraMode === '1p' && !!activeWeaponGroups.length && (!activeVehicle || aimingInVehicle);
+  const show = G.mode === 'playing' && player.cameraMode === '1p' && !player.climbing && !!activeWeaponGroups.length && (!activeVehicle || aimingInVehicle);
   const w = getWeaponSpec();
-  const scopedAiming = show && (player.aiming || pointer.aiming || gamepadState.aim || isControlDown('aim')) && weaponHasScope(w);
+  const scopedAiming = show && player.aiming && player.adsBlend > 0.88 && weaponHasScope(w);
   const scopeView = $('scope-view');
   if (scopeView) {
     scopeView.classList.toggle('hidden', !scopedAiming);
     scopeView.setAttribute('aria-hidden', String(!scopedAiming));
   }
+  const scopeEl = $('scope-overlay');
+  if (scopeEl) scopeEl.classList.add('hidden');
   weaponRoot.visible = show && !scopedAiming;
   if (!show || scopedAiming) {
     state.recoilPitch *= Math.exp(-dt * 13);
@@ -2615,16 +2675,36 @@ function updateWeaponView(dt) {
   const ry = lerp(ud.baseRot.y, ud.adsRot.y, player.adsBlend) + sb * 0.58;
   const rz = lerp(ud.baseRot.z, ud.adsRot.z, player.adsBlend) + sb * 0.28;
   const equipDip = player.equipBlend * player.equipBlend;
+  player.loweredBlend = lerp(player.loweredBlend || 0, !activeVehicle && state.weaponLowered ? 1 : 0, 1 - Math.exp(-dt * 10));
+  const lowered = player.loweredBlend;
+  const meleeSwing = state.meleeTimer > 0 ? Math.sin((1 - state.meleeTimer / 0.6) * Math.PI) : 0;
+  if (ud.magazineBase) {
+    ud.magazine.position.copy(ud.magazineBase);
+    ud.magazine.position.y -= dip * 0.18;
+  }
+  if (ud.slideMesh) ud.slideMesh.position.z = -0.18 + kick * 0.055;
+  if (ud.rocket) ud.rocket.visible = state.ammo[state.weapon] > 0 || (state.reloading && reloadProgress > 0.55);
+  if (ud.supportHand) {
+    const support = ud.supportHand;
+    support.position.copy(ud.supportBase);
+    if (ud.magazineBase && state.reloading) {
+      const reach = Math.min(1, dip * 2);
+      support.position.lerp(new THREE.Vector3(ud.magazine.position.x - 0.09, ud.magazine.position.y - 0.04, ud.magazine.position.z), reach);
+    } else if (ud.rocket && state.reloading) {
+      support.position.lerp(new THREE.Vector3(-0.09, -0.07, -0.95), dip);
+    }
+    support.rotation.z = dip * 0.22;
+  }
 
   g.position.set(
-    bx + gaitX + idleBreatheX + (player.swayX || 0) * adsDamp + player.leanAmount * 0.032,
-    by - dip * 0.28 - equipDip * 0.22 - walkY + idleBreatheY + (player.swayY || 0) * adsDamp,
-    bz + kick * 0.085 + dip * 0.06
+    bx + gaitX + idleBreatheX + (player.swayX || 0) * adsDamp + player.leanAmount * 0.032 + meleeSwing * 0.12,
+    by - dip * 0.28 - equipDip * 0.22 - walkY + idleBreatheY + (player.swayY || 0) * adsDamp - lowered * 0.20 + meleeSwing * 0.08,
+    bz + kick * 0.085 + dip * 0.06 - meleeSwing * 0.24
   );
   g.rotation.set(
-    rx - kick * 0.068 + dip * 0.62 - equipDip * 0.45 + walk * 0.005 + (player.swayY || 0) * 1.4 * adsDamp,
-    ry + gaitX * 0.45 + dip * 0.18 + (player.swayX || 0) * 1.6 * adsDamp,
-    rz + dip * 0.2 + gaitX * 0.18 - player.leanAmount * 0.18 - (player.swayX || 0) * 0.9 * adsDamp
+    rx - kick * 0.10 + dip * 0.62 - equipDip * 0.45 + walk * 0.005 + (player.swayY || 0) * 1.4 * adsDamp - lowered * 0.45 + meleeSwing * 0.28,
+    ry + gaitX * 0.45 + dip * 0.18 + (player.swayX || 0) * 1.6 * adsDamp - meleeSwing * 0.60,
+    rz + dip * 0.2 + gaitX * 0.18 - player.leanAmount * 0.18 - (player.swayX || 0) * 0.9 * adsDamp - meleeSwing * 0.40
   );
 
   const flash = ud.flash;
@@ -2639,15 +2719,6 @@ function updateWeaponView(dt) {
   state.recoilPitch *= Math.exp(-dt * 13);
   state.recoilYaw *= Math.exp(-dt * 13);
 
-  /* Scope overlay for scoped weapons / scope attachment */
-  const scopeEl = $('scope-overlay');
-  if (scopeEl) {
-    const aiming = player.aiming || pointer.aiming || gamepadState.aim;
-    const hasScopeAtt = player.attachments.indexOf('scope') !== -1;
-    const isSniper = (state.weapon === 3);
-    const showScope = G.mode === 'playing' && aiming && (hasScopeAtt || isSniper) && !activeVehicle;
-    scopeEl.classList.toggle('hidden', !showScope);
-  }
 }
 
 /* ============================================================
@@ -5873,6 +5944,7 @@ function launchPlayerRocket(w) {
   state.ammo[state.weapon]--;
   state.fireTimer = w.rate;
   state.muzzleTimer = 0.08;
+  if (KC.multiplayer) KC.multiplayer.broadcastWeaponFire();
   state.recoilPitch += w.recoil;
   player.recoilPitch += w.recoil * 0.82;
   player.shake = Math.max(player.shake, 0.22);
@@ -5937,8 +6009,42 @@ function updatePlayerRockets(dt) {
   }
 }
 
+function toggleWeaponReady() {
+  if (G.mode !== 'playing' || activeVehicle || state.reloading || player.climbing) return;
+  state.weaponLowered = !state.weaponLowered;
+  if (state.weaponLowered) player.aiming = false;
+  notify('WEAPON', state.weaponLowered ? 'WEAPON LOWERED' : 'WEAPON READY');
+}
+
+function tryMelee() {
+  if (G.mode !== 'playing' || activeVehicle || player.climbing || state.reloading || state.meleeTimer > 0) return;
+  state.meleeTimer = 0.6;
+  const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const origin = new THREE.Vector3(player.pos.x, player.pos.y + player.currentEye, player.pos.z);
+  let target = null;
+  let nearest = 2.0;
+  for (const actor of thugs.concat(cops, peds, allies)) {
+    if (!actor.alive || (G.gameMode === 'bf' && actor.team === PLAYER_TEAM)) continue;
+    const pos = actor.group.position;
+    const offset = new THREE.Vector3(pos.x - player.pos.x, 0, pos.z - player.pos.z);
+    const distance = offset.length();
+    if (distance < 0.01 || distance >= nearest || offset.dot(forward) / distance < 0.65) continue;
+    const hitPoint = new THREE.Vector3(pos.x, pos.y + 1.1, pos.z);
+    if (!hasLineOfSight(origin, hitPoint)) continue;
+    target = actor;
+    nearest = distance;
+  }
+  G.sound.melee(!!target);
+  triggerGamepadRumble(target ? 0.4 : 0.15, 85);
+  if (target) {
+    const pos = target.group.position;
+    damageActor(target, 55, new THREE.Vector3(pos.x, pos.y + 1.1, pos.z), false, 'torso');
+  }
+}
+
 function tryShoot() {
   if (G.mode !== 'playing') return;
+  if (!activeVehicle && (player.climbing || state.weaponLowered || state.meleeTimer > 0)) return;
   const canShootInVehicle = !!activeVehicle && !hasNativeWeapons(activeVehicle);
   if (activeVehicle && !canShootInVehicle) return;
   if (state.reloading) return;
@@ -5955,6 +6061,7 @@ function tryShoot() {
   state.ammo[state.weapon]--;
   state.fireTimer = w.rate;
   state.muzzleTimer = 0.055;
+  if (KC.multiplayer) KC.multiplayer.broadcastWeaponFire();
 
   /* Crouch and ADS significantly tighten spread and recoil */
   const adsMult = lerp(1.0, 0.35, player.adsBlend);
@@ -6718,7 +6825,7 @@ function applyPlayerDamage(amount) {
 }
 
 function startReload() {
-  if (activeVehicle || state.reloading) return;
+  if (activeVehicle || player.climbing || state.reloading) return;
   const w = getWeaponSpec();
   if (state.ammo[state.weapon] >= w.mag) return;
   state.reloading = true;
@@ -6778,6 +6885,7 @@ function toggleCrouch() {
 
 function updateWeaponState(dt) {
   state.fireTimer = Math.max(0, state.fireTimer - dt);
+  state.meleeTimer = Math.max(0, state.meleeTimer - dt);
   state.muzzleTimer = Math.max(0, (state.muzzleTimer || 0) - dt);
   if (state.reloading) {
     state.reloadTimer -= dt;
@@ -8471,7 +8579,8 @@ function fireAircraftCannon(v, spec) {
   combatFlashLight.position.copy(muzzle);
   combatFlashLight.intensity = 28;
   player.shake = Math.max(player.shake, 0.08);
-  G.sound.shoot('rifle');
+  /* Coax/chain guns get the rifle-take MG pop; the 120mm main gun gets a proper cannon boom */
+  if (s.explosiveImpact) G.sound.tankCannon(); else G.sound.shoot('rifle');
 }
 
 function fireAircraftRocket(v, spec) {
@@ -9945,6 +10054,13 @@ function getGamepadInputValue(gp, binding) {
 
 function gamepadActionValue(action, gp) {
   const binding = controlBindings[action] && controlBindings[action].pad;
+  if (!binding || !gp) return 0;
+  const modifierDown = getGamepadInputValue(gp, { kind: 'button', index: 8 }) > 0.55;
+  if (binding.modifier !== undefined) {
+    if (getGamepadInputValue(gp, { kind: 'button', index: binding.modifier }) <= 0.55) return 0;
+  } else if (modifierDown && binding.kind === 'button' && !action.startsWith('ui')) {
+    return 0;
+  }
   return getGamepadInputValue(gp, binding);
 }
 
@@ -9980,7 +10096,12 @@ function rememberGamepadInputs(gp) {
     gamepadState.prevButtons[i] = !!(button && button.pressed);
   }
   for (const action of Object.keys(controlBindings)) {
-    gamepadState.previousActions[action] = !!gp && gamepadActionPressed(action, gp);
+    const binding = controlBindings[action].pad;
+    const blockedHeldButton = gp && binding && binding.kind === 'button' &&
+      binding.modifier === undefined && !action.startsWith('ui') &&
+      getGamepadInputValue(gp, { kind: 'button', index: 8 }) > 0.55 &&
+      getGamepadInputValue(gp, binding) > 0.55;
+    gamepadState.previousActions[action] = !!gp && (gamepadActionPressed(action, gp) || blockedHeldButton);
   }
 }
 
@@ -10080,10 +10201,13 @@ function backOutOfMenu() {
 
 function captureGamepadBinding(gp) {
   if (!pendingControlCapture || pendingControlCapture.device !== 'gamepad') return false;
+  const modifier = getGamepadInputValue(gp, { kind: 'button', index: 8 }) > 0.55 ? 8 : undefined;
   for (let i = 0; i < gp.buttons.length; i++) {
     const button = gp.buttons[i];
-    if (button && button.value > 0.72 && !gamepadState.prevButtons[i]) {
-      controlBindings[pendingControlCapture.action].pad = { kind: 'button', index: i };
+    if (i !== 8 && button && button.value > 0.72 && !gamepadState.prevButtons[i]) {
+      controlBindings[pendingControlCapture.action].pad = modifier === undefined
+        ? { kind: 'button', index: i }
+        : { kind: 'button', index: i, modifier };
       pendingControlCapture = null;
       saveControlBindings();
       renderControlSettings();
@@ -10094,7 +10218,9 @@ function captureGamepadBinding(gp) {
   for (let i = 0; i < gp.axes.length; i++) {
     const axis = gp.axes[i];
     if (Math.abs(axis) > 0.65) {
-      controlBindings[pendingControlCapture.action].pad = { kind: 'axis', index: i, direction: axis < 0 ? -1 : 1 };
+      controlBindings[pendingControlCapture.action].pad = modifier === undefined
+        ? { kind: 'axis', index: i, direction: axis < 0 ? -1 : 1 }
+        : { kind: 'axis', index: i, direction: axis < 0 ? -1 : 1, modifier };
       pendingControlCapture = null;
       saveControlBindings();
       renderControlSettings();
@@ -10266,6 +10392,8 @@ function pollGamepad(dt) {
     if (justPressed('weapon4')) switchWeapon(3);
     if (justPressed('weapon5')) switchWeapon(4);
     if (justPressed('grenade')) throwGrenade();
+    if (justPressed('melee')) tryMelee();
+    if (justPressed('weaponReady')) toggleWeaponReady();
   }
 
   rememberGamepadInputs(gp);
@@ -10350,6 +10478,7 @@ function updatePlayer(dt) {
   }
 
   if (activeVehicle) {
+    player.climbing = null;
     if (playerRig) playerRig.group.visible = false;
     updateDrivenCar(dt);
     updateCameraCar(dt);
@@ -10358,7 +10487,7 @@ function updatePlayer(dt) {
   }
 
   /* Aim Down Sights (ADS) state */
-  player.aiming = !state.reloading && (pointer.aiming || gamepadState.aim || isControlDown(activeVehicle ? 'vehicleAim' : 'aim'));
+  player.aiming = !player.climbing && !state.reloading && !state.weaponLowered && state.meleeTimer <= 0 && (pointer.aiming || gamepadState.aim || isControlDown(activeVehicle ? 'vehicleAim' : 'aim'));
   const targetAds = player.aiming ? 1 : 0;
   player.adsBlend = lerp(player.adsBlend, targetAds, 1 - Math.exp(-dt * 15));
 
@@ -10423,34 +10552,77 @@ function updatePlayer(dt) {
     }
   }
 
-  /* Move & resolve against buildings, props, AND vehicle OBBs */
-  const desiredX = player.pos.x + player.vel.x * dt;
-  const desiredZ = player.pos.z + player.vel.z * dt;
-  const resolved = resolveCircleWorld(desiredX, desiredZ, player.radius, true, null);
-  player.pos.x = resolved.x;
-  player.pos.z = resolved.z;
-
   const wasOnGround = player.onGround;
   const prevVy = player.vy;
-  if ((isControlDown('jump') || gamepadState.jump) && player.onGround) {
-    if (player.crouching) {
-      player.crouching = false;
-      player.slideTimer = 0;
-    } else {
-      player.vy = 5.4;
-      player.onGround = false;
-      G.sound.footstep();
+  const ladders = city && city.watchtowerLadders ? city.watchtowerLadders : [];
+  if (!player.climbing && player.onGround && Math.abs(f) > 0.2 && !state.reloading && state.meleeTimer <= 0) {
+    for (const ladder of ladders) {
+      const offsetZ = player.pos.z - ladder.z;
+      const atBottom = player.pos.y < 0.3 && offsetZ >= 1.85 && offsetZ <= 3.0 && move.z < -0.3;
+      const atTop = player.pos.y >= ladder.height - 0.05 && offsetZ >= 1.0 && offsetZ <= 2.1 && move.z > 0.3;
+      if (Math.abs(player.pos.x - ladder.x) < 0.65 && (atBottom || atTop)) {
+        player.climbing = ladder;
+        player.climbDirection = Math.sign(f) * (atBottom ? 1 : -1);
+        player.crouching = false;
+        player.slideTimer = 0;
+        break;
+      }
     }
   }
-  player.vy -= 18 * dt;
-  player.pos.y += player.vy * dt;
-  if (player.pos.y <= 0) {
-    player.pos.y = 0;
+  if (player.climbing) {
+    const ladder = player.climbing;
+    const climbSpeed = clamp(f * player.climbDirection, -1, 1) * 2.5;
+    player.pos.x = ladder.x;
+    player.pos.z = ladder.z + 2.3;
+    player.pos.y = clamp(player.pos.y + climbSpeed * dt, 0, ladder.height);
+    player.vel.set(0, 0, 0);
     player.vy = 0;
-    player.onGround = true;
-    if (!wasOnGround && prevVy < -1.8) {
-      player.landingImpact = clamp(Math.abs(prevVy) / 7.5, 0.25, 1.0);
-      G.sound.footstep();
+    player.onGround = false;
+    player.bobPhase += dt * Math.abs(climbSpeed) * 2;
+    if ((player.pos.y >= ladder.height && climbSpeed > 0) || (player.pos.y <= 0 && climbSpeed < 0)) {
+      const reachedTop = player.pos.y >= ladder.height;
+      player.pos.z = ladder.z + (reachedTop ? 1.35 : 3.0);
+      player.onGround = true;
+      player.climbing = null;
+    }
+  } else {
+    /* Move & resolve against buildings, props, AND vehicle OBBs */
+    const desiredX = player.pos.x + player.vel.x * dt;
+    const desiredZ = player.pos.z + player.vel.z * dt;
+    const resolved = resolveCircleWorld(desiredX, desiredZ, player.radius, true, null);
+    player.pos.x = resolved.x;
+    player.pos.z = resolved.z;
+    if ((isControlDown('jump') || gamepadState.jump) && player.onGround) {
+      if (player.crouching) {
+        player.crouching = false;
+        player.slideTimer = 0;
+      } else {
+        player.vy = 5.4;
+        player.onGround = false;
+        G.sound.footstep();
+      }
+    }
+    const previousY = player.pos.y;
+    player.vy -= 18 * dt;
+    player.pos.y += player.vy * dt;
+    let floorY = 0;
+    for (const ladder of ladders) {
+      if (Math.abs(player.pos.x - ladder.x) <= ladder.halfSize &&
+          Math.abs(player.pos.z - ladder.z) <= ladder.halfSize &&
+          previousY >= ladder.height - 0.001 && player.pos.y <= ladder.height) {
+        floorY = Math.max(floorY, ladder.height);
+      }
+    }
+    if (player.pos.y <= floorY) {
+      player.pos.y = floorY;
+      player.vy = 0;
+      player.onGround = true;
+      if (!wasOnGround && prevVy < -1.8) {
+        player.landingImpact = clamp(Math.abs(prevVy) / 7.5, 0.25, 1.0);
+        G.sound.footstep();
+      }
+    } else {
+      player.onGround = false;
     }
   }
   player.landingImpact = (player.landingImpact || 0) * Math.exp(-dt * 9);
@@ -10507,7 +10679,10 @@ function updatePlayer(dt) {
         weaponIndex: state.weapon,
         pitch: player.pitch,
         flashlightOn: player.flashlightOn,
-        hasWeapon: true
+        climbing: !!player.climbing,
+        weaponLowered: state.weaponLowered,
+        meleeSwing: state.meleeTimer > 0 ? Math.sin((1 - state.meleeTimer / 0.6) * Math.PI) : 0,
+        hasWeapon: !player.climbing
       });
     }
   }
@@ -11355,6 +11530,7 @@ function resetPlayer(spawn) {
   player.yaw = -2.35;
   player.pitch = 0;
   player.vy = 0;
+  player.climbing = null;
   player.onGround = true;
   player.bob = 0;
   player.bobPhase = 0;
@@ -12663,6 +12839,8 @@ function wireUI() {
       if (activeVehicle && canDriverUseVehicleWeapons(activeVehicle)) reloadVehicleWeapon(activeVehicle);
       else startReload();
     } else if (hasControlKey(e.code, 'grenade')) throwGrenade();
+    else if (hasControlKey(e.code, 'melee')) tryMelee();
+    else if (hasControlKey(e.code, 'weaponReady')) toggleWeaponReady();
     else if (hasControlKey(e.code, 'flashlight')) toggleFlashlight();
     else if (hasControlKey(e.code, 'camera')) toggleCameraMode();
     else if (hasControlKey(e.code, 'callCrew') && activeVehicle) callAllyCrewToVehicle(activeVehicle);
@@ -12957,6 +13135,11 @@ function loop() {
         lean: player.leanAmount,
         aiming: player.aiming,
         reloading: state.reloading,
+        reloadProgress: state.reloading ? 1 - clamp(state.reloadTimer / getWeaponSpec().reload, 0, 1) : 0,
+        gameMode: G.gameMode,
+        climbing: !!player.climbing,
+        weaponLowered: state.weaponLowered,
+        meleeSwing: state.meleeTimer > 0 ? Math.sin((1 - state.meleeTimer / 0.6) * Math.PI) : 0,
         weaponIndex: state.weapon,
         flashlightOn: player.flashlightOn,
         inCar: !!activeVehicle,

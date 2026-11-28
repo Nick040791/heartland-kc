@@ -1201,7 +1201,8 @@ KC.buildBattlefield = function (scene) {
     glowTex: null,
     poolTex: null,
     water: null,
-    zones: []
+    zones: [],
+    watchtowerLadders: []
   };
 
   /* Fast Spatial Collider Grid */
@@ -1485,6 +1486,24 @@ KC.buildBattlefield = function (scene) {
   const containerBlue = makeContainerMat('#2b4a68', '#1d344a');
   const containerOlive = makeContainerMat('#425134', '#2e3a24');
   const containerTan = makeContainerMat('#8b7854', '#695a3d');
+  const hangarMat = makeContainerMat('#606967', '#47504f');
+  const windowTex = KC.makePS1Texture(32, 24, (ctx, w, h) => {
+    ctx.fillStyle = '#303838';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#79908a';
+    ctx.fillRect(2, 2, w - 4, h - 4);
+    ctx.fillStyle = '#304c4d';
+    ctx.fillRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = '#476666';
+    ctx.fillRect(5, 5, 8, 3);
+    ctx.fillRect(19, 5, 7, 3);
+    ctx.fillStyle = '#222e2e';
+    ctx.fillRect(15, 3, 2, h - 6);
+    ctx.fillRect(3, 11, w - 6, 2);
+    ctx.fillStyle = '#a4a79a';
+    ctx.fillRect(0, h - 2, w, 2);
+  });
+  const windowMat = new THREE.MeshStandardMaterial({ map: windowTex, roughness: 0.62, metalness: 0.15, flatShading: true });
   const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xffd39a, toneMapped: false });
   city.lampBulbMat = lampBulbMat;
   city.materials = { waterTex: null, microBump: null };
@@ -1652,6 +1671,10 @@ KC.buildBattlefield = function (scene) {
     addBox(w, 1.15, d, sandbagMat, x, 0.575, z, 0, { collide: true, tag: 'prop' });
   }
 
+  function addFacadeWindow(x, y, z, width, height, rotY = 0) {
+    addBox(width, height, 0.06, windowMat, x, y, z, rotY, { cast: false, ray: false });
+  }
+
   /* Helper: Guard Watchtower */
   function addWatchtower(x, z) {
     for (const ox of [-1.7, 1.7]) {
@@ -1661,11 +1684,20 @@ KC.buildBattlefield = function (scene) {
     }
     addBox(4.2, 0.35, 4.2, woodMat, x, 6.1, z);
     addBox(4.2, 1.1, 0.2, darkConcreteMat, x, 6.8, z - 2.0);
-    addBox(4.2, 1.1, 0.2, darkConcreteMat, x, 6.8, z + 2.0);
+    for (const ox of [-1.35, 1.35]) {
+      addBox(1.5, 1.1, 0.2, darkConcreteMat, x + ox, 6.8, z + 2.0);
+    }
     addBox(0.2, 1.1, 4.0, darkConcreteMat, x - 2.0, 6.8, z);
     addBox(0.2, 1.1, 4.0, darkConcreteMat, x + 2.0, 6.8, z);
     addBox(4.8, 0.28, 4.8, metalMat, x, 8.9, z);
     addGlowSprite(0xff5b3a, x, 9.2, z, 2.2, 0.65, false);
+    for (const ox of [-0.46, 0.46]) {
+      addBox(0.09, 6.5, 0.09, metalMat, x + ox, 3.25, z + 2.16, 0, { ray: false });
+    }
+    for (let y = 0.3; y < 6.4; y += 0.38) {
+      addBox(0.98, 0.075, 0.075, metalMat, x, y, z + 2.16, 0, { ray: false });
+    }
+    city.watchtowerLadders.push({ x, z, height: 6.275, halfSize: 2.1 });
   }
 
   /* Helper: Open-doorway Tactical Bunker (players can enter and shoot out!) */
@@ -1699,6 +1731,13 @@ KC.buildBattlefield = function (scene) {
     addBox(2.35, 0.18, 0.88, metalMat, x, 2.78, z + faceSign * (d / 2 + 0.36), 0, { cast: false });
     for (const ox of [-w * 0.32, w * 0.32]) {
       addBox(1.15, 0.24, 0.1, metalMat, x + ox, h - 0.85, faceZ, 0, { cast: false });
+      addFacadeWindow(x + ox, h * 0.55, faceZ, 1.4, 1.0);
+      addFacadeWindow(x + ox, h * 0.55, z - faceSign * (d / 2 + t / 2 + 0.04), 1.4, 1.0);
+    }
+    for (const side of [-1, 1]) {
+      for (const oz of [-d * 0.24, d * 0.24]) {
+        addFacadeWindow(x + side * (w / 2 + t / 2 + 0.04), h * 0.55, z + oz, 1.4, 1.0, Math.PI / 2);
+      }
     }
   }
 
@@ -1781,7 +1820,15 @@ KC.buildBattlefield = function (scene) {
   addBox(0.8, 7.0, 5.5, concreteMat, whX - 11.6, 3.5, whZ + 6.8, 0, { collide: true });
   addBox(0.8, 7.0, 5.5, concreteMat, whX + 11.6, 3.5, whZ - 6.8, 0, { collide: true });
   addBox(0.8, 7.0, 5.5, concreteMat, whX + 11.6, 3.5, whZ + 6.8, 0, { collide: true });
-  addSign('KC RAIL DEPOT', '#ffb13b', whX, 6.2, whZ + 10.1, 0, 10, 1.8);
+  addSign('RAIL DEPOT', '#ffb13b', whX, 6.2, whZ + 10.1, 0, 10, 1.8);
+  for (const side of [-1, 1]) {
+    for (const ox of [-9, 9]) {
+      addFacadeWindow(whX + ox, 4.8, whZ + side * 10.04, 2.6, 1.6);
+    }
+    for (const oz of [-6.8, 6.8]) {
+      addFacadeWindow(whX + side * 12.04, 4.8, whZ + oz, 2.5, 1.6, Math.PI / 2);
+    }
+  }
 
   /* Rail tracks & 3 weathered steel boxcars running along x = -52 */
   for (const rx of [-53.2, -50.8]) {
@@ -1834,7 +1881,7 @@ KC.buildBattlefield = function (scene) {
   addBox(8.2, 2.9, 3.0, containerRed, -120, 1.45, 92, 0, { collide: true });
   addSandbagWall(-108, 96, 8, false);
   addFloodlight(-134, 110, 0x7fd4ff);
-  addSign('MISSOURI RIVER DOCKS', '#65b8ff', -114, 5.0, 129.2, 0, 10, 1.8);
+  addSign('RIVER DOCKS', '#65b8ff', -114, 5.0, 129.2, 0, 10, 1.8);
 
   /* --- 5. SECTOR ECHO: ALLIED FORWARD OPERATING BASE / HQ (SOUTH-EAST, x: 120, z: 145) --- */
   /* Perimeter walls; west face is hardened with a vehicle gate on the river road */
@@ -1883,14 +1930,27 @@ KC.buildBattlefield = function (scene) {
     addGlowSprite(0xffd266, 224.5, 0.55, rz, 1.5, 0.72, false);
   }
   /* Open-front Curved Aircraft Hangar (x: 162, z: 48) */
-  addBox(1.0, 7.5, 22, metalMat, 152, 3.75, 48, 0, { collide: true });
-  addBox(18, 7.5, 1.0, metalMat, 161, 3.75, 59, 0, { collide: true });
-  addBox(18, 7.5, 1.0, metalMat, 161, 3.75, 37, 0, { collide: true });
+  addBox(1.0, 7.5, 22, hangarMat, 152, 3.75, 48, 0, { collide: true });
+  addBox(18, 7.5, 1.0, hangarMat, 161, 3.75, 59, 0, { collide: true });
+  addBox(18, 7.5, 1.0, hangarMat, 161, 3.75, 37, 0, { collide: true });
   addBox(19, 0.6, 23, darkConcreteMat, 161, 7.6, 48);
+  for (const x of [156, 161, 166]) {
+    addFacadeWindow(x, 5.3, 36.46, 2.8, 1.3);
+    addFacadeWindow(x, 5.3, 59.54, 2.8, 1.3);
+  }
+  for (const z of [41, 48, 55]) {
+    addFacadeWindow(151.46, 5.3, z, 2.8, 1.3, Math.PI / 2);
+  }
   /* Air Traffic Control Tower */
   addBox(6.5, 11, 6.5, concreteMat, 164, 5.5, 6, 0, { collide: true });
   addBox(8.2, 2.8, 8.2, new THREE.MeshStandardMaterial({ color: 0x1e4c44, emissive: 0x267565, emissiveIntensity: 0.45, roughness: 0.25, metalness: 0.7 }), 164, 12.2, 6);
   addBox(8.8, 0.5, 8.8, metalMat, 164, 13.8, 6);
+  for (const offset of [-2.5, 0, 2.5]) {
+    for (const side of [-1, 1]) {
+      addFacadeWindow(164 + offset, 12.2, 6 + side * 4.14, 2.1, 2.1);
+      addFacadeWindow(164 + side * 4.14, 12.2, 6 + offset, 2.1, 2.1, Math.PI / 2);
+    }
+  }
   addGlowSprite(0x57e6c2, 164, 14.6, 6, 3.5, 0.75, false);
   addSandbagWall(185, 8, 8, false);
   addFloodlight(185, 25, 0xffd266);

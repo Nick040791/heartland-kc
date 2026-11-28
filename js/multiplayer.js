@@ -520,6 +520,58 @@
     sniperMesh.visible = false;
     weaponAnchor.add(sniperMesh);
 
+    const akMesh = new THREE.Group();
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x68462e, roughness: 0.88, flatShading: true });
+    const addWeaponBox = (parent, size, material, position) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+      mesh.position.set(...position);
+      parent.add(mesh);
+      return mesh;
+    };
+    addWeaponBox(pistolMesh, [0.018, 0.025, 0.025], darkMat, [0, 0.075, -0.21]);
+    addWeaponBox(pistolMesh, [0.025, 0.02, 0.025], darkMat, [0, 0.075, -0.02]);
+    addWeaponBox(pistolMesh, [0.04, 0.02, 0.075], darkMat, [0, -0.045, -0.10]);
+    const pistolMagazine = addWeaponBox(pistolMesh, [0.038, 0.025, 0.055], steelMat, [0, -0.11, -0.01]);
+    for (let i = 0; i < 3; i++) {
+      addWeaponBox(pistolMesh, [0.004, 0.04, 0.008], darkMat, [0.026, 0.03, -0.025 - i * 0.018]);
+    }
+    addWeaponBox(rifleMesh, [0.03, 0.045, 0.03], steelMat, [0, 0.075, -0.48]);
+    addWeaponBox(rifleMesh, [0.066, 0.025, 0.035], armorMat, [0, -0.01, 0.30]);
+    for (let i = 0; i < 4; i++) {
+      addWeaponBox(rifleMesh, [0.07, 0.012, 0.018], steelMat, [0, 0.055, -0.30 - i * 0.045]);
+    }
+    const sniperMagazine = addWeaponBox(sniperMesh, [0.045, 0.10, 0.075], darkMat, [0, -0.075, -0.18]);
+    addWeaponBox(sniperMesh, [0.04, 0.11, 0.055], darkMat, [0, -0.075, 0.02]).rotation.x = 0.2;
+    addWeaponBox(sniperMesh, [0.07, 0.018, 0.025], steelMat, [0.05, 0.035, -0.06]);
+    addWeaponBox(akMesh, [0.064, 0.09, 0.32], darkMat, [0, 0.01, -0.10]);
+    addWeaponBox(akMesh, [0.065, 0.075, 0.25], woodMat, [0, 0.01, -0.37]);
+    addWeaponBox(akMesh, [0.052, 0.10, 0.25], woodMat, [0, -0.01, 0.18]);
+    addWeaponBox(akMesh, [0.04, 0.10, 0.06], woodMat, [0, -0.08, 0.01]).rotation.x = 0.2;
+    const akMag = addWeaponBox(akMesh, [0.045, 0.16, 0.10], steelMat, [0, -0.10, -0.17]);
+    akMag.rotation.x = -0.25;
+    addWeaponBox(akMag, [0.043, 0.08, 0.095], steelMat, [0, -0.09, 0.035]).rotation.x = -0.25;
+    const akBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.32, 6), darkMat);
+    akBarrel.rotation.x = Math.PI / 2;
+    akBarrel.position.set(0, 0.025, -0.65);
+    akMesh.add(akBarrel);
+    addWeaponBox(akMesh, [0.025, 0.06, 0.025], darkMat, [0, 0.06, -0.70]);
+    akMesh.visible = false;
+    weaponAnchor.add(akMesh);
+
+    const rpgMesh = new THREE.Group();
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.043, 0.67, 7), armorMat);
+    tube.rotation.x = Math.PI / 2;
+    tube.position.set(0, 0.035, -0.24);
+    const rocket = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 7), armorMat);
+    rocket.rotation.x = -Math.PI / 2;
+    rocket.position.set(0, 0.035, -0.66);
+    rpgMesh.add(tube, rocket);
+    addWeaponBox(rpgMesh, [0.042, 0.11, 0.06], woodMat, [0, -0.055, 0.04]).rotation.x = 0.2;
+    addWeaponBox(rpgMesh, [0.05, 0.07, 0.20], woodMat, [0, -0.01, -0.29]);
+    addWeaponBox(rpgMesh, [0.025, 0.065, 0.035], darkMat, [0, 0.09, -0.40]);
+    rpgMesh.visible = false;
+    weaponAnchor.add(rpgMesh);
+
     /* 3rd-Person Muzzle Flash Sprite right at barrel tip */
     const flashTex = KC.makeGlowTexture ? KC.makeGlowTexture(0.35) : null;
     const muzzleFlash3P = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -593,6 +645,14 @@
       rifleMesh,
       shotgunMesh,
       sniperMesh,
+      akMesh,
+      rpgMesh,
+      military: isMilitary,
+      rifleMagazine: rMag,
+      akMagazine: akMag,
+      pistolMagazine,
+      pistolSlide: pSlide,
+      sniperMagazine,
       muzzleFlash3P,
       torchGroup,
       torchCone,
@@ -650,7 +710,10 @@
       weaponIndex = 0,
       pitch = 0,
       flashlightOn = false,
-      hasWeapon = true
+      hasWeapon = true,
+      weaponLowered = false,
+      meleeSwing = 0,
+      climbing = false
     } = stateOpts;
 
     rig.idleTime = (rig.idleTime || 0) + dt;
@@ -659,15 +722,23 @@
     const isSprinting = moveAmt > 1.05 && !crouching && !aiming;
     const crouchAmt = crouching ? 1 : 0;
 
-    /* Weapon mesh visibility (ALL 4 weapon slots!) & 3P muzzle flash */
+    /* Battlefield and roleplay use different weapons in slot 3. */
     const isLongGun = weaponIndex >= 1;
     if (rig.pistolMesh) rig.pistolMesh.visible = hasWeapon && weaponIndex === 0;
-    if (rig.rifleMesh) rig.rifleMesh.visible = hasWeapon && (weaponIndex === 1 || weaponIndex >= 4);
-    if (rig.shotgunMesh) rig.shotgunMesh.visible = hasWeapon && weaponIndex === 2;
+    if (rig.rifleMesh) rig.rifleMesh.visible = hasWeapon && (weaponIndex === 1 || (!rig.military && weaponIndex >= 4));
+    if (rig.shotgunMesh) rig.shotgunMesh.visible = hasWeapon && !rig.military && weaponIndex === 2;
     if (rig.sniperMesh) rig.sniperMesh.visible = hasWeapon && weaponIndex === 3;
+    if (rig.akMesh) rig.akMesh.visible = hasWeapon && rig.military && weaponIndex === 2;
+    if (rig.rpgMesh) rig.rpgMesh.visible = hasWeapon && rig.military && weaponIndex === 4;
+    const reloadWave = reloading ? Math.sin(KC.clamp(reloadProgress, 0, 1) * Math.PI) : 0;
+    if (rig.rifleMagazine) rig.rifleMagazine.position.y = -0.095 - (weaponIndex === 1 ? reloadWave * 0.09 : 0);
+    if (rig.akMagazine) rig.akMagazine.position.y = -0.10 - (weaponIndex === 2 ? reloadWave * 0.09 : 0);
+    if (rig.pistolMagazine) rig.pistolMagazine.position.y = -0.11 - (weaponIndex === 0 ? reloadWave * 0.09 : 0);
+    if (rig.sniperMagazine) rig.sniperMagazine.position.y = -0.075 - (weaponIndex === 3 ? reloadWave * 0.09 : 0);
+    if (rig.pistolSlide) rig.pistolSlide.position.z = -0.11 + (weaponIndex === 0 ? recoilKick * 0.025 : 0);
     if (rig.muzzleFlash3P) {
       rig.muzzleFlash3P.visible = !!firing;
-      rig.muzzleFlash3P.position.z = weaponIndex === 0 ? -0.32 : weaponIndex === 3 ? -0.98 : -0.78;
+      rig.muzzleFlash3P.position.z = weaponIndex === 0 ? -0.25 : weaponIndex === 3 ? -0.93 : rig.military && weaponIndex === 4 ? -0.76 : -0.81;
       if (firing) {
         const s = 0.42 + Math.random() * 0.25;
         rig.muzzleFlash3P.scale.set(s, s, 1);
@@ -726,7 +797,12 @@
     /* 4. Articulated Legs (Hip Thigh + Knee Flexion for Walk, Run, Crouch, Slide, Jump) */
     let lHipX = 0, rHipX = 0, lKneeX = 0, rKneeX = 0, lHipZ = 0, rHipZ = 0;
 
-    if (!onGround) {
+    if (climbing) {
+      lHipX = 0.45 + Math.sin(walkPhase) * 0.35;
+      rHipX = 0.45 - Math.sin(walkPhase) * 0.35;
+      lKneeX = -0.75;
+      rKneeX = -0.75;
+    } else if (!onGround) {
       /* Dynamic mid-air jump / fall pose */
       const airLift = KC.clamp(vy * 0.08, -0.3, 0.35);
       lHipX = 0.55 + airLift;
@@ -794,12 +870,11 @@
 
     if (reloading && hasWeapon) {
       /* Tactical Reload: rifle tilted cleanly inward while support hand pulls mag from chest pouch */
-      const reloadWave = Math.sin(reloadProgress * Math.PI);
       wx = 0.08; wy = 0.38; wz = -0.29;
       wrx = 0.24; wry = 0.58; wrz = 0.36;
       rShoulderX = 0.65; rShoulderY = -0.22; rElbowX = 0.85;
       lShoulderX = 0.32 + reloadWave * 0.65; lShoulderY = 0.38 + reloadWave * 0.22; lElbowX = 0.72 + reloadWave * 0.45;
-    } else if (hasWeapon && (aiming || firing || recoilKick > 0.04)) {
+    } else if (hasWeapon && !weaponLowered && (aiming || firing || recoilKick > 0.04)) {
       /* Shouldered Combat Aim / Firing Stance: stock tucked in right shoulder pocket, barrel DEAD LEVEL at target! */
       const kickPitch = recoilKick * 0.14;
       const kickBack = recoilKick * 0.055;
@@ -853,12 +928,23 @@
       }
     } else {
       /* Unarmed natural arm swing */
-      rShoulderX = armSwing;
-      rElbowX = 0.22 + Math.max(0, armSwing) * 0.55;
-      lShoulderX = -armSwing;
-      lElbowX = 0.22 + Math.max(0, -armSwing) * 0.55;
+      rShoulderX = climbing ? 2.45 + Math.sin(walkPhase) * 0.3 : armSwing;
+      rElbowX = climbing ? 0.5 : 0.22 + Math.max(0, armSwing) * 0.55;
+      lShoulderX = climbing ? 2.45 - Math.sin(walkPhase) * 0.3 : -armSwing;
+      lElbowX = climbing ? 0.5 : 0.22 + Math.max(0, -armSwing) * 0.55;
     }
 
+    if (hasWeapon && weaponLowered && !reloading) {
+      wx = 0.14; wy = 0.22; wz = -0.25;
+      wrx = -0.65; wry = isLongGun ? 0.35 : 0.12; wrz = -0.08;
+    }
+    if (hasWeapon && meleeSwing > 0) {
+      wx += meleeSwing * 0.10;
+      wz -= meleeSwing * 0.20;
+      wrx += meleeSwing * 0.35;
+      wry -= meleeSwing * 0.75;
+      wrz -= meleeSwing * 0.35;
+    }
     if (rig.weaponAnchor) {
       rig.weaponAnchor.position.x = KC.lerp(rig.weaponAnchor.position.x, wx, 0.34);
       rig.weaponAnchor.position.y = KC.lerp(rig.weaponAnchor.position.y, wy, 0.34);
@@ -869,7 +955,7 @@
       rig.weaponAnchor.rotation.z = KC.lerp(rig.weaponAnchor.rotation.z, wrz, 0.34);
     }
 
-    if (!onGround) {
+    if (!onGround && !climbing) {
       /* Mid-air balance arms */
       lShoulderZ = -0.28;
       rShoulderZ = 0.22;
@@ -880,6 +966,7 @@
     rig.rightArm.rotation.z = KC.lerp(rig.rightArm.rotation.z, rShoulderZ, 0.25);
     if (rig.rightForearm) {
       rig.rightForearm.rotation.x = KC.lerp(rig.rightForearm.rotation.x, rElbowX, 0.35);
+      rig.rightForearm.rotation.y = rig.rightForearm.rotation.z = 0;
     }
 
     rig.leftArm.rotation.x = KC.lerp(rig.leftArm.rotation.x, lShoulderX, 0.32);
@@ -887,6 +974,53 @@
     rig.leftArm.rotation.z = KC.lerp(rig.leftArm.rotation.z, lShoulderZ, 0.25);
     if (rig.leftForearm) {
       rig.leftForearm.rotation.x = KC.lerp(rig.leftForearm.rotation.x, lElbowX, 0.35);
+      rig.leftForearm.rotation.y = rig.leftForearm.rotation.z = 0;
+    }
+
+    if (hasWeapon && rig.weaponAnchor && rig.chestGroup) {
+      const supportGrip = new THREE.Vector3(0, -0.04, isLongGun ? -0.3 : -0.06);
+      if (reloading) supportGrip.lerp(new THREE.Vector3(0, -0.12 - reloadWave * 0.09, isLongGun ? -0.18 : -0.02), reloadWave);
+      const grips = [
+        { shoulder: rig.rightArm, point: new THREE.Vector3(0, -0.05, -0.02) }
+      ];
+      if (!flashlightOn) {
+        grips.push({ shoulder: rig.leftArm, point: supportGrip });
+      }
+      for (let i = 0; i < 10; i++) {
+        let adjusted = false;
+        for (const grip of grips) {
+          rig.group.updateMatrixWorld(true);
+          const target = rig.chestGroup.worldToLocal(rig.weaponAnchor.localToWorld(grip.point.clone()));
+          const offset = target.sub(grip.shoulder.position);
+          const distance = offset.length();
+          if (distance > 0.5901) {
+            rig.weaponAnchor.position.addScaledVector(offset, -(distance - 0.59) / distance);
+            adjusted = true;
+          }
+        }
+        if (!adjusted) break;
+      }
+      rig.group.updateMatrixWorld(true);
+      const gripArm = (shoulder, elbow, grip, side) => {
+        const target = rig.chestGroup.worldToLocal(rig.weaponAnchor.localToWorld(grip.clone()));
+        const delta = target.sub(shoulder.position);
+        const distance = Math.min(delta.length(), 0.599);
+        if (distance < 0.001) return;
+        const direction = delta.normalize();
+        const bend = new THREE.Vector3(side, -0.65, 0.2);
+        bend.addScaledVector(direction, -bend.dot(direction)).normalize();
+        const along = distance / 2;
+        const elbowOffset = direction.clone().multiplyScalar(along)
+          .addScaledVector(bend, Math.sqrt(Math.max(0, 0.3 * 0.3 - along * along)));
+        shoulder.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), elbowOffset.normalize());
+        const forearmDirection = direction.multiplyScalar(distance).sub(elbowOffset.multiplyScalar(0.3));
+        forearmDirection.applyQuaternion(shoulder.quaternion.clone().invert()).normalize();
+        elbow.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), forearmDirection);
+      };
+      gripArm(rig.rightArm, rig.rightForearm, new THREE.Vector3(0, -0.05, -0.02), 1);
+      if (!flashlightOn) {
+        gripArm(rig.leftArm, rig.leftForearm, supportGrip, -1);
+      }
     }
 
     if (rig.torchCone) rig.torchCone.visible = !!flashlightOn;
@@ -1893,6 +2027,10 @@
       });
     }
 
+    broadcastWeaponFire() {
+      this._send({ type: 'weapon_fire' });
+    }
+
     broadcastWorldSettings(settings) {
       this._send({
         type: 'world_settings',
@@ -1926,7 +2064,8 @@
         let peer = this.peers.get(msg.id);
         if (!peer) {
           const cfg = msg.char || DEFAULT_CHAR;
-          const rig = KC.buildCustomPersonMesh(cfg, { showNametag: true });
+          const military = msg.gameMode === 'bf' || (!msg.gameMode && this.session && this.session.mode === 'bf');
+          const rig = KC.buildCustomPersonMesh(cfg, { showNametag: true, military });
           rig.group.position.set(msg.x || 0, msg.y || 0.14, msg.z || 0);
           this.scene.add(rig.group);
           peer = {
@@ -1948,6 +2087,12 @@
             lean: msg.lean || 0,
             aiming: !!msg.aiming,
             reloading: !!msg.reloading,
+            climbing: !!msg.climbing,
+            reloadProgress: KC.clamp(Number(msg.reloadProgress) || 0, 0, 1),
+            fireTimer: 0,
+            military: !!military,
+            weaponLowered: !!msg.weaponLowered,
+            meleeSwing: KC.clamp(Number(msg.meleeSwing) || 0, 0, 1),
             weaponIndex: msg.weaponIndex || 0,
             flashlightOn: !!msg.flashlightOn,
             inCar: !!msg.inCar,
@@ -1976,6 +2121,10 @@
             peer.lean = msg.lean || 0;
             peer.aiming = !!msg.aiming;
             peer.reloading = !!msg.reloading;
+            peer.climbing = !!msg.climbing;
+            peer.reloadProgress = KC.clamp(Number(msg.reloadProgress) || 0, 0, 1);
+            peer.weaponLowered = !!msg.weaponLowered;
+            peer.meleeSwing = KC.clamp(Number(msg.meleeSwing) || 0, 0, 1);
             peer.weaponIndex = msg.weaponIndex || 0;
             peer.flashlightOn = !!msg.flashlightOn;
             peer.inCar = !!msg.inCar;
@@ -1984,13 +2133,18 @@
             peer.seat = msg.seat || null;
             peer.speaking = !!msg.speaking;
           }
-          if (msg.char && JSON.stringify(msg.char) !== JSON.stringify(peer.char)) {
-            peer.char = msg.char;
+          const military = msg.gameMode ? msg.gameMode === 'bf' : peer.military;
+          if ((msg.char && JSON.stringify(msg.char) !== JSON.stringify(peer.char)) || military !== peer.military) {
+            if (msg.char) peer.char = msg.char;
+            peer.military = military;
             this.scene.remove(peer.rig.group);
-            peer.rig = KC.buildCustomPersonMesh(peer.char, { showNametag: true });
+            peer.rig = KC.buildCustomPersonMesh(peer.char, { showNametag: true, military });
             this.scene.add(peer.rig.group);
           }
         }
+      } else if (msg.type === 'weapon_fire') {
+        const peer = this.peers.get(msg.id);
+        if (peer) peer.fireTimer = 0.14;
       } else if (msg.type === 'shot' && window.HEARTLAND && window.HEARTLAND.addTracer) {
         const f = new THREE.Vector3(msg.from[0], msg.from[1], msg.from[2]);
         const t = new THREE.Vector3(msg.to[0], msg.to[1], msg.to[2]);
@@ -2136,6 +2290,11 @@
           lean: Math.round((localState.lean || 0) * 100) / 100,
           aiming: !!localState.aiming,
           reloading: !!localState.reloading,
+          climbing: !!localState.climbing,
+          reloadProgress: localState.reloadProgress || 0,
+          gameMode: localState.gameMode,
+          weaponLowered: !!localState.weaponLowered,
+          meleeSwing: localState.meleeSwing || 0,
           weaponIndex: localState.weaponIndex || 0,
           flashlightOn: !!localState.flashlightOn,
           inCar: !!localState.inCar,
@@ -2155,15 +2314,17 @@
           continue;
         }
 
-        const prevX = peer.x, prevZ = peer.z;
+        const prevX = peer.x, prevY = peer.y, prevZ = peer.z;
         peer.x = KC.lerp(peer.x, peer.targetX, Math.min(1, dt * 12));
         peer.y = KC.lerp(peer.y, peer.targetY, Math.min(1, dt * 12));
         peer.z = KC.lerp(peer.z, peer.targetZ, Math.min(1, dt * 12));
         const moved = Math.hypot(peer.x - prevX, peer.z - prevZ) / Math.max(0.001, dt);
-        peer.walkPhase += dt * moved * 1.15;
+        const verticalSpeed = Math.abs(peer.y - prevY) / Math.max(0.001, dt);
+        peer.walkPhase += dt * (peer.climbing ? verticalSpeed * 2 : moved * 1.15);
         peer.rig.group.position.set(peer.x, peer.y, peer.z);
         peer.rig.group.rotation.y = peer.yaw;
         peer.rig.group.visible = !peer.inCar;
+        peer.fireTimer = Math.max(0, (peer.fireTimer || 0) - dt);
         if (peer.lastVoiceTime && now - peer.lastVoiceTime > 350) peer.speaking = false;
         KC.applyCharacterPose(peer.rig, {
           dt,
@@ -2175,6 +2336,13 @@
           lean: peer.lean,
           aiming: peer.aiming,
           reloading: peer.reloading,
+          climbing: peer.climbing,
+          hasWeapon: !peer.climbing,
+          reloadProgress: peer.reloadProgress,
+          firing: peer.fireTimer > 0.07,
+          recoilKick: peer.fireTimer / 0.14,
+          weaponLowered: peer.weaponLowered,
+          meleeSwing: peer.meleeSwing,
           weaponIndex: peer.weaponIndex || 0,
           pitch: peer.pitch,
           flashlightOn: peer.flashlightOn
