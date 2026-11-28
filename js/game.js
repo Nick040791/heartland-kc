@@ -7554,8 +7554,8 @@ function updateDrivenPlane(dt, v) {
   if (!airborne && v.throttle < 0.05) v.speed = Math.max(0, v.speed - 14 * dt);
 
   /* Intuitive Mouse + Keyboard Bank/Roll & Pitch Flight Stick */
-  const kbRoll = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) + gamepadState.steer;
-  const kbPitch = (keys.Space || keys.KeyQ ? 1 : 0) - (keys.ShiftLeft || keys.ShiftRight || keys.KeyC ? 1 : 0) + gamepadState.moveY;
+  const kbRoll = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) + gamepadState.steer + gamepadState.lookX * 0.9;
+  const kbPitch = (keys.Space || keys.KeyQ ? 1 : 0) - (keys.ShiftLeft || keys.ShiftRight || keys.KeyC ? 1 : 0) + gamepadState.moveY - gamepadState.lookY * 0.9;
 
   const rollInput = clamp(kbRoll - v.mouseRoll * 4.2, -1.2, 1.2);
   const pitchInput = clamp(kbPitch + v.mousePitch * 3.8, -1.1, 1.1);
