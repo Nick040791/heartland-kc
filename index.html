@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0a0a0d">
   <title>HEARTLAND 26 — Kansas City Multiplayer Open-World Sandbox</title>
-  <link rel="stylesheet" href="css/style.css?v=20261128q">
+  <link rel="stylesheet" href="css/style.css?v=20261128r">
 </head>
 <body>
   <div id="app">
@@ -223,19 +223,22 @@
         </div>
         <div class="menu-actions">
           <button id="start-btn" class="btn btn-primary">
-            <span class="btn-index">01</span><span class="btn-label">ENTER THE CITY</span><span class="btn-arrow">→</span>
+            <span class="btn-index">01</span><span class="btn-label">HOST A SESSION</span><span class="btn-arrow">→</span>
+          </button>
+          <button id="join-game-btn" class="btn btn-secondary">
+            <span class="btn-index">02</span><span>JOIN GAME</span>
           </button>
           <button id="open-char-btn" class="btn btn-secondary">
-            <span class="btn-index">02</span><span>CUSTOMIZE CHARACTER</span>
+            <span class="btn-index">03</span><span>CUSTOMIZE CHARACTER</span>
           </button>
           <button id="open-session-btn" class="btn btn-secondary">
-            <span class="btn-index">03</span><span>MULTIPLAYER SESSION</span>
+            <span class="btn-index">04</span><span>SESSION OPTIONS / INVITES</span>
           </button>
           <button id="open-world-btn" class="btn btn-secondary">
-            <span class="btn-index">04</span><span>DAY/NIGHT &amp; WEATHER</span>
+            <span class="btn-index">05</span><span>DAY/NIGHT &amp; WEATHER</span>
           </button>
           <button id="open-controls-btn" class="btn btn-secondary">
-            <span class="btn-index">05</span><span>SETTINGS / CONTROLS</span>
+            <span class="btn-index">06</span><span>SETTINGS / CONTROLS</span>
           </button>
         </div>
         <div class="menu-meta" style="margin-top: 10px;">
@@ -315,28 +318,47 @@
 
     <!-- Multiplayer Session & Proximity Voice Modal -->
     <section id="session-modal" class="screen overlay-screen hidden" style="z-index: 45;">
-      <div class="overlay-panel modal-panel" style="width: min(560px, 94vw);">
+      <div class="overlay-panel modal-panel session-panel">
         <div class="overlay-kicker">KANSAS CITY MULTIPLAYER NETWORK // FREE P2P &amp; WS</div>
-        <h2>SESSIONS</h2>
+        <h2>GAME LOBBY</h2>
         <div class="panel-rule"></div>
+        <div class="char-field session-create-field">
+          <label for="session-name-input">CREATE A NAMED SESSION</label>
+          <div class="session-create-row">
+            <input id="session-name-input" type="text" maxlength="32" placeholder="e.g. RIVERFRONT RAID" class="text-input">
+            <button id="create-session-btn" class="btn btn-primary">CREATE &amp; START</button>
+          </div>
+        </div>
+        <div class="session-join-as">
+          <label for="session-team-select">TEAM / ROLE</label>
+          <select id="session-team-select" class="text-input"></select>
+        </div>
+        <div class="session-browser-header">
+          <span>GAMES IN PROGRESS</span>
+          <button id="refresh-sessions-btn" class="btn btn-ghost">REFRESH</button>
+        </div>
+        <div id="session-directory-status" class="session-directory-status">SCANNING FOR ACTIVE GAMES...</div>
+        <div id="session-list" class="session-list" role="group" aria-label="Active game sessions"></div>
+        <button id="join-listed-session-btn" class="btn btn-primary btn-small" disabled>SELECT A GAME TO JOIN</button>
+        <div class="session-manual-join">
         <div class="char-field" style="margin-bottom: 10px;">
-          <label for="session-code-input">SESSION ROOM CODE &amp; SHAREABLE INVITE</label>
+          <label for="session-code-input">JOIN WITH A ROOM CODE OR SHARE AN INVITE</label>
           <div style="display: flex; gap: 8px; margin-top: 6px;">
             <input id="session-code-input" type="text" maxlength="12" value="KC-2026" class="text-input" style="flex: 1;">
             <button id="join-session-btn" class="btn btn-primary" style="padding: 10px 14px;">JOIN ROOM</button>
             <button id="copy-invite-btn" class="btn btn-secondary" style="padding: 10px 14px; border-color: var(--teal); color: var(--teal);">🔗 COPY LINK</button>
           </div>
         </div>
+        </div>
         <div style="padding: 8px 11px; margin-bottom: 8px; background: rgba(87,230,194,0.07); border-left: 2px solid var(--teal); font-size: 10px; letter-spacing: 0.14em; line-height: 1.55;">
           <div style="color: var(--teal); font-weight: 700;">TRANSPORT: <span id="session-transport-badge">LIVE SERVER + GLOBAL P2P MESH</span></div>
           <div style="color: var(--cream); word-break: break-all;">JOIN URL: <span id="session-invite-url">http://localhost:8080/?room=KC-2026</span></div>
           <div id="session-lan-url" style="color: var(--cream-dim);">LAN / FREE HOST: READY (SEE HOSTING.MD)</div>
         </div>
-        <button id="session-bots-toggle" class="btn btn-ghost">SQUAD RUNNERS: ON</button>
         <button id="session-voice-toggle" class="btn btn-ghost">VOICE: PUSH-TO-TALK [T] (45m)</button>
         <button id="session-world-btn" class="btn btn-ghost">CONFIGURE GAME DAY/NIGHT &amp; WEATHER</button>
         <div class="overlay-note" style="margin-top: 10px; line-height: 1.45;">
-          FREE HOSTING: DEPLOY FREE ON GITHUB PAGES / NETLIFY / CLOUDFLARE PAGES (USES BUILT-IN WEBRTC P2P), RENDER.COM FREE TIER (RENDER.YAML), OR RUN <b>NPX LOCALTUNNEL --PORT 8080</b>.
+          STATIC HOSTING USES THE PEER-TO-PEER SESSION DIRECTORY. SERVER HOSTS USE THE LIVE SESSION API.
         </div>
         <button id="close-session-btn" class="btn btn-primary btn-small">DONE <span>→</span></button>
       </div>
@@ -575,7 +597,7 @@
   <script src="js/world.js?v=20261128r"></script>
   <script src="js/landmarks.js?v=20261128q"></script>
   <script src="js/props.js?v=20261128q"></script>
-  <script src="js/multiplayer.js?v=20261128r"></script>
-  <script src="js/game.js?v=20261128u"></script>
+  <script src="js/multiplayer.js?v=20261128s"></script>
+  <script src="js/game.js?v=20261128v"></script>
 </body>
 </html>

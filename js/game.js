@@ -355,7 +355,7 @@ const FX_GLOW_TEX = KC.makeGlowTexture(0.4);
 let city = null;
 let activeVehicle = null;
 let activeSeat = 'driver'; // 'driver' | 'gunner' | 'passenger'
-const PLAYER_TEAM = 'blue';
+let PLAYER_TEAM = 'blue';
 let nearestCar = null;
 let contractMarker = null;
 let playerRig = null;
@@ -473,6 +473,8 @@ function updateEntityTags(dt) {
   }
 }
 const bfZones = [];
+let bfZoneLayout = null;
+let bfSpawnLayout = null;
 let bfScores = { player: 0, enemy: 0 };
 let bfTickets = { player: 200, enemy: 200 };
 let bfSelectedClass = 'assault';
@@ -2693,7 +2695,8 @@ function makePerson(opts = {}) {
   const skin = new THREE.MeshStandardMaterial({ color: opts.skin ?? KC.pick(SKIN_TONES), roughness: 0.9, flatShading: true });
 
   const isMilitary = !!opts.military || type === 'ally';
-  const isFriendly = type === 'ally' || opts.team === 'player';
+  const isFriendly = type === 'ally' || opts.team === 'player' || opts.team === PLAYER_TEAM;
+  const isBlueFaction = opts.team === 'player' || opts.team === 'blue' || (type === 'ally' && PLAYER_TEAM === 'blue');
 
   let shirtColor = opts.shirt;
   if (shirtColor == null) {
@@ -2714,7 +2717,7 @@ function makePerson(opts = {}) {
   if (isMilitary && KC.makeCamoTexture) {
     if (!KC._blueCamoTex) KC._blueCamoTex = KC.makeCamoTexture(['#3b4b32', '#263320', '#545c3c', '#1e241b']);
     if (!KC._redCamoTex) KC._redCamoTex = KC.makeCamoTexture(['#3c3836', '#262324', '#4f4844', '#1a181a']);
-    camoMap = isFriendly ? KC._blueCamoTex : KC._redCamoTex;
+    camoMap = isBlueFaction ? KC._blueCamoTex : KC._redCamoTex;
   }
 
   const mb = KC.sharedMicroBump || null;
@@ -2722,7 +2725,7 @@ function makePerson(opts = {}) {
   const pants = new THREE.MeshStandardMaterial({ color: camoMap ? 0xd8d8d8 : pantsColor, map: camoMap, roughness: 0.92, bumpMap: camoMap ? null : mb, bumpScale: 0.016, flatShading: true });
   const shoe = new THREE.MeshStandardMaterial({ color: 0x131318, roughness: 0.78, flatShading: true });
   const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.92, flatShading: true });
-  const accentColor = isMilitary ? (isFriendly ? 0x4a90d9 : 0xd94a4a) : type === 'thug' ? (opts.accent ?? 0xb5232b) : type === 'cop' ? 0xc9a53c : (role === 'fan' ? 0xffb81c : KC.pick([0xd99b26, 0xe0dfd5, 0xc8102e, 0x57e6c2]));
+  const accentColor = isMilitary ? (isBlueFaction ? 0x4a90d9 : 0xd94a4a) : type === 'thug' ? (opts.accent ?? 0xb5232b) : type === 'cop' ? 0xc9a53c : (role === 'fan' ? 0xffb81c : KC.pick([0xd99b26, 0xe0dfd5, 0xc8102e, 0x57e6c2]));
   const accent = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.55, metalness: type === 'cop' ? 0.5 : 0.12, flatShading: true });
   const mats = [skin, shirt, pants, shoe, accent, hairMat];
 
@@ -5168,11 +5171,11 @@ function findClearSpotNear(cx, cz, minR = 3, maxR = 14) {
 }
 
 function makeAlly(x, z) {
-  const model = makePerson({ type: 'ally', military: true, team: 'player' });
+  const model = makePerson({ type: 'ally', military: true, team: PLAYER_TEAM });
   model.group.position.set(x, 0.14, z);
   scene.add(model.group);
   const ally = {
-    type: 'ally', kind: 'ally', alive: true, military: true, team: 'player',
+    type: 'ally', kind: 'ally', alive: true, military: true, team: PLAYER_TEAM,
     model, group: model.group,
     hp: 110, maxHp: 110, speed: 3.65,
     fireTimer: rand(0.4, 0.9), shootCooldown: rand(0.22, 0.34),
@@ -5411,19 +5414,53 @@ function spawnGangsters(count) {
 
 function spawnBattlefieldEnemies() {
   if (!city || !city.zones) return;
+  const enemyTeam = PLAYER_TEAM === 'blue' ? 'red' : 'blue';
   for (const z of city.zones) {
     if (z.owner === 'enemy') {
       for (let i = 0; i < 5; i++) {
         const p = findClearSpotNear(z.x, z.z, 5, 16);
-        makeHostile('thug', p.x, p.z, { military: true, team: 'enemy', gangster: false });
+        makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
       }
     } else if (z.owner === 'neutral') {
       for (let i = 0; i < 2; i++) {
         const p = findClearSpotNear(z.x, z.z, 6, 16);
-        makeHostile('thug', p.x, p.z, { military: true, team: 'enemy', gangster: false });
+        makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
       }
     }
   }
+}
+
+function setPlayerTeam(team) {
+  PLAYER_TEAM = team === 'red' ? 'red' : 'blue';
+}
+
+function prepareBattlefieldTeams() {
+  if (!city || !city.zones) return;
+  if (!bfZoneLayout) {
+    bfZoneLayout = city.zones.map((zone) => ({ zone, owner: zone.owner }));
+    bfSpawnLayout = {
+      player: city.spawnPoints.player.map((point) => ({ ...point })),
+      enemy: city.spawnPoints.enemy.map((point) => ({ ...point }))
+    };
+  }
+  const redPlayer = PLAYER_TEAM === 'red';
+  const opposingTeam = redPlayer ? 'blue' : 'red';
+  const colorForTeam = (team) => team === 'blue' ? 0x4a90d9 : 0xd94a4a;
+  for (const { zone, owner } of bfZoneLayout) {
+    zone.owner = redPlayer
+      ? (owner === 'player' ? 'enemy' : owner === 'enemy' ? 'player' : owner)
+      : owner;
+    zone.progress = zone.owner === 'player' ? 1 : zone.owner === 'enemy' ? -1 : 0;
+    zone.capturing = null;
+    zone.contested = false;
+    const color = zone.owner === 'neutral' ? 0x9aa4b2 : colorForTeam(zone.owner === 'player' ? PLAYER_TEAM : opposingTeam);
+    if (zone.flag && zone.flag.material) zone.flag.material.color.setHex(color);
+    if (zone.mesh && zone.mesh.material) zone.mesh.material.color.setHex(color);
+    if (zone.ring && zone.ring.material) zone.ring.material.color.setHex(color);
+  }
+  city.spawnPoints.player = (redPlayer ? bfSpawnLayout.enemy : bfSpawnLayout.player).map((point) => ({ ...point }));
+  city.spawnPoints.enemy = (redPlayer ? bfSpawnLayout.player : bfSpawnLayout.enemy).map((point) => ({ ...point }));
+  city.enemySpawns = city.spawnPoints.enemy.slice();
 }
 
 function spawnThugs(count, x, z) {
@@ -8412,10 +8449,12 @@ function updateBattlefieldHUD() {
   if (G.gameMode !== 'bf') return;
   const bNum = $('bf-blue-tickets'), rNum = $('bf-red-tickets');
   const bBar = $('bf-blue-bar'), rBar = $('bf-red-bar');
-  if (bNum) bNum.textContent = Math.max(0, Math.ceil(bfTickets.player));
-  if (rNum) rNum.textContent = Math.max(0, Math.ceil(bfTickets.enemy));
-  if (bBar) bBar.style.width = clamp((bfTickets.player / 200) * 100, 0, 100) + '%';
-  if (rBar) rBar.style.width = clamp((bfTickets.enemy / 200) * 100, 0, 100) + '%';
+  const blueTickets = PLAYER_TEAM === 'blue' ? bfTickets.player : bfTickets.enemy;
+  const redTickets = PLAYER_TEAM === 'red' ? bfTickets.player : bfTickets.enemy;
+  if (bNum) bNum.textContent = Math.max(0, Math.ceil(blueTickets));
+  if (rNum) rNum.textContent = Math.max(0, Math.ceil(redTickets));
+  if (bBar) bBar.style.width = clamp((blueTickets / 200) * 100, 0, 100) + '%';
+  if (rBar) rBar.style.width = clamp((redTickets / 200) * 100, 0, 100) + '%';
   const row = $('bf-flags-row');
   if (row) {
     if (row.children.length !== bfZones.length) {
@@ -8432,13 +8471,23 @@ function updateBattlefieldHUD() {
       const z = bfZones[i];
       const pill = row.children[i];
       if (!pill) continue;
-      pill.className = 'bf-flag-pill ' + (z.owner === 'player' ? 'player' : z.owner === 'enemy' ? 'enemy' : 'neutral') + (z.contested || z.capturing ? ' contested' : '');
+      const ownerColor = z.owner === 'player'
+        ? (PLAYER_TEAM === 'blue' ? 'player' : 'enemy')
+        : z.owner === 'enemy'
+          ? (PLAYER_TEAM === 'blue' ? 'enemy' : 'player')
+          : 'neutral';
+      pill.className = 'bf-flag-pill ' + ownerColor + (z.contested || z.capturing ? ' contested' : '');
     }
   }
 }
 
 function updateBattlefield(dt) {
   if (G.gameMode !== 'bf') return;
+  const enemyTeam = PLAYER_TEAM === 'blue' ? 'red' : 'blue';
+  const playerColor = PLAYER_TEAM === 'blue' ? 0x4a90d9 : 0xd94a4a;
+  const enemyColor = enemyTeam === 'blue' ? 0x4a90d9 : 0xd94a4a;
+  const playerFaction = PLAYER_TEAM === 'blue' ? 'BLUEFOR' : 'OPFOR';
+  const enemyFaction = enemyTeam === 'blue' ? 'BLUEFOR' : 'OPFOR';
   const px = activeVehicle ? activeVehicle.x : player.pos.x;
   const pz = activeVehicle ? activeVehicle.z : player.pos.z;
   let activeCaptureMsg = '';
@@ -8463,17 +8512,17 @@ function updateBattlefield(dt) {
       z.progress = clamp(z.progress + (capturing === 'player' ? 1 : -1) * dt * speed, -1, 1);
       if (z.progress >= 1 && z.owner !== 'player') {
         z.owner = 'player'; z.progress = 1;
-        z.flag.material.color.setHex(0x4a90d9);
-        z.mesh.material.color.setHex(0x4a90d9);
-        if (z.ring) z.ring.material.color.setHex(0x4a90d9);
-        notify('CONQUEST', z.code + ' · ' + z.name + ' CAPTURED BY BLUEFOR', 'money');
+        z.flag.material.color.setHex(playerColor);
+        z.mesh.material.color.setHex(playerColor);
+        if (z.ring) z.ring.material.color.setHex(playerColor);
+        notify('CONQUEST', z.code + ' · ' + z.name + ' CAPTURED BY ' + playerFaction, 'money');
         G.sound.missionComplete();
       } else if (z.progress <= -1 && z.owner !== 'enemy') {
         z.owner = 'enemy'; z.progress = -1;
-        z.flag.material.color.setHex(0xd94a4a);
-        z.mesh.material.color.setHex(0xd94a4a);
-        if (z.ring) z.ring.material.color.setHex(0xd94a4a);
-        notify('CONQUEST', z.code + ' · ' + z.name + ' LOST TO OPFOR', 'danger');
+        z.flag.material.color.setHex(enemyColor);
+        z.mesh.material.color.setHex(enemyColor);
+        if (z.ring) z.ring.material.color.setHex(enemyColor);
+        notify('CONQUEST', z.code + ' · ' + z.name + ' LOST TO ' + enemyFaction, 'danger');
       }
       if (G.mode === 'playing' && dist2(px, pz, z.x, z.z) < z.radius) {
         const pct = Math.round(Math.abs(z.progress) * 100);
@@ -8498,7 +8547,7 @@ function updateBattlefield(dt) {
       const src = eZones.length ? KC.pick(eZones) : { x: -50, z: -185 };
       for (let i = 0; i < 3; i++) {
         const p = findClearSpotNear(src.x, src.z, 5, 14);
-        makeHostile('thug', p.x, p.z, { military: true, team: 'enemy', gangster: false });
+        makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
       }
     }
     const livingAllies = allies.filter((a) => a.alive).length;
@@ -8523,14 +8572,14 @@ function updateBattlefield(dt) {
   if (bfTickets.enemy <= 0) {
     bfTickets.enemy = 0;
     showBanner('VICTORY', 'MISSOURI RIVERFRONT SECURED');
-    notify('BATTLEFIELD', 'BLUEFOR VICTORY!', 'money');
+    notify('BATTLEFIELD', playerFaction + ' VICTORY!', 'money');
     die();
     const dtEl = document.querySelector('.death-title');
     if (dtEl) dtEl.textContent = 'VICTORY';
   } else if (bfTickets.player <= 0) {
     bfTickets.player = 0;
     showBanner('DEFEAT', 'ALLIED TICKETS DEPLETED');
-    notify('BATTLEFIELD', 'OPFOR VICTORY', 'danger');
+    notify('BATTLEFIELD', enemyFaction + ' VICTORY', 'danger');
     die();
     const dtEl = document.querySelector('.death-title');
     if (dtEl) dtEl.textContent = 'DEFEAT';
@@ -8541,7 +8590,7 @@ function updateBattlefield(dt) {
   const title = $('objective-title');
   const sub = $('objective-sub');
   if (title) title.textContent = activeCaptureMsg || 'CONQUEST · RIVERFRONT';
-  if (sub) sub.innerHTML = 'SECTORS ' + playerOwned + '/' + bfZones.length + ' · BLUE ' + Math.ceil(bfTickets.player) + ' vs RED ' + Math.ceil(bfTickets.enemy) + ' · [M] DEPLOY';
+  if (sub) sub.innerHTML = 'SECTORS ' + playerOwned + '/' + bfZones.length + ' · ' + PLAYER_TEAM.toUpperCase() + ' ' + Math.ceil(bfTickets.player) + ' vs ' + enemyTeam.toUpperCase() + ' ' + Math.ceil(bfTickets.enemy) + ' · [M] DEPLOY';
 }
 
 function updateContract(dt) {
@@ -9310,6 +9359,11 @@ function moveMenuFocus(direction, screen = activeMenuScreen()) {
 
 function adjustMenuControl(direction) {
   const element = document.activeElement;
+  if (element && element.tagName === 'SELECT' && element.options.length) {
+    element.selectedIndex = (element.selectedIndex + direction + element.options.length) % element.options.length;
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
   if (element && element.tagName === 'INPUT' && element.type === 'range') {
     const step = Number.parseFloat(element.step) || 1;
     const min = Number.parseFloat(element.min) || 0;
@@ -10228,7 +10282,9 @@ function drawMinimap() {
       const zx = cx + (z.x - px) * viewScale;
       const zz = cy + (z.z - pz) * viewScale;
       const zr = z.radius * viewScale;
-      const col = z.owner === 'player' ? '#4a90d9' : z.owner === 'enemy' ? '#d94a4a' : '#9aa4b2';
+      const playerColor = PLAYER_TEAM === 'blue' ? '#4a90d9' : '#d94a4a';
+      const enemyColor = PLAYER_TEAM === 'blue' ? '#d94a4a' : '#4a90d9';
+      const col = z.owner === 'player' ? playerColor : z.owner === 'enemy' ? enemyColor : '#9aa4b2';
       ctx.beginPath();
       ctx.arc(zx, zz, zr, 0, Math.PI * 2);
       ctx.fillStyle = z.owner === 'player' ? 'rgba(74,144,217,0.22)' : z.owner === 'enemy' ? 'rgba(217,74,74,0.22)' : 'rgba(160,170,185,0.16)';
@@ -10715,6 +10771,7 @@ function startGame() {
 
   let spawn = findSafeSpawn();
   if (G.gameMode === 'bf' && city.spawnPoints) {
+    prepareBattlefieldTeams();
     spawn = city.spawnPoints.player[0];
   }
   resetPlayer(spawn);
@@ -11021,10 +11078,14 @@ function drawDeployMap() {
   for (const z of bfZones) {
     const zx = (z.x + MM_EXTENT) * s;
     const zz = (z.z + MM_EXTENT) * s;
-    const col = z.owner === 'player' ? '#4a90d9' : z.owner === 'enemy' ? '#d94a4a' : '#9aa4b2';
+    const playerColor = PLAYER_TEAM === 'blue' ? '#4a90d9' : '#d94a4a';
+    const enemyColor = PLAYER_TEAM === 'blue' ? '#d94a4a' : '#4a90d9';
+    const playerFill = PLAYER_TEAM === 'blue' ? 'rgba(74,144,217,0.34)' : 'rgba(217,74,74,0.28)';
+    const enemyFill = PLAYER_TEAM === 'blue' ? 'rgba(217,74,74,0.28)' : 'rgba(74,144,217,0.34)';
+    const col = z.owner === 'player' ? playerColor : z.owner === 'enemy' ? enemyColor : '#9aa4b2';
     ctx.beginPath();
     ctx.arc(zx, zz, z.owner === 'player' ? 16 : 12, 0, Math.PI * 2);
-    ctx.fillStyle = z.owner === 'player' ? 'rgba(74,144,217,0.34)' : z.owner === 'enemy' ? 'rgba(217,74,74,0.28)' : 'rgba(154,164,178,0.20)';
+    ctx.fillStyle = z.owner === 'player' ? playerFill : z.owner === 'enemy' ? enemyFill : 'rgba(154,164,178,0.20)';
     ctx.fill();
     ctx.strokeStyle = col;
     ctx.lineWidth = z.owner === 'player' ? 2.5 : 1.5;
@@ -11062,6 +11123,11 @@ function showSpawnSelect(onChoose) {
   weaponRoot.visible = false;
   list.innerHTML = '';
   const bases = getOwnedSpawnBases();
+  const deployNote = document.querySelector('#spawn-select .overlay-note');
+  if (deployNote) {
+    const faction = PLAYER_TEAM === 'blue' ? 'BLUEFOR' : 'OPFOR';
+    deployNote.textContent = 'Click any ' + faction + ' sector on the tactical map or list to deploy. Press [M] in-game to redeploy.';
+  }
   for (const b of bases) {
     const btn = document.createElement('button');
     btn.className = 'btn btn-secondary spawn-btn';
@@ -11248,6 +11314,7 @@ function performRPAction(act) {
 
 function toMenu() {
   if (document.pointerLockElement) document.exitPointerLock();
+  if (KC.multiplayer) KC.multiplayer.leaveSession();
   G.mode = 'menu';
   rpMenuOpen = false;
   hideSpawnSelect();
@@ -11433,24 +11500,190 @@ function wireSessionModal() {
   const modal = $('session-modal');
   if (!modal || !KC.multiplayer) return;
   const mp = KC.multiplayer;
+  const sessionList = $('session-list');
+  const teamSelect = $('session-team-select');
+  let selectedSession = null;
+  let refreshTimer = null;
 
-  const openModal = () => {
+  const updateTeamOptions = () => {
+    if (!teamSelect) return;
+    const current = teamSelect.value;
+    teamSelect.innerHTML = '';
+    const options = G.gameMode === 'bf'
+      ? [['blue', 'BLUEFOR'], ['red', 'OPFOR']]
+      : Object.entries(RP_ROLES).map(([id, role]) => [id, role.name]);
+    for (const [value, label] of options) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      teamSelect.appendChild(option);
+    }
+    const fallback = G.gameMode === 'bf' ? PLAYER_TEAM : rpRole;
+    teamSelect.value = options.some(([value]) => value === current) ? current : fallback;
+  };
+
+  const applyTeamSelection = () => {
+    const selected = teamSelect ? teamSelect.value : '';
+    if (G.gameMode === 'bf') {
+      setPlayerTeam(selected);
+      mp.sessionTeam = PLAYER_TEAM;
+      return;
+    }
+    rpRole = selected in RP_ROLES ? selected : 'runner';
+    writeStore('poly_rpRole', rpRole);
+    setPlayerTeam(rpRole === 'officer' ? 'red' : 'blue');
+    mp.sessionTeam = PLAYER_TEAM;
+    document.querySelectorAll('.rp-role-opt').forEach((button) => {
+      button.classList.toggle('active', button.dataset.role === rpRole);
+    });
+  };
+
+  const renderSessions = (sessions, error = '') => {
+    if (!sessionList) return;
+    sessionList.innerHTML = '';
+    const active = (sessions || []).filter((session) => session.mode === G.gameMode);
+    selectedSession = active.find((session) => session.room === (selectedSession && selectedSession.room)) || null;
+    const joinButton = $('join-listed-session-btn');
+    if (joinButton) joinButton.disabled = !selectedSession || G.mode !== 'menu';
+    const status = $('session-directory-status');
+    if (!active.length) {
+      const empty = document.createElement('div');
+      empty.className = 'session-list-empty';
+      empty.textContent = error
+        ? 'SESSION DIRECTORY UNAVAILABLE · JOIN WITH A ROOM CODE OR TRY REFRESHING'
+        : 'NO ACTIVE ' + (G.gameMode === 'bf' ? 'BATTLEFIELD' : 'ROLEPLAY') + ' GAMES FOUND';
+      sessionList.appendChild(empty);
+      if (status) status.textContent = error ? 'PEER-TO-PEER DISCOVERY MAY STILL BE CONNECTING' : 'CHECK BACK AFTER A HOST CREATES A SESSION';
+      return;
+    }
+    if (status) status.textContent = active.length + ' ACTIVE ' + (G.gameMode === 'bf' ? 'BATTLEFIELD' : 'ROLEPLAY') + ' SESSION' + (active.length === 1 ? '' : 'S');
+    for (const session of active) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'session-list-item' + (selectedSession && session.room === selectedSession.room ? ' selected' : '');
+      const name = document.createElement('span');
+      name.className = 'session-list-name';
+      name.textContent = session.name;
+      const details = document.createElement('span');
+      details.className = 'session-list-meta';
+      const teams = session.teams || { blue: 0, red: 0 };
+      details.textContent = (session.host || 'PLAYER') + ' · ' + (session.players || 1) + ' PLAYERS · BLUE ' + (teams.blue || 0) + ' / RED ' + (teams.red || 0);
+      button.append(name, details);
+      button.addEventListener('click', () => {
+        selectedSession = session;
+        renderSessions(sessions, error);
+        G.sound.ui();
+      });
+      sessionList.appendChild(button);
+    }
+  };
+
+  mp.onSessionsUpdated = renderSessions;
+
+  const refreshSessions = () => {
+    return mp.refreshSessions(G.gameMode);
+  };
+
+  const openModal = (flow = 'browse') => {
     modal.classList.remove('hidden');
+    const createField = document.querySelector('.session-create-field');
+    const isMenu = G.mode === 'menu';
+    const browsing = [
+      teamSelect && teamSelect.closest('.session-join-as'),
+      document.querySelector('.session-browser-header'),
+      $('session-directory-status'),
+      sessionList,
+      $('join-listed-session-btn')
+    ];
+    if (createField) createField.classList.toggle('hidden', !isMenu);
+    for (const element of browsing) {
+      if (element) element.classList.toggle('hidden', !isMenu);
+    }
+    if ($('session-code-input')) $('session-code-input').classList.toggle('hidden', !isMenu);
+    if ($('join-session-btn')) $('join-session-btn').classList.toggle('hidden', !isMenu);
+    updateTeamOptions();
     if ($('session-code-input')) $('session-code-input').value = mp.roomCode;
-    if ($('session-bots-toggle')) $('session-bots-toggle').textContent = mp.botsEnabled ? 'SQUAD RUNNERS: ON' : 'SQUAD RUNNERS: OFF';
     if ($('session-voice-toggle')) $('session-voice-toggle').textContent = mp.voiceMode === 'open' ? 'VOICE: OPEN MIC (45m)' : 'VOICE: PUSH-TO-TALK [T] (45m)';
     mp.updateSessionUI();
+    if (isMenu) refreshSessions();
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = isMenu ? setInterval(refreshSessions, 5000) : null;
+    if (flow === 'create' && G.mode === 'menu' && $('session-name-input')) {
+      $('session-name-input').value = '';
+      setTimeout(() => $('session-name-input').focus({ preventScroll: true }), 0);
+    }
     G.sound.ui();
   };
 
-  if ($('open-session-btn')) $('open-session-btn').addEventListener('click', openModal);
-  if ($('pause-session-btn')) $('pause-session-btn').addEventListener('click', openModal);
-  if ($('close-session-btn')) $('close-session-btn').addEventListener('click', () => { modal.classList.add('hidden'); G.sound.ui(); });
+  const closeModal = () => {
+    modal.classList.add('hidden');
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = null;
+    G.sound.ui();
+  };
+
+  if ($('start-btn')) $('start-btn').addEventListener('click', () => {
+    if (G.mode !== 'menu') return;
+    if (mp.roomCode !== 'KC-2026' && !mp.session) {
+      applyTeamSelection();
+      startGame();
+      if (G.gameMode !== 'bf') requestLock();
+      return;
+    }
+    openModal('create');
+  });
+  if ($('join-game-btn')) $('join-game-btn').addEventListener('click', () => openModal('browse'));
+  if ($('open-session-btn')) $('open-session-btn').addEventListener('click', () => openModal('browse'));
+  if ($('pause-session-btn')) $('pause-session-btn').addEventListener('click', () => openModal('browse'));
+  if ($('close-session-btn')) $('close-session-btn').addEventListener('click', closeModal);
+  if ($('refresh-sessions-btn')) $('refresh-sessions-btn').addEventListener('click', refreshSessions);
+
+  if ($('create-session-btn')) {
+    $('create-session-btn').addEventListener('click', () => {
+      if (G.mode !== 'menu') return;
+      const name = $('session-name-input') ? $('session-name-input').value.trim() : '';
+      if (!name) {
+        notify('SESSION', 'ENTER A SESSION NAME TO CONTINUE', 'danger');
+        if ($('session-name-input')) $('session-name-input').focus();
+        return;
+      }
+      applyTeamSelection();
+      try {
+        mp.hostSession(name, G.gameMode, PLAYER_TEAM);
+        closeModal();
+        startGame();
+        if (G.gameMode !== 'bf') requestLock();
+        notify('SESSION', 'HOSTING ' + name.toUpperCase());
+      } catch (error) {
+        notify('SESSION', error.message || 'COULD NOT CREATE SESSION', 'danger');
+      }
+    });
+  }
+
+  if ($('join-listed-session-btn')) {
+    $('join-listed-session-btn').addEventListener('click', () => {
+      if (G.mode !== 'menu' || !selectedSession) return;
+      applyTeamSelection();
+      try {
+        mp.joinSession(selectedSession, PLAYER_TEAM);
+        closeModal();
+        startGame();
+        if (G.gameMode !== 'bf') requestLock();
+      } catch (error) {
+        notify('SESSION', error.message || 'COULD NOT JOIN SESSION', 'danger');
+      }
+    });
+  }
 
   if ($('join-session-btn')) {
     $('join-session-btn').addEventListener('click', () => {
       const code = $('session-code-input') ? $('session-code-input').value : 'KC-2026';
+      if (G.mode !== 'menu') return;
+      applyTeamSelection();
       mp.joinRoom(code);
+      closeModal();
+      startGame();
+      if (G.gameMode !== 'bf') requestLock();
       notify('SESSION', 'JOINED ROOM // ' + mp.roomCode);
       G.sound.ui();
     });
@@ -11469,13 +11702,6 @@ function wireSessionModal() {
       }
       notify('INVITE', 'COPIED JOIN URL // ' + res.url, 'money');
       G.sound.money();
-    });
-  }
-  if ($('session-bots-toggle')) {
-    $('session-bots-toggle').addEventListener('click', () => {
-      mp.setBotsEnabled(!mp.botsEnabled);
-      $('session-bots-toggle').textContent = mp.botsEnabled ? 'SQUAD RUNNERS: ON' : 'SQUAD RUNNERS: OFF';
-      G.sound.ui();
     });
   }
   if ($('session-voice-toggle')) {
@@ -11579,7 +11805,9 @@ function wireUI() {
     if (modeBf) modeBf.style.color = mode === 'bf' ? 'var(--amber)' : 'var(--cream-dim)';
     if (rpBar) rpBar.classList.toggle('hidden', mode === 'bf');
     const startLabel = document.querySelector('#start-btn .btn-label');
-    if (startLabel) startLabel.textContent = mode === 'bf' ? 'ENTER BATTLEFIELD' : 'ENTER HEARTLAND RP';
+    if (startLabel) startLabel.textContent = mode === 'bf' ? 'HOST BATTLEFIELD' : 'HOST ROLEPLAY';
+    const joinLabel = document.querySelector('#join-game-btn span:last-child');
+    if (joinLabel) joinLabel.textContent = mode === 'bf' ? 'JOIN BATTLEFIELD' : 'JOIN ROLEPLAY GAME';
     if (reload) location.reload();
   }
   if (modeGtb) modeGtb.addEventListener('click', () => { setMode('gtb', true); });
@@ -11588,11 +11816,13 @@ function wireUI() {
 
   /* Roleplay Identity Buttons on Start Screen */
   rpRole = readStore('poly_rpRole', 'runner');
+  setPlayerTeam(rpRole === 'officer' ? 'red' : 'blue');
   document.querySelectorAll('.rp-role-opt').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.role === rpRole);
     btn.addEventListener('click', () => {
       rpRole = btn.dataset.role || 'runner';
       writeStore('poly_rpRole', rpRole);
+      setPlayerTeam(rpRole === 'officer' ? 'red' : 'blue');
       document.querySelectorAll('.rp-role-opt').forEach((b) => b.classList.toggle('active', b === btn));
       G.sound.ui();
     });
@@ -11616,13 +11846,6 @@ function wireUI() {
     $('close-rp-btn').addEventListener('click', () => { toggleRPMenu(); });
   }
 
-  $('start-btn').addEventListener('click', () => {
-    if (G.mode !== 'menu') return;
-    G.sound.init();
-    G.sound.setMuted(G.muted);
-    startGame();
-    if (G.gameMode !== 'bf') requestLock();
-  });
   $('resume-btn').addEventListener('click', () => {
     if (G.mode !== 'paused') return;
     resumeGame();
@@ -12006,6 +12229,7 @@ function loop() {
     updateBattlefield(dt);
     updateEffects(dt);
     updateWorldUpdaters(dt);
+    if (KC.multiplayer) KC.multiplayer.update(dt, null, state.nightFactor);
     drawDeployMap();
     renderFrame();
     return;
@@ -12070,6 +12294,7 @@ function loop() {
   }
 
   if (G.mode === 'dead') {
+    if (KC.multiplayer) KC.multiplayer.update(dt, null, state.nightFactor);
     updateWeaponView(dt);
     updateEffects(dt * 0.45);
     updateWorldUpdaters(dt * 0.35);
@@ -12079,6 +12304,7 @@ function loop() {
   }
 
   if (G.mode === 'paused') {
+    if (KC.multiplayer) KC.multiplayer.update(dt, null, state.nightFactor);
     updateWeaponView(dt);
     renderFrame();
     return;
@@ -12157,7 +12383,7 @@ async function boot() {
   try {
     init();
     if (btn) btn.disabled = false;
-    if (label) label.textContent = G.gameMode === 'bf' ? 'ENTER BATTLEFIELD' : 'ENTER HEARTLAND RP';
+    if (label) label.textContent = G.gameMode === 'bf' ? 'HOST BATTLEFIELD' : 'HOST ROLEPLAY';
   } catch (err) {
     G.loadError = err;
     console.error('HEARTLAND 26 failed to initialize:', err);
@@ -12170,6 +12396,8 @@ window.HEARTLAND = {
   G,
   state,
   player,
+  notify,
+  setPlayerTeam,
   renderer,
   scene,
   camera,

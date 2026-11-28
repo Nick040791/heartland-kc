@@ -1056,6 +1056,7 @@
      ============================================================ */
   const VOICE_MAX_RANGE = 45;
   const VOICE_REF_RANGE = 5;
+  const PUBLIC_LOBBY_PEER_ID = 'heartland26-kc-lobby-v1';
 
   class MultiplayerManager {
     constructor() {
@@ -1072,7 +1073,19 @@
       this.rtcReady = false;
       this.lanUrls = [];
       this.peers = new Map();
-      this.botsEnabled = true;
+      this.session = null;
+      this.sessionHost = false;
+      this.sessionTeam = 'blue';
+      this.sessionHeartbeat = 0;
+      this.peerSessions = new Map();
+      this.serverSessions = new Map();
+      this.onSessionsUpdated = null;
+      this.lobbyPeer = null;
+      this.lobbyConn = null;
+      this.lobbyConnections = new Set();
+      this.lobbyIsHost = false;
+      this.lobbyConnecting = false;
+      this.lobbyRetryTimer = null;
       this.syncTimer = 0;
 
       /* Voice Chat state */
@@ -1083,6 +1096,8 @@
       this.micLevel = 0;
       this.synthVoiceTimer = 0;
       this.nearbySpeakers = [];
+
+      window.addEventListener('pagehide', () => this._sendLeaveNotice());
     }
 
     _readUrlRoom() {
@@ -1154,10 +1169,7 @@
       this._connectWebSocket();
       this._fetchHostInfo();
       this._connectWebRTCRoom();
-
-      if (this.botsEnabled) {
-        this._spawnSessionRunners();
-      }
+      this._connectSessionLobby();
       this.updateSessionUI();
     }
 
@@ -1183,6 +1195,327 @@
           }
         })
         .catch(() => {});
+    }
+
+    _sessionApiUrl() {
+      if (location.protocol === 'file:') return null;
+      const customWs = new URLSearchParams(window.location.search).get('ws');
+      if (customWs) {
+        try {
+          const api = new URL(customWs);
+          api.protocol = api.protocol === 'wss:' ? 'https:' : 'http:';
+          api.pathname = '/api/sessions';
+          api.search = '';
+          api.hash = '';
+          return api.toString();
+        } catch (e) {
+          return null;
+        }
+      }
+      return this._isStaticHost() ? null : '/api/sessions';
+    }
+
+    listSessions(mode) {
+      const sessions = new Map([...this.peerSessions, ...this.serverSessions]);
+      return Array.from(sessions.values())
+        .filter((session) => session && (!mode || session.mode === mode))
+        .sort((a, b) => b.players - a.players || a.name.localeCompare(b.name));
+    }
+
+    async refreshSessions(mode) {
+      const apiUrl = this._sessionApiUrl();
+      if (!apiUrl || typeof fetch === 'undefined') {
+        this._notifySessionsUpdated(mode);
+        return this.listSessions(mode);
+      }
+      const url = new URL(apiUrl, location.href);
+      if (mode) url.searchParams.set('mode', mode);
+      try {
+        const response = await fetch(url.toString(), { cache: 'no-store' });
+        if (!response.ok) throw new Error('Session directory returned HTTP ' + response.status);
+        const result = await response.json();
+        this.serverSessions.clear();
+        for (const session of Array.isArray(result.sessions) ? result.sessions : []) {
+          if (session && session.room && session.name && (session.mode === 'bf' || session.mode === 'gtb')) {
+            this.serverSessions.set(session.room, session);
+          }
+        }
+        this.discoveryError = '';
+      } catch (error) {
+        this.discoveryError = error.message || 'Session directory unavailable';
+      }
+      this._notifySessionsUpdated(mode);
+      return this.listSessions(mode);
+    }
+
+    _notifySessionsUpdated(mode) {
+      if (typeof this.onSessionsUpdated === 'function') {
+        this.onSessionsUpdated(this.listSessions(mode), this.discoveryError || '');
+      }
+    }
+
+    async _connectSessionLobby() {
+      if (this.lobbyConnecting || (this.lobbyPeer && !this.lobbyPeer.destroyed)) return;
+      this.lobbyConnecting = true;
+      const loaded = await this._ensurePeerJSLoaded();
+      if (!loaded || typeof window.Peer !== 'function') {
+        this.lobbyConnecting = false;
+        return;
+      }
+      const peerConfig = {
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' }
+          ]
+        }
+      };
+      let candidate;
+      try {
+        candidate = new window.Peer(PUBLIC_LOBBY_PEER_ID, peerConfig);
+      } catch (error) {
+        this.lobbyConnecting = false;
+        this._scheduleLobbyReconnect();
+        return;
+      }
+      this.lobbyPeer = candidate;
+      let opened = false;
+      candidate.on('open', () => {
+        opened = true;
+        this.lobbyIsHost = true;
+        this.lobbyConnecting = false;
+        this._prunePeerSessions();
+        this._announceSessionToLobby();
+        this._notifySessionsUpdated();
+      });
+      candidate.on('connection', (conn) => this._wireLobbyConnection(conn, true));
+      candidate.on('error', (error) => {
+        if (!opened && error && error.type === 'unavailable-id') {
+          try { candidate.destroy(); } catch (e) {}
+          if (this.lobbyPeer === candidate) this.lobbyPeer = null;
+          this._connectToSessionLobby(peerConfig);
+        } else {
+          this.lobbyConnecting = false;
+          this._scheduleLobbyReconnect();
+        }
+      });
+      candidate.on('close', () => {
+        if (this.lobbyPeer !== candidate) return;
+        this.lobbyPeer = null;
+        this.lobbyIsHost = false;
+        this.lobbyConnecting = false;
+        this._scheduleLobbyReconnect();
+      });
+    }
+
+    _connectToSessionLobby(peerConfig) {
+      let peer;
+      try {
+        peer = new window.Peer(undefined, peerConfig);
+      } catch (error) {
+        this.lobbyConnecting = false;
+        this._scheduleLobbyReconnect();
+        return;
+      }
+      this.lobbyPeer = peer;
+      this.lobbyIsHost = false;
+      peer.on('open', () => {
+        this.lobbyConnecting = false;
+        const conn = peer.connect(PUBLIC_LOBBY_PEER_ID, { reliable: true });
+        this.lobbyConn = conn;
+        this._wireLobbyConnection(conn, false);
+      });
+      peer.on('error', () => {
+        this.lobbyConnecting = false;
+        this._scheduleLobbyReconnect();
+      });
+      peer.on('close', () => {
+        if (this.lobbyPeer !== peer) return;
+        this.lobbyPeer = null;
+        this.lobbyConn = null;
+        this.lobbyConnecting = false;
+        this._scheduleLobbyReconnect();
+      });
+    }
+
+    _wireLobbyConnection(conn, hosted) {
+      if (!conn) return;
+      if (hosted) this.lobbyConnections.add(conn);
+      conn.on('open', () => {
+        if (!hosted) {
+          this.lobbyConn = conn;
+          try { conn.send({ type: 'lobby_list_request' }); } catch (e) {}
+          this._announceSessionToLobby();
+        }
+      });
+      conn.on('data', (data) => {
+        let message = data;
+        if (typeof data === 'string') {
+          try { message = JSON.parse(data); } catch (e) { return; }
+        }
+        if (hosted) this._handleHostedLobbyMessage(message, conn);
+        else this._handleLobbySnapshot(message);
+      });
+      conn.on('close', () => {
+        if (hosted) this.lobbyConnections.delete(conn);
+        else if (this.lobbyConn === conn) {
+          this.lobbyConn = null;
+          const peer = this.lobbyPeer;
+          this.lobbyPeer = null;
+          this.lobbyIsHost = false;
+          if (peer) { try { peer.destroy(); } catch (e) {} }
+          this._scheduleLobbyReconnect();
+        }
+      });
+      conn.on('error', () => {
+        if (hosted) this.lobbyConnections.delete(conn);
+        else this._scheduleLobbyReconnect();
+      });
+    }
+
+    _handleHostedLobbyMessage(message, conn) {
+      if (!message || typeof message !== 'object') return;
+      if (message.type === 'lobby_list_request') {
+        this._prunePeerSessions();
+        try { conn.send({ type: 'lobby_sessions', sessions: Array.from(this.peerSessions.values()) }); } catch (e) {}
+      } else if (message.type === 'lobby_session_announce') {
+        this._acceptPeerSession(message.session);
+        this._broadcastLobbySessions();
+      } else if (message.type === 'lobby_session_remove') {
+        const session = this.peerSessions.get(message.room);
+        if (session && session.ownerId === message.ownerId) {
+          this.peerSessions.delete(message.room);
+          this._broadcastLobbySessions();
+        }
+      }
+    }
+
+    _handleLobbySnapshot(message) {
+      if (!message || message.type !== 'lobby_sessions' || !Array.isArray(message.sessions)) return;
+      this.peerSessions.clear();
+      for (const session of message.sessions) this._acceptPeerSession(session);
+      this._notifySessionsUpdated();
+    }
+
+    _acceptPeerSession(session) {
+      if (!session || typeof session !== 'object') return;
+      const room = String(session.room || '').toUpperCase().slice(0, 12);
+      const name = String(session.name || '').trim().slice(0, 32);
+      if (!room || !name || (session.mode !== 'bf' && session.mode !== 'gtb')) return;
+      const teams = session.teams || {};
+      this.peerSessions.set(room, {
+        room,
+        name,
+        mode: session.mode,
+        host: String(session.host || 'PLAYER').slice(0, 14),
+        ownerId: String(session.ownerId || ''),
+        teams: {
+          blue: Math.max(0, Number(teams.blue) || 0),
+          red: Math.max(0, Number(teams.red) || 0)
+        },
+        players: Math.max(1, Number(session.players) || 1),
+        updatedAt: Number(session.updatedAt) || Date.now()
+      });
+    }
+
+    _prunePeerSessions() {
+      const cutoff = Date.now() - 25000;
+      for (const [room, session] of this.peerSessions.entries()) {
+        if (session.updatedAt < cutoff) this.peerSessions.delete(room);
+      }
+    }
+
+    _broadcastLobbySessions() {
+      this._prunePeerSessions();
+      const payload = { type: 'lobby_sessions', sessions: Array.from(this.peerSessions.values()) };
+      for (const conn of this.lobbyConnections) {
+        if (conn.open) {
+          try { conn.send(payload); } catch (e) {}
+        }
+      }
+      this._notifySessionsUpdated();
+    }
+
+    _scheduleLobbyReconnect() {
+      if (this.lobbyRetryTimer) return;
+      this.lobbyRetryTimer = setTimeout(() => {
+        this.lobbyRetryTimer = null;
+        if (this.lobbyPeer && !this.lobbyPeer.destroyed) {
+          try { this.lobbyPeer.destroy(); } catch (e) {}
+        }
+        this.lobbyPeer = null;
+        this.lobbyConn = null;
+        this.lobbyIsHost = false;
+        this.lobbyConnecting = false;
+        this._connectSessionLobby();
+      }, 5000);
+    }
+
+    _sessionTeamCounts() {
+      const teams = { blue: 0, red: 0 };
+      if (this.sessionTeam === 'red') teams.red++;
+      else teams.blue++;
+      for (const peer of this.peers.values()) {
+        if (peer.team === 'red') teams.red++;
+        else teams.blue++;
+      }
+      return teams;
+    }
+
+    _announceSessionToLobby() {
+      if (!this.session || !this.sessionHost) return;
+      const announcement = {
+        ...this.session,
+        host: KC.charConfig.callsign || 'PLAYER',
+        teams: this._sessionTeamCounts(),
+        players: this.peers.size + 1,
+        updatedAt: Date.now()
+      };
+      if (this.lobbyIsHost) {
+        this._acceptPeerSession(announcement);
+        this._broadcastLobbySessions();
+      } else if (this.lobbyConn && this.lobbyConn.open) {
+        try { this.lobbyConn.send({ type: 'lobby_session_announce', session: announcement }); } catch (e) {}
+      }
+    }
+
+    _publishSession() {
+      if (!this.session || !this.sessionHost) return;
+      const session = {
+        ...this.session,
+        host: KC.charConfig.callsign || 'PLAYER',
+        teams: this._sessionTeamCounts(),
+        players: this.peers.size + 1,
+        updatedAt: Date.now()
+      };
+      this._send({
+        type: this.sessionAnnounced ? 'session_heartbeat' : 'session_create',
+        session
+      });
+      this.sessionAnnounced = true;
+      this.session = { ...this.session, teams: session.teams, players: session.players, updatedAt: session.updatedAt };
+      this._announceSessionToLobby();
+      this.sessionHeartbeat = 0;
+    }
+
+    _sendLeaveNotice() {
+      if (!this.roomCode) return;
+      this._send({ type: 'leave', char: KC.charConfig });
+      if (this.sessionHost && this.session) {
+        this._send({ type: 'session_end', session: this.session });
+        if (this.lobbyConn && this.lobbyConn.open) {
+          try {
+            this.lobbyConn.send({
+              type: 'lobby_session_remove',
+              room: this.session.room,
+              ownerId: this.clientId
+            });
+          } catch (e) {}
+        } else if (this.lobbyIsHost) {
+          this.peerSessions.delete(this.session.room);
+          this._broadcastLobbySessions();
+        }
+      }
     }
 
     _refreshTransportBadge() {
@@ -1219,8 +1552,12 @@
             type: 'join',
             id: this.clientId,
             room: this.roomCode,
-            char: KC.charConfig
+            char: KC.charConfig,
+            team: this.sessionTeam,
+            gameMode: this.session && this.session.mode,
+            sessionName: this.session && this.session.name
           });
+          if (this.sessionHost) this._publishSession();
           this.updateSessionUI();
         };
         ws.onmessage = (ev) => {
@@ -1313,8 +1650,12 @@
               type: 'join',
               id: this.clientId,
               room: this.roomCode,
-              char: KC.charConfig
+              char: KC.charConfig,
+              team: this.sessionTeam,
+              gameMode: this.session && this.session.mode,
+              sessionName: this.session && this.session.name
             });
+            if (this.sessionHost) this._publishSession();
           } catch (e) {}
         });
         conn.on('data', (data) => {
@@ -1408,16 +1749,108 @@
       } catch (e) {}
     }
 
-    joinRoom(code) {
-      const cleaned = (code || 'KC-2026').trim().toUpperCase().slice(0, 12) || 'KC-2026';
-      this.roomCode = cleaned;
-      this._syncUrlRoom();
-      for (const [id, peer] of this.peers.entries()) {
-        if (!peer.isBot) {
-          if (peer.rig && peer.rig.group) this.scene.remove(peer.rig.group);
-          this.peers.delete(id);
+    _clearRemotePeers() {
+      for (const peer of this.peers.values()) {
+        if (peer.rig && peer.rig.group) this.scene.remove(peer.rig.group);
+      }
+      this.peers.clear();
+    }
+
+    _endSessionListing() {
+      if (this.sessionHost && this.session) {
+        this._send({ type: 'session_end', session: this.session });
+        const remove = {
+          type: 'lobby_session_remove',
+          room: this.session.room,
+          ownerId: this.clientId
+        };
+        if (this.lobbyIsHost) {
+          this.peerSessions.delete(this.session.room);
+          this._broadcastLobbySessions();
+        } else if (this.lobbyConn && this.lobbyConn.open) {
+          try { this.lobbyConn.send(remove); } catch (e) {}
         }
       }
+      this.session = null;
+      this.sessionHost = false;
+      this.sessionAnnounced = false;
+      this.sessionHeartbeat = 0;
+    }
+
+    leaveSession() {
+      this._send({ type: 'leave', char: KC.charConfig });
+      this._endSessionListing();
+      if (this.ws) {
+        try { this.ws.close(); } catch (e) {}
+        this.ws = null;
+      }
+      this._closeWebRTC();
+      this._clearRemotePeers();
+      this.roomCode = 'KC-2026';
+      this.sessionTeam = 'blue';
+      this._syncUrlRoom();
+      this.connected = !!this.bc;
+      this._refreshTransportBadge();
+      this.updateSessionUI();
+    }
+
+    _makeRoomCode(name) {
+      const prefix = name.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'KC';
+      return (prefix + '-' + Math.random().toString(36).slice(2, 6).toUpperCase()).slice(0, 12);
+    }
+
+    hostSession(name, mode, team = 'blue') {
+      this.leaveSession();
+      const sessionName = String(name || '').trim().slice(0, 32);
+      if (!sessionName) throw new Error('Enter a session name before starting.');
+      if (mode !== 'bf' && mode !== 'gtb') throw new Error('Select a valid game mode.');
+      const room = this._makeRoomCode(sessionName);
+      this.sessionTeam = team === 'red' ? 'red' : 'blue';
+      this.session = {
+        name: sessionName,
+        mode,
+        room,
+        ownerId: this.clientId,
+        host: KC.charConfig.callsign || 'PLAYER',
+        teams: { blue: this.sessionTeam === 'blue' ? 1 : 0, red: this.sessionTeam === 'red' ? 1 : 0 },
+        players: 1,
+        updatedAt: Date.now()
+      };
+      this.sessionHost = true;
+      this.joinRoom(room, { preserveSession: true });
+      this._publishSession();
+      return this.session;
+    }
+
+    joinSession(session, team = 'blue') {
+      if (!session || !session.room || !session.name || (session.mode !== 'bf' && session.mode !== 'gtb')) {
+        throw new Error('That session is no longer available.');
+      }
+      this.leaveSession();
+      this.sessionTeam = team === 'red' ? 'red' : 'blue';
+      this.session = { ...session };
+      this.sessionHost = false;
+      this.joinRoom(session.room, { preserveSession: true });
+      this._send({
+        type: 'join',
+        char: KC.charConfig,
+        team: this.sessionTeam,
+        gameMode: session.mode,
+        sessionName: session.name
+      });
+      return session;
+    }
+
+    joinRoom(code, options = {}) {
+      const cleaned = (code || 'KC-2026').trim().toUpperCase().slice(0, 12) || 'KC-2026';
+      if (!options.preserveSession && (cleaned !== this.roomCode || this.session)) {
+        this._send({ type: 'leave', char: KC.charConfig });
+        this._endSessionListing();
+      }
+      this.roomCode = cleaned;
+      this._syncUrlRoom();
+      this._clearRemotePeers();
+      this._closeWebRTC();
       if (this.ws) {
         try { this.ws.close(); } catch (e) {}
         this.ws = null;
@@ -1425,90 +1858,13 @@
       this._connectWebSocket();
       this._fetchHostInfo();
       this._connectWebRTCRoom();
-      this._send({ type: 'join', id: this.clientId, room: this.roomCode, char: KC.charConfig });
-      this.updateSessionUI();
-    }
-
-    setBotsEnabled(enabled) {
-      this.botsEnabled = !!enabled;
-      if (!this.botsEnabled) {
-        for (const [id, peer] of this.peers.entries()) {
-          if (peer.isBot) {
-            if (peer.rig && peer.rig.group) this.scene.remove(peer.rig.group);
-            this.peers.delete(id);
-          }
-        }
-      } else {
-        const hasBots = Array.from(this.peers.values()).some((p) => p.isBot);
-        if (!hasBots) this._spawnSessionRunners();
-      }
-      this.updateSessionUI();
-    }
-
-    _spawnSessionRunners() {
-      const botConfigs = [
-        {
-          id: 'bot_mahomes',
-          x: 8, z: 18,
-          axis: 'v', line: 20, dir: 1,
-          voicePitch: 175,
-          weaponIndex: 1,
-          char: { callsign: 'SHOWTIME_15', skinIdx: 1, hairStyle: 'cap', hairColorIdx: 4, outfit: 'kc_jersey', shirtColorIdx: 0, accentColorIdx: 0, pantsColorIdx: 5, accessory: 'shades' }
-        },
-        {
-          id: 'bot_crossroads',
-          x: -14, z: 6,
-          axis: 'h', line: 20, dir: -1,
-          voicePitch: 215,
-          weaponIndex: 0,
-          char: { callsign: 'CROSSROADS_X', skinIdx: 0, hairStyle: 'beanie', hairColorIdx: 5, outfit: 'hoodie', shirtColorIdx: 4, accentColorIdx: 1, pantsColorIdx: 0, accessory: 'backpack' }
-        },
-        {
-          id: 'bot_vine',
-          x: 24, z: -12,
-          axis: 'v', line: -20, dir: -1,
-          voicePitch: 155,
-          weaponIndex: 1,
-          char: { callsign: 'VINE_RUNNER', skinIdx: 2, hairStyle: 'afro', hairColorIdx: 0, outfit: 'jacket', shirtColorIdx: 2, accentColorIdx: 2, pantsColorIdx: 1, accessory: 'chain' }
-        }
-      ];
-
-      for (const b of botConfigs) {
-        if (this.peers.has(b.id)) continue;
-        const rig = KC.buildCustomPersonMesh(b.char, { showNametag: true });
-        rig.group.position.set(b.x, 0.14, b.z);
-        this.scene.add(rig.group);
-        this.peers.set(b.id, {
-          id: b.id,
-          isBot: true,
-          room: this.roomCode,
-          char: b.char,
-          rig,
-          x: b.x,
-          y: 0.14,
-          z: b.z,
-          targetX: b.x,
-          targetY: 0.14,
-          targetZ: b.z,
-          yaw: 0,
-          pitch: 0,
-          speed: 3.4,
-          walkPhase: Math.random() * 10,
-          crouching: false,
-          lean: 0,
-          aiming: false,
-          weaponIndex: b.weaponIndex,
-          flashlightOn: false,
-          speaking: false,
-          speakTimer: KC.rand(2, 7),
-          speakDuration: 0,
-          chatterCooldown: 0,
-          voicePitch: b.voicePitch,
-          axis: b.axis,
-          line: b.line,
-          dir: b.dir
-        });
-      }
+      this._send({
+        type: 'join',
+        char: KC.charConfig,
+        team: this.sessionTeam,
+        gameMode: this.session && this.session.mode,
+        sessionName: this.session && this.session.name
+      });
       this.updateSessionUI();
     }
 
@@ -1547,6 +1903,20 @@
     _onMessage(msg) {
       if (!msg || msg.id === this.clientId || msg.room !== this.roomCode) return;
 
+      if (msg.type === 'leave') {
+        this._removePeer(msg.id);
+        return;
+      }
+
+      if (msg.type === 'session_end') {
+        if (this.session && msg.id === this.session.ownerId && !this.sessionHost) {
+          const endedName = this.session.name;
+          this.session = null;
+          this._notify('SESSION', endedName + ' HAS ENDED');
+        }
+        return;
+      }
+
       if (msg.type === 'world_settings' && msg.settings && window.HEARTLAND && window.HEARTLAND.applyWorldSettings) {
         window.HEARTLAND.applyWorldSettings(msg.settings, false);
         return;
@@ -1561,7 +1931,6 @@
           this.scene.add(rig.group);
           peer = {
             id: msg.id,
-            isBot: false,
             room: msg.room,
             char: cfg,
             rig,
@@ -1582,7 +1951,7 @@
             weaponIndex: msg.weaponIndex || 0,
             flashlightOn: !!msg.flashlightOn,
             inCar: !!msg.inCar,
-            team: msg.team || 'blue',
+            team: msg.team === 'red' ? 'red' : 'blue',
             vehId: msg.vehId || null,
             seat: msg.seat || null,
             speaking: !!msg.speaking,
@@ -1590,6 +1959,8 @@
             lastSeen: performance.now()
           };
           this.peers.set(msg.id, peer);
+          this._notify('SESSION', (cfg.callsign || 'PLAYER') + ' JOINED // ' + peer.team.toUpperCase());
+          if (this.sessionHost) this._publishSession();
           this.updateSessionUI();
         } else {
           peer.lastSeen = performance.now();
@@ -1608,7 +1979,7 @@
             peer.weaponIndex = msg.weaponIndex || 0;
             peer.flashlightOn = !!msg.flashlightOn;
             peer.inCar = !!msg.inCar;
-            peer.team = msg.team || peer.team || 'blue';
+            peer.team = msg.team === 'red' ? 'red' : (msg.team === 'blue' ? 'blue' : peer.team || 'blue');
             peer.vehId = msg.vehId || null;
             peer.seat = msg.seat || null;
             peer.speaking = !!msg.speaking;
@@ -1631,6 +2002,22 @@
         peer.lastVoiceTime = performance.now();
         this._handleIncomingVoice(peer, msg.samples);
       }
+    }
+
+    _notify(tag, message) {
+      if (window.HEARTLAND && typeof window.HEARTLAND.notify === 'function') {
+        window.HEARTLAND.notify(tag, message);
+      }
+    }
+
+    _removePeer(id) {
+      const peer = this.peers.get(id);
+      if (!peer) return;
+      if (peer.rig && peer.rig.group) this.scene.remove(peer.rig.group);
+      this.peers.delete(id);
+      this._notify('SESSION', (peer.char.callsign || 'PLAYER') + ' LEFT THE SESSION');
+      if (this.sessionHost) this._publishSession();
+      this.updateSessionUI();
     }
 
     /* ---------------- Proximity Voice Chat (45m spatial range) ---------------- */
@@ -1711,9 +2098,13 @@
       this.sound.playProximityVoiceFrame(samples, sp.pan, sp.gain);
     }
 
-    update(dt, localState, nightFactor = 0) {
+    update(dt, localState) {
       const now = performance.now();
       const isTransmitting = this.voiceMode === 'open' ? (this.micLevel > 0.015) : this.pttActive;
+      if (this.sessionHost && this.session) {
+        this.sessionHeartbeat += dt;
+        if (this.sessionHeartbeat >= 4) this._publishSession();
+      }
 
       if (this.pttActive && !this.micStream) {
         this.micLevel = 0.25 + Math.sin(now * 0.02) * 0.12;
@@ -1759,41 +2150,35 @@
       this.nearbySpeakers.length = 0;
 
       for (const [id, peer] of this.peers.entries()) {
-        if (!peer.isBot && now - peer.lastSeen > 12000) {
-          if (peer.rig && peer.rig.group) this.scene.remove(peer.rig.group);
-          this.peers.delete(id);
-          this.updateSessionUI();
+        if (now - peer.lastSeen > 12000) {
+          this._removePeer(id);
           continue;
         }
 
-        if (peer.isBot) {
-          this._updateBotPeer(peer, dt, localState, nightFactor);
-        } else {
-          const prevX = peer.x, prevZ = peer.z;
-          peer.x = KC.lerp(peer.x, peer.targetX, Math.min(1, dt * 12));
-          peer.y = KC.lerp(peer.y, peer.targetY, Math.min(1, dt * 12));
-          peer.z = KC.lerp(peer.z, peer.targetZ, Math.min(1, dt * 12));
-          const moved = Math.hypot(peer.x - prevX, peer.z - prevZ) / Math.max(0.001, dt);
-          peer.walkPhase += dt * moved * 1.15;
-          peer.rig.group.position.set(peer.x, peer.y, peer.z);
-          peer.rig.group.rotation.y = peer.yaw;
-          peer.rig.group.visible = !peer.inCar;
-          if (peer.lastVoiceTime && now - peer.lastVoiceTime > 350) peer.speaking = false;
-          KC.applyCharacterPose(peer.rig, {
-            dt,
-            walkPhase: peer.walkPhase,
-            speedRatio: moved / 4.5,
-            crouching: peer.crouching,
-            sliding: peer.sliding,
-            onGround: peer.onGround,
-            lean: peer.lean,
-            aiming: peer.aiming,
-            reloading: peer.reloading,
-            weaponIndex: peer.weaponIndex || 0,
-            pitch: peer.pitch,
-            flashlightOn: peer.flashlightOn
-          });
-        }
+        const prevX = peer.x, prevZ = peer.z;
+        peer.x = KC.lerp(peer.x, peer.targetX, Math.min(1, dt * 12));
+        peer.y = KC.lerp(peer.y, peer.targetY, Math.min(1, dt * 12));
+        peer.z = KC.lerp(peer.z, peer.targetZ, Math.min(1, dt * 12));
+        const moved = Math.hypot(peer.x - prevX, peer.z - prevZ) / Math.max(0.001, dt);
+        peer.walkPhase += dt * moved * 1.15;
+        peer.rig.group.position.set(peer.x, peer.y, peer.z);
+        peer.rig.group.rotation.y = peer.yaw;
+        peer.rig.group.visible = !peer.inCar;
+        if (peer.lastVoiceTime && now - peer.lastVoiceTime > 350) peer.speaking = false;
+        KC.applyCharacterPose(peer.rig, {
+          dt,
+          walkPhase: peer.walkPhase,
+          speedRatio: moved / 4.5,
+          crouching: peer.crouching,
+          sliding: peer.sliding,
+          onGround: peer.onGround,
+          lean: peer.lean,
+          aiming: peer.aiming,
+          reloading: peer.reloading,
+          weaponIndex: peer.weaponIndex || 0,
+          pitch: peer.pitch,
+          flashlightOn: peer.flashlightOn
+        });
 
         if (localState) {
           const sp = this._computeSpatialVoice(peer.x, peer.z, localState, localState.yaw);
@@ -1812,68 +2197,6 @@
       this.updateVoiceHUD();
     }
 
-    _updateBotPeer(peer, dt, localState, nightFactor) {
-      const speed = peer.speed;
-      if (peer.axis === 'v') {
-        peer.z += peer.dir * speed * dt;
-        peer.x = KC.lerp(peer.x, peer.line + peer.dir * 5.4, dt * 3);
-        peer.yaw = peer.dir > 0 ? Math.PI : 0;
-        if (Math.abs(peer.z) > 155) peer.dir *= -1;
-      } else {
-        peer.x += peer.dir * speed * dt;
-        peer.z = KC.lerp(peer.z, peer.line + peer.dir * 5.4, dt * 3);
-        peer.yaw = peer.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
-        if (Math.abs(peer.x) > 155) peer.dir *= -1;
-      }
-      for (const rl of KC.ROAD_LINES) {
-        const coord = peer.axis === 'v' ? peer.z : peer.x;
-        if (Math.abs(coord - rl) < 0.35 && Math.random() < 0.04) {
-          peer.axis = peer.axis === 'v' ? 'h' : 'v';
-          peer.line = rl;
-          peer.dir = Math.random() < 0.5 ? 1 : -1;
-          break;
-        }
-      }
-
-      peer.flashlightOn = nightFactor > 0.55;
-      peer.walkPhase += dt * speed * 1.15;
-      peer.rig.group.position.set(peer.x, 0.14, peer.z);
-      peer.rig.group.rotation.y = peer.yaw;
-
-      if (localState) {
-        const sp = this._computeSpatialVoice(peer.x, peer.z, localState, localState.yaw);
-        peer.speakTimer -= dt;
-        if (peer.speakTimer <= 0 && sp.inRange) {
-          peer.speakTimer = KC.rand(7.5, 14);
-          peer.speakDuration = KC.rand(1.3, 2.4);
-          peer.speaking = true;
-        }
-        if (peer.speakDuration > 0) {
-          peer.speakDuration -= dt;
-          peer.chatterCooldown -= dt;
-          if (peer.chatterCooldown <= 0 && sp.inRange && this.sound) {
-            peer.chatterCooldown = 0.42;
-            this.sound.playProximityChatter(sp.pan, sp.gain, peer.voicePitch);
-          }
-          if (peer.speakDuration <= 0) peer.speaking = false;
-        } else {
-          peer.speaking = false;
-        }
-      }
-
-      KC.applyCharacterPose(peer.rig, {
-        dt,
-        walkPhase: peer.walkPhase,
-        speedRatio: 0.75,
-        crouching: peer.crouching,
-        lean: peer.lean,
-        aiming: peer.aiming,
-        weaponIndex: peer.weaponIndex || 0,
-        pitch: 0,
-        flashlightOn: peer.flashlightOn
-      });
-    }
-
     updateSessionUI() {
       const count = 1 + this.peers.size;
       const roomEl = document.getElementById('hud-session-code');
@@ -1884,7 +2207,10 @@
       const lanEl = document.getElementById('session-lan-url');
       if (roomEl) roomEl.textContent = this.roomCode;
       if (countEl) countEl.textContent = count + ' ONLINE';
-      if (menuCountEl) menuCountEl.textContent = this.roomCode + ' // ' + count + ' PLAYERS (' + this.transportName + ')';
+      if (menuCountEl) {
+        const name = this.session ? this.session.name + ' // ' : '';
+        menuCountEl.textContent = name + this.roomCode + ' // ' + count + ' PLAYERS (' + this.transportName + ')';
+      }
       if (badgeEl) badgeEl.textContent = this.transportName + ' (' + count + ' ONLINE)';
       if (inviteEl) inviteEl.textContent = this.getInviteUrl();
       if (lanEl) {

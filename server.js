@@ -40,12 +40,91 @@ const MIME_TYPES = {
 };
 
 const clients = new Set();
+const sessions = new Map();
+
+function cleanSession(session, room) {
+  if (!session || typeof session !== 'object') return null;
+  const mode = session.mode === 'bf' ? 'bf' : session.mode === 'gtb' ? 'gtb' : null;
+  const name = typeof session.name === 'string' ? session.name.trim().slice(0, 32) : '';
+  if (!mode || !name || !room) return null;
+  const blue = Math.max(0, Number(session.teams && session.teams.blue) || 0);
+  const red = Math.max(0, Number(session.teams && session.teams.red) || 0);
+  return {
+    room,
+    name,
+    mode,
+    ownerId: String(session.ownerId || '').slice(0, 48),
+    host: String(session.host || 'PLAYER').slice(0, 14),
+    teams: { blue, red },
+    updatedAt: Date.now()
+  };
+}
+
+function broadcastRoom(room, payload, except = null) {
+  const frame = encodeWsFrame(JSON.stringify(payload));
+  for (const other of clients) {
+    if (other !== except && other.room === room && !other.socket.destroyed) {
+      other.socket.write(frame);
+    }
+  }
+}
+
+function removeSessionForClient(client) {
+  const session = sessions.get(client.room);
+  if (session && client.id && session.ownerId === client.id) {
+    sessions.delete(client.room);
+    broadcastRoom(client.room, { type: 'session_end', room: client.room, id: client.id }, client);
+  }
+}
+
+function removeClient(client) {
+  if (client.removed) return;
+  client.removed = true;
+  clients.delete(client);
+  if (client.id) {
+    broadcastRoom(client.room, {
+      type: 'leave',
+      room: client.room,
+      id: client.id,
+      char: client.char
+    }, client);
+  }
+  removeSessionForClient(client);
+}
 
 const server = http.createServer((req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
+  const requestUrl = new URL(req.url || '/', 'http://localhost');
+  const urlPath = requestUrl.pathname;
   if (urlPath === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('OK');
+    return;
+  }
+  if (urlPath === '/api/sessions') {
+    const now = Date.now();
+    for (const [room, session] of sessions.entries()) {
+      const hasClients = Array.from(clients).some((client) => client.room === room && !client.removed);
+      if (!hasClients || now - session.updatedAt > 25000) sessions.delete(room);
+    }
+    const mode = requestUrl.searchParams.get('mode');
+    const active = Array.from(sessions.values())
+      .filter((session) => !mode || session.mode === mode)
+      .map((session) => ({
+        room: session.room,
+        name: session.name,
+        mode: session.mode,
+        host: session.host,
+        ownerId: session.ownerId,
+        teams: session.teams,
+        players: Math.max(1, Array.from(clients).filter((client) => client.room === session.room && !client.removed).length),
+        updatedAt: session.updatedAt
+      }));
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store'
+    });
+    res.end(JSON.stringify({ sessions: active }));
     return;
   }
   if (urlPath === '/api/host-info') {
@@ -168,6 +247,8 @@ server.on('upgrade', (req, socket) => {
   const client = {
     socket,
     room: (u.searchParams.get('room') || 'KC-2026').toUpperCase(),
+    id: '',
+    char: null,
     buf: Buffer.alloc(0)
   };
   clients.add(client);
@@ -180,24 +261,30 @@ server.on('upgrade', (req, socket) => {
         try {
           const parsed = JSON.parse(msgStr);
           if (parsed.room) client.room = String(parsed.room).toUpperCase();
-          const frame = encodeWsFrame(msgStr);
-          for (const other of clients) {
-            if (other !== client && other.room === client.room && !other.socket.destroyed) {
-              other.socket.write(frame);
+          if (parsed.id) client.id = String(parsed.id).slice(0, 48);
+          if (parsed.char && typeof parsed.char === 'object') client.char = parsed.char;
+
+          if (parsed.type === 'session_create' || parsed.type === 'session_heartbeat') {
+            const session = cleanSession({ ...parsed.session, ownerId: client.id }, client.room);
+            if (session && (!sessions.has(client.room) || sessions.get(client.room).ownerId === client.id)) {
+              sessions.set(client.room, session);
             }
+          } else if (parsed.type === 'session_end') {
+            removeSessionForClient(client);
           }
+          broadcastRoom(client.room, parsed, client);
         } catch (e) {}
       },
       () => {
-        clients.delete(client);
+        removeClient(client);
         socket.end();
       }
     );
     client.buf = client.buf.subarray(consumed);
   });
 
-  socket.on('close', () => clients.delete(client));
-  socket.on('error', () => clients.delete(client));
+  socket.on('close', () => removeClient(client));
+  socket.on('error', () => removeClient(client));
 });
 
 if (require.main === module) {

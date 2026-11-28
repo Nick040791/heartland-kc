@@ -11,9 +11,11 @@ Even without running a Node.js server, HEARTLAND 26 includes a **Serverless Glob
    - **GitHub Pages** (`Settings -> Pages -> Deploy from branch`)
    - **Cloudflare Pages** or **Netlify Drop** (`app.netlify.com/drop`)
    - **Vercel** or **itch.io**
-2. Open your live URL, click **MULTIPLAYER SESSION**, and choose a Room Code (e.g. `KC-2026`).
-3. Click **`🔗 COPY INVITE LINK`** (`https://your-site.example/?room=KC-2026`) and send it to friends anywhere.
-4. The first player in a room code becomes the **P2P Room Host** (`GLOBAL P2P HOST`), and all friends who open your invite link connect directly via WebRTC DataChannels!
+2. Select **HEARTLAND RP** or **BATTLEFIELD CONQUEST**, then choose **HOST** and enter a session name.
+3. Friends select the same mode, choose **JOIN GAME**, select an active session, and pick a team (or an RP role).
+4. Existing room-code invites are still available under **SESSION OPTIONS / INVITES**.
+
+The first connected browser provides a temporary PeerJS session directory; hosts refresh their listing while playing. The static-host directory is peer-to-peer rather than persistent: if all browsers providing it close, active hosts republish when the next directory peer connects. For a continuously available directory, run the Node server or use a hosted WebSocket deployment.
 
 ---
 
@@ -23,7 +25,7 @@ To host the dedicated Node.js HTTP + WebSocket server (`server.js`) in the cloud
 1. Push this repo to GitHub.
 2. Go to [Render.com](https://render.com) -> **New +** -> **Blueprint** (or **Web Service**) and select your repo.
 3. Render automatically detects `render.yaml` (`plan: free`, `startCommand: node server.js`, `healthCheckPath: /healthz`).
-4. Once deployed, share `https://your-app.onrender.com/?room=KC-2026` — all players sync over `wss://` WebSockets + P2P fallback!
+4. Once deployed, players can create and browse named sessions using the server's live session directory. Direct room-code links remain supported; clients sync over `wss://` WebSockets + P2P fallback.
 
 ---
 
