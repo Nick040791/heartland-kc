@@ -521,7 +521,7 @@ const WORLD_SETTINGS_OPTIONS = {
 const DEFAULT_WORLD_SETTINGS = {
   dayNightMode: 'DYNAMIC',
   startTimeMinutes: 19 * 60 + 30,
-  cycleSpeedPreset: 'FAST',
+  cycleSpeedPreset: 'SLOW',
   weatherMode: 'DYNAMIC',
   weatherFrequency: 'BALANCED'
 };
@@ -529,14 +529,20 @@ const DEFAULT_WORLD_SETTINGS = {
 function loadWorldSettings() {
   try {
     const raw = localStorage.getItem('heartland26_world_settings');
-    if (raw) return { ...DEFAULT_WORLD_SETTINGS, ...JSON.parse(raw) };
+    if (raw) {
+      const saved = JSON.parse(raw);
+      const settingsVersion = saved.settingsVersion || 1;
+      delete saved.settingsVersion;
+      if (settingsVersion < 2 && saved.cycleSpeedPreset === 'FAST') saved.cycleSpeedPreset = 'SLOW';
+      return { ...DEFAULT_WORLD_SETTINGS, ...saved };
+    }
   } catch (e) {}
   return { ...DEFAULT_WORLD_SETTINGS };
 }
 
 function saveWorldSettings(cfg) {
   try {
-    localStorage.setItem('heartland26_world_settings', JSON.stringify(cfg));
+    localStorage.setItem('heartland26_world_settings', JSON.stringify({ ...cfg, settingsVersion: 2 }));
   } catch (e) {}
 }
 
@@ -8098,10 +8104,10 @@ function updateBattlefield(dt) {
   /* Ticket Bleed based on sector majority */
   const playerOwned = bfZones.filter((z) => z.owner === 'player').length;
   const enemyOwned = bfZones.filter((z) => z.owner === 'enemy').length;
-  if (playerOwned > enemyOwned) bfTickets.enemy -= (playerOwned - enemyOwned) * dt * 0.65;
-  if (enemyOwned > playerOwned) bfTickets.player -= (enemyOwned - playerOwned) * dt * 0.65;
-  bfTickets.enemy -= playerOwned * dt * 0.15;
-  bfTickets.player -= enemyOwned * dt * 0.15;
+  if (playerOwned > enemyOwned) bfTickets.enemy -= (playerOwned - enemyOwned) * dt * 0.25;
+  if (enemyOwned > playerOwned) bfTickets.player -= (enemyOwned - playerOwned) * dt * 0.25;
+  bfTickets.enemy -= playerOwned * dt * 0.05;
+  bfTickets.player -= enemyOwned * dt * 0.05;
 
   if (bfTickets.enemy <= 0) {
     bfTickets.enemy = 0;
@@ -10161,7 +10167,7 @@ function die() {
   state.damageFlash = 1;
   $('damage-flash').style.opacity = '1';
   if (G.gameMode === 'bf') {
-    bfTickets.player = Math.max(0, bfTickets.player - 5);
+    bfTickets.player = Math.max(0, bfTickets.player - 1);
     updateBattlefieldHUD();
   }
   const dtEl = document.querySelector('.death-title');
