@@ -376,6 +376,63 @@ const pedBubbles = [];
 const interiors = [];
 let activeInterior = null;
 const attachmentPickups = [];
+const entityTags = [];
+
+function createTagSprite(text, color) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128; canvas.height = 48;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
+  ctx.fillRect(8, 8, 112, 32);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(8, 8, 112, 32);
+  ctx.fillStyle = color;
+  ctx.font = 'bold 22px Rajdhani, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 64, 24);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(1.6, 0.6, 1);
+  return { sprite, mat, tex };
+}
+
+function ensureTag(entity, text, color, yOffset) {
+  if (entity._tag) return entity._tag;
+  const tag = createTagSprite(text, color);
+  const pos = entity.group ? entity.group.position : { x: entity.x, y: 0, z: entity.z };
+  tag.sprite.position.set(pos.x, (pos.y || 0) + yOffset, pos.z);
+  scene.add(tag.sprite);
+  entity._tag = tag;
+  entityTags.push({ entity, tag, yOffset });
+  return tag;
+}
+
+function updateEntityTags(dt) {
+  for (const t of entityTags) {
+    const e = t.entity;
+    if (e.alive === false) {
+      if (t.tag.sprite.parent) scene.remove(t.tag.sprite);
+      t.tag.mat.dispose();
+      t.tag.tex.dispose();
+      continue;
+    }
+    const pos = e.group ? e.group.position : (e.x != null ? { x: e.x, y: 0, z: e.z } : null);
+    if (!pos) continue;
+    t.tag.sprite.position.set(pos.x, (pos.y || 0) + t.yOffset, pos.z);
+    const px = activeVehicle ? activeVehicle.x : player.pos.x;
+    const pz = activeVehicle ? activeVehicle.z : player.pos.z;
+    const d = Math.hypot(pos.x - px, pos.z - pz);
+    t.tag.mat.opacity = d < 60 ? Math.max(0.3, 1 - (d - 30) / 30) : 0;
+    t.tag.sprite.visible = d < 60;
+  }
+  for (let i = entityTags.length - 1; i >= 0; i--) {
+    if (entityTags[i].entity.alive === false) entityTags.splice(i, 1);
+  }
+}
 const bfZones = [];
 let bfScores = { player: 0, enemy: 0 };
 let bfTickets = { player: 200, enemy: 200 };
@@ -3681,6 +3738,8 @@ function makeCarObject(spot) {
   scene.add(car.group);
   registerCarHitMeshes(car);
   cars.push(car);
+  if (car.isPolice) ensureTag(car, 'POLICE', '#65b8ff', 1.6);
+  else if (G.gameMode === 'bf') ensureTag(car, 'VEHICLE', '#ff3b3b', 1.6);
   return car;
 }
 
@@ -3709,6 +3768,7 @@ function makeHeliObject(spot) {
   scene.add(v.group);
   registerCarHitMeshes(v);
   helis.push(v);
+  if (G.gameMode === 'bf') ensureTag(v, 'HELI', '#ff3b3b', 2.2);
   return v;
 }
 function makePlaneObject(spot) {
@@ -3736,6 +3796,7 @@ function makePlaneObject(spot) {
   scene.add(v.group);
   registerCarHitMeshes(v);
   planes.push(v);
+  if (G.gameMode === 'bf') ensureTag(v, 'PLANE', (v.team === PLAYER_TEAM ? '#65b8ff' : '#ff3b3b'), 2.0);
   return v;
 }
 function makeBoatObject(spot) {
@@ -3766,6 +3827,7 @@ function makeBoatObject(spot) {
   scene.add(v.group);
   registerCarHitMeshes(v);
   boats.push(v);
+  if (G.gameMode === 'bf') ensureTag(v, 'BOAT', (v.team === PLAYER_TEAM ? '#65b8ff' : '#ff3b3b'), 1.8);
   return v;
 }
 function spawnCars() {
@@ -4751,7 +4813,8 @@ function makeHostile(type, x, z, extra = {}) {
   actor.heading = headingToFace(actor.group.position, player.pos);
   actor.group.rotation.y = actor.heading;
   addCharacterTargets(actor);
-  if (type === 'cop') cops.push(actor); else thugs.push(actor);
+  if (type === 'cop') { cops.push(actor); ensureTag(actor, 'POLICE', '#65b8ff', 2.0); }
+  else { thugs.push(actor); ensureTag(actor, 'ENEMY', '#ff3b3b', 2.0); }
   return actor;
 }
 
@@ -8912,6 +8975,34 @@ function pollGamepad(dt) {
 /* ============================================================
    Player Movement, Shooter Mechanics & 1P/3P Camera
    ============================================================ */
+function applyAimAssist(dt) {
+  if (G.mode !== 'playing' || activeVehicle) return;
+  /* Modern-shooter style aim assist: soft pull toward nearby enemies when gamepad is used */
+  const usingPad = gamepadState.lookX !== 0 || gamepadState.lookY !== 0 || gamepadState.fire || gamepadState.aim;
+  const origin = camera.position.clone();
+  const fwd = new THREE.Vector3();
+  camera.getWorldDirection(fwd);
+  let best = null, bestAngle = 0.1;
+  const candidates = thugs.concat(cops.filter((c) => G.gameMode !== 'bf'));
+  for (const t of candidates) {
+    if (!t.alive) continue;
+    const toT = new THREE.Vector3(t.group.position.x - origin.x, 1.2 - origin.y, t.group.position.z - origin.z);
+    const d = toT.length();
+    if (d > 45 || d < 0.5) continue;
+    const nd = toT.clone().normalize();
+    const ang = Math.acos(clamp(fwd.dot(nd), -1, 1));
+    if (ang < bestAngle) { bestAngle = ang; best = t; }
+  }
+  if (!best) return;
+  const toT = new THREE.Vector3(best.group.position.x - origin.x, 1.2 - origin.y, best.group.position.z - origin.z).normalize();
+  const targetYaw = Math.atan2(-toT.x, -toT.z);
+  const targetPitch = Math.asin(clamp(toT.y, -1, 1));
+  const strength = usingPad ? 1.8 : 0.4;
+  const factor = (1 - bestAngle / 0.1) * strength * dt;
+  player.yaw = lerp(player.yaw, targetYaw, clamp(factor, 0, 0.25));
+  player.pitch = lerp(player.pitch, targetPitch, clamp(factor, 0, 0.25));
+}
+
 function updatePlayer(dt) {
   state.damageTimer += dt;
   /* Realistic bleeding trauma & crouch-in-cover bandaging */
@@ -9114,6 +9205,7 @@ function updatePlayer(dt) {
   }
 
   nearestCar = findNearestCar();
+  applyAimAssist(dt);
   updateCameraOnFoot(dt, moving, r);
 }
 
@@ -11295,6 +11387,7 @@ function loop() {
     updatePedBubbles(dt);
     updateVendorBubbles(dt);
     updateAttachmentPickups(dt);
+    updateEntityTags(dt);
     if (KC.multiplayer) KC.multiplayer.update(dt, null, state.nightFactor);
     updateEffects(dt);
     updateWorldUpdaters(dt);
@@ -11326,6 +11419,7 @@ function loop() {
     updatePedBubbles(dt);
     updateVendorBubbles(dt);
     updateAttachmentPickups(dt);
+    updateEntityTags(dt);
     updateCops(dt);
     updateThugs(dt);
     updateAllies(dt);
