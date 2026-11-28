@@ -2763,7 +2763,7 @@ function makePerson(opts = {}) {
   }
 
   return {
-    group, mats, upperBody, torso, head: headPivot, weaponAnchor, role, heldProp,
+    group, mats, upperBody, torso, hips, head: headPivot, weaponAnchor, role, heldProp,
     leftArm: leftArmObj.pivot, leftForearm: leftArmObj.joint,
     rightArm: rightArmObj.pivot, rightForearm: rightArmObj.joint,
     leftLeg: leftLegObj.pivot, leftKnee: leftLegObj.joint,
@@ -3577,10 +3577,10 @@ function updateVehicleDestruction(dt) {
 
 function makeCarObject(spot) {
   const isTank = spot.style === 'tank';
-  const isHumvee = spot.style === 'humvee';
   const isArmored = spot.style === 'armored';
   const model = isTank ? buildTank(spot.color) : buildCar(spot.color, { police: spot.kind === 'police', style: spot.style });
-  const maxHp = isTank ? 650 : isArmored ? 420 : isHumvee ? 300 : spot.kind === 'police' ? 210 : 160;
+  const isHumvee = spot.style === 'humvee' || model.style === 'humvee';
+  const maxHp = isTank ? 650 : isArmored ? 420 : isHumvee ? 320 : spot.kind === 'police' ? 210 : 160;
   const armorTier = (isTank || isArmored) ? 'heavy' : isHumvee ? 'armored' : 'none';
   const car = {
     vehId: 'car_' + cars.length,
@@ -3611,8 +3611,9 @@ function makeCarObject(spot) {
     driver: null,
     gunner: null,
     passengers: [],
-    seatOffsetGunner: isTank ? [0.55, 2.05, 0.20] : [0, 1.48, 0.25],
-    seatOffsetPassenger: [0.58, 0.55, 0.45],
+    /* Seated INSIDE Tank commander cupola hatch (turret-local) / Humvee roof turret ring (hull-local)! */
+    seatOffsetGunner: isTank ? [0.55, 1.18, 0.35] : [0, 0.68, 0.36],
+    seatOffsetPassenger: [0.55, 0.35, 0.45],
     onFire: false,
     wrecked: false
   };
@@ -3640,8 +3641,8 @@ function makeHeliObject(spot) {
     hasGunnerSeat: true,
     maxPassengers: 2,
     driver: null, gunner: null, passengers: [],
-    seatOffsetGunner: [0.95, 0.72, 0.25],
-    seatOffsetPassenger: [-0.95, 0.72, 0.25],
+    seatOffsetGunner: [0.72, 0.22, 0.25],
+    seatOffsetPassenger: [-0.72, 0.22, 0.25],
     onFire: false, wrecked: false
   };
   v.group.position.set(v.x, v.y, v.z);
@@ -3697,8 +3698,8 @@ function makeBoatObject(spot) {
     hasGunnerSeat: true,
     maxPassengers: 2,
     driver: null, gunner: null, passengers: [],
-    seatOffsetGunner: isSpeed ? [0, 0.72, -1.65] : [0, 1.05, -2.35],
-    seatOffsetPassenger: [0.55, 0.65, 1.2],
+    seatOffsetGunner: isSpeed ? [0, 0.05, -1.35] : [0, 0.14, -2.05],
+    seatOffsetPassenger: [0.55, 0.22, 1.1],
     onFire: false, wrecked: false
   };
   v.group.position.set(v.x, v.y, v.z);
@@ -6364,6 +6365,7 @@ function exitCar() {
     if (pIdx >= 0) car.passengers.splice(pIdx, 1);
   }
   activeSeat = 'driver';
+  restoreCrewModel(playerRig);
   car.group.visible = true;
   carCockpitRoot.visible = false;
   vehicleDashRoot.visible = false;
@@ -6424,6 +6426,84 @@ function mountAllyToVehicle(ally, v) {
   return false;
 }
 
+function applyGunnerSeatPose(m, v, firing = false) {
+  if (!m) return;
+  const enclosedHatch = v && (v.style === 'tank' || v.style === 'humvee');
+  /* Hide personal rifle/pistol — gunner is operating the vehicle's mounted .50 cal turret! */
+  if (m.weaponAnchor) m.weaponAnchor.visible = false;
+  if (m.gunGroup) m.gunGroup.visible = false;
+  if (m.shadow) m.shadow.visible = false;
+
+  /* Tuck/hide legs inside enclosed hatches (Tank cupola & Humvee turret ring) so boots never poke through hull */
+  if (m.leftLeg) m.leftLeg.visible = !enclosedHatch;
+  if (m.rightLeg) m.rightLeg.visible = !enclosedHatch;
+  if (m.hips) m.hips.visible = !enclosedHatch;
+  if (m.lowerBody) m.lowerBody.visible = !enclosedHatch;
+
+  if (!enclosedHatch && m.leftLeg && m.rightLeg) {
+    const seated = v && v.type === 'heli';
+    m.leftLeg.rotation.set(seated ? 1.35 : 0.12, 0, -0.06);
+    m.rightLeg.rotation.set(seated ? 1.35 : 0.12, 0, 0.06);
+    if (m.leftKnee && m.rightKnee) {
+      m.leftKnee.rotation.x = seated ? -1.45 : -0.18;
+      m.rightKnee.rotation.x = seated ? -1.45 : -0.18;
+    }
+  }
+
+  /* Both hands gripping mounted .50 cal spade handles with slight lean into sights + firing vibration */
+  const vib = firing ? Math.sin(gameTime * 55) * 0.06 : 0;
+  const upper = m.upperBody || m.torso;
+  if (upper) {
+    upper.rotation.order = 'YXZ';
+    upper.rotation.set(0.14 + vib * 0.5, 0, 0);
+  }
+  if (m.chestGroup) {
+    m.chestGroup.rotation.set(0, 0, 0);
+  }
+  if (m.rightArm) m.rightArm.rotation.set(1.16 + vib, -0.14, -0.05);
+  if (m.rightForearm) m.rightForearm.rotation.x = 0.42;
+  if (m.leftArm) m.leftArm.rotation.set(1.16 + vib, 0.14, 0.05);
+  if (m.leftForearm) m.leftForearm.rotation.x = 0.42;
+  if (m.head || m.headPivot) {
+    const hp = m.head || m.headPivot;
+    hp.rotation.set(0.06 + vib * 0.3, 0, 0);
+  }
+}
+
+function restoreCrewModel(m) {
+  if (!m) return;
+  if (m.weaponAnchor) m.weaponAnchor.visible = true;
+  if (m.gunGroup) m.gunGroup.visible = true;
+  if (m.shadow) m.shadow.visible = true;
+  if (m.leftLeg) m.leftLeg.visible = true;
+  if (m.rightLeg) m.rightLeg.visible = true;
+  if (m.hips) m.hips.visible = true;
+  if (m.lowerBody) m.lowerBody.visible = true;
+}
+
+function getGunnerSeatWorldPos(v) {
+  const off = v.seatOffsetGunner || [0, 0.68, 0.36];
+  if (v.style === 'tank') {
+    /* Tank commander hatch rotates WITH the tank turret (turret pivot is at local z = -0.15) */
+    const ty = (v.heading || 0) + (v.turretYaw || 0);
+    const tc = Math.cos(ty), ts = Math.sin(ty);
+    const hc = Math.cos(v.heading || 0), hs = Math.sin(v.heading || 0);
+    const pivotX = v.x + (-0.15) * hs;
+    const pivotZ = v.z + (-0.15) * hc;
+    return new THREE.Vector3(
+      pivotX + off[0] * tc + off[2] * ts,
+      (v.y != null ? v.y : 0.03) + off[1],
+      pivotZ - off[0] * ts + off[2] * tc
+    );
+  }
+  const cos = Math.cos(v.heading || 0), sin = Math.sin(v.heading || 0);
+  return new THREE.Vector3(
+    v.x + off[0] * cos + off[2] * sin,
+    (v.y != null ? v.y : 0.03) + off[1],
+    v.z - off[0] * sin + off[2] * cos
+  );
+}
+
 function dismountAllyFromVehicle(ally) {
   if (!ally || !ally.mountedVehicle) return;
   const v = ally.mountedVehicle;
@@ -6432,6 +6512,7 @@ function dismountAllyFromVehicle(ally) {
   if (idx >= 0) v.passengers.splice(idx, 1);
   ally.mountedVehicle = null;
   ally.mountedSeat = null;
+  restoreCrewModel(ally.model);
   const sideX = Math.cos(v.heading || 0), sideZ = -Math.sin(v.heading || 0);
   const off = (Math.random() < 0.5 ? 1 : -1) * ((v.halfW || 1.2) + 1.5);
   ally.group.position.set(v.x + sideX * off, 0.14, v.z + sideZ * off);
@@ -6501,6 +6582,8 @@ function switchPlayerSeat() {
     v.driver = 'player';
     v.controlled = true;
     activeSeat = 'driver';
+    restoreCrewModel(playerRig);
+    if (playerRig) playerRig.group.visible = false;
     v.group.visible = player.cameraMode === '3p';
     notify('SEAT', 'SWITCHED TO DRIVER SEAT', '');
   } else {
@@ -6562,13 +6645,14 @@ function updateVehicleCrew(dt) {
     if (v.gunner && v.gunner.type === 'ally') {
       const a = v.gunner;
       if (!a.alive) {
+        restoreCrewModel(a.model);
         v.gunner = null;
         if (v === activeVehicle) { updateHUD(); updateVehicleReticle(); }
       } else {
-        const gp = toWorld(v.seatOffsetGunner || [0, 1.48, 0.25]);
+        const gp = getGunnerSeatWorldPos(v);
         a.group.position.copy(gp);
         a.group.visible = !(v === activeVehicle && player.cameraMode === '1p' && activeSeat === 'driver' && v.type !== 'heli');
-        /* Ally Mounted Gunner AI: target nearest enemy soldier within 85m & fire .50 cal bursts! */
+        /* Ally Mounted Gunner AI: target nearest enemy soldier within 85m & fire mounted .50 cal turret! */
         a.gunnerCooldown = Math.max(0, (a.gunnerCooldown || 0) - dt);
         let bestEnemy = null, bestD = 85;
         for (const t of thugs) {
@@ -6576,6 +6660,8 @@ function updateVehicleCrew(dt) {
           const d = dist2(gp.x, gp.z, t.group.position.x, t.group.position.z);
           if (d < bestD) { bestD = d; bestEnemy = t; }
         }
+        let firedNow = false;
+        const baseYaw = v.style === 'tank' ? ((v.heading || 0) + (v.turretYaw || 0)) : (v.heading || 0);
         if (bestEnemy) {
           const tp = bestEnemy.group.position;
           const aimYaw = Math.atan2(-(tp.x - gp.x), -(tp.z - gp.z));
@@ -6585,29 +6671,49 @@ function updateVehicleCrew(dt) {
             v.model.turret.rotation.y = aimYaw - (v.heading || 0);
           }
           if (v.style === 'tank' && v.model && v.model.roofGun) {
-            v.model.roofGun.rotation.y = aimYaw - (v.heading || 0) - (v.turretYaw || 0);
+            v.model.roofGun.rotation.y = aimYaw - baseYaw;
           }
-          const from = new THREE.Vector3(gp.x, gp.y + 0.55, gp.z);
+          const mFx = -Math.sin(aimYaw), mFz = -Math.cos(aimYaw);
+          const from = new THREE.Vector3(gp.x + mFx * 0.95, gp.y + 1.38, gp.z + mFz * 0.95);
           const to = new THREE.Vector3(tp.x, 1.25, tp.z);
           if (a.gunnerCooldown <= 0 && hasLineOfSight(from, to)) {
             a.gunnerCooldown = 0.16;
+            firedNow = true;
             const hit = Math.random() < clamp(0.72 - bestD * 0.005, 0.25, 0.72);
             const end = to.clone();
             if (!hit) { end.x += rand(-1.2, 1.2); end.y += rand(-0.4, 0.8); end.z += rand(-1.2, 1.2); }
             addTracer(from, end, 0xffd07a, 0.9);
             addImpactFlash(from, 0xffd27a, 0.5);
             G.sound.shoot('rifle');
-            if (hit) damageActor(bestEnemy, 62, end, false, 'torso');
+            if (hit) damageActor(bestEnemy, 68, end, false, 'torso');
           }
         } else {
-          a.group.rotation.y = v.heading || 0;
+          a.heading = baseYaw;
+          a.group.rotation.y = baseYaw;
           if (v.style === 'humvee' && v.model && v.model.turret) {
             v.model.turret.rotation.y = lerp(v.model.turret.rotation.y, 0, 1 - Math.exp(-dt * 5));
           }
+          if (v.style === 'tank' && v.model && v.model.roofGun) {
+            v.model.roofGun.rotation.y = lerp(v.model.roofGun.rotation.y, 0, 1 - Math.exp(-dt * 5));
+          }
         }
-        a.aiState = bestEnemy ? 'aiming' : 'patrol';
-        animateTacticalNPC(a, dt, false, 0);
-        a.group.position.copy(gp);
+        applyGunnerSeatPose(a.model, v, firedNow || a.gunnerCooldown > 0.08);
+      }
+    }
+
+    /* Show Human Player seated cleanly inside the Gunner Seat in 3rd-Person view! */
+    if (v === activeVehicle && activeSeat === 'gunner' && playerRig) {
+      const showGunnerRig = G.mode === 'playing' && player.cameraMode === '3p';
+      playerRig.group.visible = showGunnerRig;
+      if (showGunnerRig) {
+        const gp = getGunnerSeatWorldPos(v);
+        const aimYaw = (v.heading || 0) + player.carLookYaw;
+        playerRig.group.position.copy(gp);
+        playerRig.group.rotation.y = aimYaw;
+        if (v.style === 'tank' && v.model && v.model.roofGun) {
+          v.model.roofGun.rotation.y = player.carLookYaw - (v.turretYaw || 0);
+        }
+        applyGunnerSeatPose(playerRig, v, pointer.firing || gamepadState.vehFire);
       }
     }
 
@@ -6837,25 +6943,8 @@ function updateVehicleReticle() {
     rangeEl.textContent = vehicleReticleRange;
   }
 
-  /* 3P True 3D Muzzle Impact Pipper projected directly onto screen coordinates */
-  if (wpEl) {
-    if (is3p && vehicleWorldPipValid) {
-      const proj = vehicleWorldPipPos.clone().project(camera);
-      if (proj.z > -1 && proj.z < 1) {
-        const sx = clamp((proj.x * 0.5 + 0.5) * 100, 5, 95);
-        const sy = clamp((-proj.y * 0.5 + 0.5) * 100, 5, 95);
-        wpEl.style.left = sx.toFixed(2) + '%';
-        wpEl.style.top = sy.toFixed(2) + '%';
-        wpEl.classList.remove('hidden');
-        wpEl.classList.toggle('mode-missile', spec.reticle === 'missile');
-        wpEl.classList.toggle('vr-locked', vehicleReticleLocked);
-      } else {
-        wpEl.classList.add('hidden');
-      }
-    } else {
-      wpEl.classList.add('hidden');
-    }
-  }
+  /* Keep single unified center reticle crisp & zero-lag in both 1P and 3P (no lagging floating dot!) */
+  if (wpEl) wpEl.classList.add('hidden');
 }
 
 function updateVehicleWeapons(dt, v) {
@@ -6880,31 +6969,10 @@ function updateVehicleWeapons(dt, v) {
   }
   vehicleReticleTimer -= dt;
   if (vehicleReticleTimer <= 0 && v === activeVehicle) {
-    vehicleReticleTimer = 0.045;
+    vehicleReticleTimer = 0.05;
     const aim = getVehicleAimPoint(v);
     vehicleReticleLocked = aim.locked;
     vehicleReticleRange = aim.hit ? (Math.round(aim.dist) + 'M') : '---M';
-    if (player.cameraMode === '3p') {
-      const muzzle = getVehicleMuzzlePos(v, 0, list[v.weaponIndex || 0].kind === 'rocket');
-      const mDir = aim.point.clone().sub(muzzle).normalize();
-      raycaster.set(muzzle, mDir);
-      raycaster.far = 260;
-      const mHits = raycaster.intersectObjects(getShootTargets(), false);
-      let mEnd = aim.point;
-      for (let i = 0; i < mHits.length; i++) {
-        if (mHits[i].object.userData.car === v) continue;
-        mEnd = mHits[i].point;
-        if ((mHits[i].object.userData.actor && mHits[i].object.userData.actor.alive && mHits[i].object.userData.actor.type !== 'ally') ||
-            (mHits[i].object.userData.car && !mHits[i].object.userData.car.wrecked)) {
-          vehicleReticleLocked = true;
-        }
-        break;
-      }
-      vehicleWorldPipPos.copy(mEnd);
-      vehicleWorldPipValid = true;
-    } else {
-      vehicleWorldPipValid = false;
-    }
   }
   if (v === activeVehicle) updateVehicleReticle();
 }
@@ -8879,9 +8947,8 @@ function updateCameraCar(dt) {
 
   if (player.cameraMode === '1p') {
     if (activeSeat === 'gunner') {
-      const offArr = car.seatOffsetGunner || [0, 1.48, 0.25];
-      const offset = new THREE.Vector3(offArr[0], offArr[1] + 0.62, offArr[2]).applyAxisAngle(new THREE.Vector3(0, 1, 0), car.heading);
-      camera.position.set(car.x + offset.x + sx, (car.y || 0) + offArr[1] + 0.62 + sy, car.z + offset.z);
+      const gp = getGunnerSeatWorldPos(car);
+      camera.position.set(gp.x + sx, gp.y + 1.56 + sy, gp.z);
       camera.rotation.order = 'YXZ';
       camera.rotation.set(camPitch, camYaw, 0);
     } else if (isTank) {

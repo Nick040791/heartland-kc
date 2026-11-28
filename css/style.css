@@ -267,9 +267,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   white-space: nowrap; font-size: 9px; letter-spacing: 0.14em;
   color: rgba(242, 232, 213, 0.9); text-shadow: 0 1px 3px #000;
 }
-/* 3rd-Person Vehicle Reticle refinement: subtle outer command reticle + live 3D impact pipper */
-.vehicle-reticle.is-3p .vr-ring { opacity: 0.48; border-style: dashed; }
-.vehicle-reticle.is-3p .vr-tick { opacity: 0.65; }
+/* Unified crisp center reticle across 1P and 3P (zero lag) */
+.vehicle-reticle.is-3p .vr-ring { opacity: 0.9; border-style: solid; }
+.vehicle-reticle.is-3p .vr-tick { opacity: 0.95; }
 .vr-world-pip {
   position: absolute; left: 50%; top: 50%; width: 0; height: 0;
   pointer-events: none; z-index: 13;
