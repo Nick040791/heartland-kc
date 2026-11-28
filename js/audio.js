@@ -624,6 +624,17 @@ class SoundEngine {
     this._tone(78, 0.72, 'sine', 0.28, 24, 0, 0.8);
   }
 
+  tankCannon() {
+    if (!this.ctx) return;
+    /* 120mm main gun: sharp muzzle snap + mid blast + deep low-frequency roll */
+    const pitchVar = 0.97 + Math.random() * 0.06;
+    this._noise(0.06, 2600 * pitchVar, 0.32, 'highpass', 0, 1.2, 0.5);
+    this._noise(0.42, 780 * pitchVar, 0.42, 'bandpass', 0.001, 1.1, 0.75);
+    this._noise(0.7, 260, 0.5, 'lowpass', 0.006, 0.9, 0.95);
+    this._tone(88 * pitchVar, 0.3, 'sawtooth', 0.26, 34, 0, 0.6);
+    this._tone(52 * pitchVar, 0.4, 'triangle', 0.24, 27, 0.006, 0.85);
+  }
+
   ui() {
     this._tone(740, 0.038, 'triangle', 0.042, 980);
   }
