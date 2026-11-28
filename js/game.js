@@ -479,6 +479,7 @@ let bfScores = { player: 0, enemy: 0 };
 let bfTickets = { player: 200, enemy: 200 };
 let bfSelectedClass = 'assault';
 let bfReinforceTimer = 14;
+let bfConvoyTimer = 12;
 let deployCamAngle = 0;
 let rpRole = 'runner';
 let rpMenuOpen = false;
@@ -5771,6 +5772,7 @@ function updateThugs(dt) {
   for (let i = thugs.length - 1; i >= 0; i--) {
     const t = thugs[i];
     if (!t.alive) { thugs.splice(i, 1); continue; }
+    if (t.mountedVehicle) continue; /* Enemy convoy crews are driven by the vehicle AI */
     updateHostile(t, dt, thugs);
   }
 }
@@ -7109,29 +7111,49 @@ function getGunnerMuzzleWorldPos(v, gp, aimYaw) {
 
 function findGunnerTarget(v, gp, muzzleY, prevTarget, allVehicles) {
   const crewTeam = v.team || PLAYER_TEAM;
+  const enemyCrew = G.gameMode === 'bf' && crewTeam !== PLAYER_TEAM;
   const maxRange = v.type === 'heli' ? 225 : 165;
   const maxOccRange = v.type === 'heli' ? 140 : 105;
   const candidates = [];
 
   /* 1. Enemy team NPCs (REDFOR soldiers in BF mode / armed hostiles in RP mode) */
-  for (let i = 0; i < thugs.length; i++) {
-    const t = thugs[i];
-    if (!t.alive) continue;
-    const p = t.group.position;
-    const d = dist2(gp.x, gp.z, p.x, p.z);
-    if (d <= maxRange) {
-      candidates.push({ kind: 'npc', ref: t, x: p.x, y: p.y || 0, z: p.z, dist: d, bodyOff: 1.18, headOff: 1.56 });
-    }
-  }
-  /* 2. Hostile cops in RP mode when player is wanted */
-  if (G.gameMode !== 'bf' && state.wanted > 0) {
-    for (let i = 0; i < cops.length; i++) {
-      const c = cops[i];
-      if (!c.alive) continue;
-      const p = c.group.position;
+  if (enemyCrew) {
+    /* OPFOR crew: BLUEFOR soldiers & the player on foot are the hostiles */
+    for (let i = 0; i < allies.length; i++) {
+      const a = allies[i];
+      if (!a.alive) continue;
+      const p = a.group.position;
       const d = dist2(gp.x, gp.z, p.x, p.z);
       if (d <= maxRange) {
-        candidates.push({ kind: 'npc', ref: c, x: p.x, y: p.y || 0, z: p.z, dist: d, bodyOff: 1.18, headOff: 1.56 });
+        candidates.push({ kind: 'npc', ref: a, x: p.x, y: p.y || 0, z: p.z, dist: d, bodyOff: 1.18, headOff: 1.56 });
+      }
+    }
+    if (G.mode === 'playing' && !activeVehicle) {
+      const d = dist2(gp.x, gp.z, player.pos.x, player.pos.z);
+      if (d <= maxRange) {
+        candidates.push({ kind: 'player', x: player.pos.x, y: player.pos.y || 0, z: player.pos.z, dist: d, bodyOff: 0.95, headOff: 1.5 });
+      }
+    }
+  } else {
+    for (let i = 0; i < thugs.length; i++) {
+      const t = thugs[i];
+      if (!t.alive) continue;
+      const p = t.group.position;
+      const d = dist2(gp.x, gp.z, p.x, p.z);
+      if (d <= maxRange) {
+        candidates.push({ kind: 'npc', ref: t, x: p.x, y: p.y || 0, z: p.z, dist: d, bodyOff: 1.18, headOff: 1.56 });
+      }
+    }
+    /* 2. Hostile cops in RP mode when player is wanted */
+    if (G.gameMode !== 'bf' && state.wanted > 0) {
+      for (let i = 0; i < cops.length; i++) {
+        const c = cops[i];
+        if (!c.alive) continue;
+        const p = c.group.position;
+        const d = dist2(gp.x, gp.z, p.x, p.z);
+        if (d <= maxRange) {
+          candidates.push({ kind: 'npc', ref: c, x: p.x, y: p.y || 0, z: p.z, dist: d, bodyOff: 1.18, headOff: 1.56 });
+        }
       }
     }
   }
@@ -7333,11 +7355,12 @@ function updateVehicleCrew(dt) {
       v.z - off[0] * sin + off[2] * cos
     );
 
-    if (v.gunner && v.gunner.type === 'ally') {
+    if (v.gunner && isNpcCrewMember(v.gunner)) {
       const a = v.gunner;
       if (!a.alive) {
         restoreCrewModel(a.model);
         v.gunner = null;
+        if (a.mountedVehicle === v) { a.mountedVehicle = null; a.mountedSeat = null; }
         if (v === activeVehicle) { updateHUD(); updateVehicleReticle(); }
       } else {
         const baseYaw = v.style === 'tank' ? ((v.heading || 0) + (v.turretYaw || 0)) : (v.heading || 0);
@@ -7436,6 +7459,10 @@ function updateVehicleCrew(dt) {
                 }
               } else if (target.kind === 'vehicle' && target.ref && !target.ref.wrecked) {
                 damageVehicle(target.ref, 34, end, 'heavy_cal');
+              } else if (target.kind === 'player') {
+                applyPlayerDamage(38);
+                player.shake = Math.max(player.shake, 0.6);
+                spawnParticles(end.x, end.y, end.z, 0xa80f22, 7, 3.4, 0.42, 10);
               } else if (target.kind === 'peer') {
                 addImpactFlash(end, 0xb3122b, 0.4);
                 spawnParticles(end.x, end.y, end.z, 0xa80f22, 6, 3.2, 0.4, 10);
@@ -7475,7 +7502,7 @@ function updateVehicleCrew(dt) {
     if (v.passengers && v.passengers.length) {
       for (let pi = v.passengers.length - 1; pi >= 0; pi--) {
         const p = v.passengers[pi];
-        if (!p || p.type !== 'ally') continue;
+        if (!p || (p.type !== 'ally' && !(G.gameMode === 'bf' && p.type === 'thug' && p.military))) continue;
         if (!p.alive) { v.passengers.splice(pi, 1); continue; }
         const pp = toWorld(v.seatOffsetPassenger || [0.58, 0.55, 0.45]);
         p.group.position.copy(pp);
@@ -7485,6 +7512,585 @@ function updateVehicleCrew(dt) {
     }
   }
 }
+
+/* ============================================================
+   BF NPC VEHICLE WARFARE — AI Drivers, Crews & Convoy Assaults
+   (Battlefield mode only: both factions crew tanks/humvees/APCs,
+    river gunboats & an attack helicopter, drive or fly toward
+    contested sectors, and dismount to fight for the objectives!)
+   ============================================================ */
+const NPC_MILITARY_STYLES = { tank: true, humvee: true, armored: true };
+
+function enemyTeamName() {
+  return PLAYER_TEAM === 'blue' ? 'red' : 'blue';
+}
+
+function isNpcCrewMember(npc) {
+  return npc && ((npc.type === 'ally') || (npc.type === 'thug' && npc.military));
+}
+
+function pickNpcAssaultZone(own, x, z) {
+  /* own = 'player' | 'enemy' faction label. Contested sectors first, then
+     whichever unowned sector is CLOSEST so the frontline creeps steadily */
+  const notOwned = bfZones.filter((zo) => zo.owner !== own);
+  if (!notOwned.length) return null;
+  const contested = notOwned.filter((zo) => zo.contested || zo.capturing);
+  const pool = contested.length ? contested : notOwned;
+  let best = null, bestD = Infinity;
+  for (const zo of pool) {
+    const d = dist2(x, z, zo.x, zo.z);
+    if (d < bestD) { bestD = d; best = zo; }
+  }
+  return best;
+}
+
+function mountNpcDriver(npc, v) {
+  if (!npc || !npc.alive || npc.mountedVehicle || !v || v.wrecked || v.npcDriver || v.driver || v.controlled) return false;
+  v.driver = npc;
+  v.npcDriver = npc;
+  v.speed = 0;
+  v.team = npc.type === 'ally' ? PLAYER_TEAM : enemyTeamName();
+  npc.mountedVehicle = v;
+  npc.mountedSeat = 'driver';
+  npc.group.visible = false;
+  npc.crouching = false;
+  npc.aiState = 'patrol';
+  v.aiZone = null;
+  return true;
+}
+
+function mountNpcCrew(npc, v) {
+  if (!npc || !npc.alive || npc.mountedVehicle || !v || v.wrecked) return false;
+  if (v.hasGunnerSeat && !v.gunner) {
+    v.gunner = npc;
+    npc.mountedVehicle = v;
+    npc.mountedSeat = 'gunner';
+    npc.gunnerCooldown = 0.3;
+    npc.group.visible = true;
+    return true;
+  }
+  if ((v.passengers?.length || 0) < (v.maxPassengers || 0)) {
+    v.passengers.push(npc);
+    npc.mountedVehicle = v;
+    npc.mountedSeat = 'passenger';
+    npc.group.visible = v.type === 'boat' || v.type === 'heli';
+    return true;
+  }
+  return false;
+}
+
+function dismountNpcFromVehicle(npc, landedZone) {
+  if (!npc || !npc.mountedVehicle) return;
+  const v = npc.mountedVehicle;
+  if (v.npcDriver === npc) { v.npcDriver = null; v.driver = null; v.speed = 0; }
+  if (v.gunner === npc) v.gunner = null;
+  const idx = v.passengers ? v.passengers.indexOf(npc) : -1;
+  if (idx >= 0) v.passengers.splice(idx, 1);
+  npc.mountedVehicle = null;
+  npc.mountedSeat = null;
+  if (!npc.alive) return; /* corpse is handled by the death path; just clear seat refs */
+  npc.gunnerTarget = null;
+  restoreCrewModel(npc.model);
+  const spot = findClearSpotNear(v.x, v.z, 2.4, 7.5);
+  /* Keep dismounting troops on dry land — river crews hop ashore onto the beach */
+  if (G.gameMode === 'bf' && spot.x < -131) {
+    for (let i = 0; i < 14; i++) {
+      const cand = { x: rand(-130, -122), z: clamp(v.z + rand(-14, 14), -250, 250) };
+      if (!collidesCircle(cand.x, cand.z, 0.55)) { spot.x = cand.x; spot.z = cand.z; break; }
+    }
+  }
+  npc.group.position.set(spot.x, 0.14, spot.z);
+  npc.group.visible = true;
+  npc.aiState = 'patrol';
+  npc.crouching = false;
+  npc.hasLos = false;
+  npc.losTimer = 0;
+  if (landedZone) { npc.targetZone = landedZone; }
+  if (v === activeVehicle) { updateHUD(); updateVehicleReticle(); }
+}
+
+function dismountNpcCrew(v, landedZone) {
+  if (!v) return;
+  const crew = [];
+  if (v.npcDriver) crew.push(v.npcDriver);
+  if (isNpcCrewMember(v.gunner)) crew.push(v.gunner);
+  for (const p of (v.passengers || [])) {
+    if (isNpcCrewMember(p)) crew.push(p);
+  }
+  /* Driver seat frees first, in order, so each soldier keeps a unique mount ref */
+  for (const npc of crew) dismountNpcFromVehicle(npc, landedZone);
+  if (!crew.some((c) => c === v.npcDriver) && v.npcDriver) { v.npcDriver = null; v.driver = null; v.speed = 0; }
+}
+
+function carProbeBlocked(v, yaw, probeDist) {
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const px = v.x + fx * probeDist, pz = v.z + fz * probeDist;
+  if (collidesCircle(px, pz, Math.max(1.6, (v.halfW || 1.1) + 0.8), false, v)) return true;
+  /* Living infantry standing in the path -> brake instead of grinding through */
+  const ax = v.x + fx * 3.1, az = v.z + fz * 3.1;
+  for (const list of [allies, thugs]) {
+    for (const a of list) {
+      if (!a.alive || a.mountedVehicle) continue;
+      const dx = a.group.position.x - ax, dz = a.group.position.z - az;
+      if (dx * dx + dz * dz < 2.3 * 2.3) return true;
+    }
+  }
+  if (!activeVehicle && G.mode !== 'deploying') {
+    const dx = player.pos.x - ax, dz = player.pos.z - az;
+    if (dx * dx + dz * dz < 2.6 * 2.6) return true;
+  }
+  return false;
+}
+
+function updateNpcDriverWeapons(dt, v, own) {
+  /* Tank coaxial .50 sweeps nearby hostile infantry while the AI driver fights */
+  if (v.style !== 'tank' || !v.model || !v.model.turret) return;
+  v.coaxCooldown = Math.max(0, (v.coaxCooldown || 0) - dt);
+  v.coaxBurstPause = Math.max(0, (v.coaxBurstPause || 0) - dt);
+  const enemyDriver = own === 'enemy';
+  let target = null, bestD = 46;
+  if (enemyDriver) {
+    for (const a of allies) {
+      if (!a.alive) continue;
+      const d = dist2(v.x, v.z, a.group.position.x, a.group.position.z);
+      if (d < bestD) { bestD = d; target = a; }
+    }
+    if (!activeVehicle && G.mode === 'playing') {
+      const d = dist2(v.x, v.z, player.pos.x, player.pos.z);
+      if (d < bestD) { bestD = d; target = 'player'; }
+    }
+  } else {
+    for (const t of thugs) {
+      if (!t.alive) continue;
+      const d = dist2(v.x, v.z, t.group.position.x, t.group.position.z);
+      if (d < bestD) { bestD = d; target = t; }
+    }
+  }
+  if (!target) {
+    /* No fight nearby: sweep turret back to the hull-forward position */
+    v.turretYaw = wrapAngleRad((v.turretYaw || 0) + clamp(wrapAngleRad(0 - (v.turretYaw || 0)), -1.6 * dt, 1.6 * dt));
+    v.model.turret.rotation.y = v.turretYaw || 0;
+    return;
+  }
+  const tx = target === 'player' ? player.pos.x : target.group.position.x;
+  const tz = target === 'player' ? player.pos.z : target.group.position.z;
+  const desired = Math.atan2(-(tx - v.x), -(tz - v.z));
+  const localErr = wrapAngleRad(desired - v.heading - (v.turretYaw || 0));
+  v.turretYaw = wrapAngleRad((v.turretYaw || 0) + clamp(localErr, -2.3 * dt, 2.3 * dt));
+  v.model.turret.rotation.y = v.turretYaw || 0;
+
+  if (Math.abs(localErr) > 0.12 || v.coaxCooldown > 0 || v.coaxBurstPause > 0 || bestD < 5) return;
+  if (!(v.coaxBurstLeft > 0)) v.coaxBurstLeft = 5 + Math.floor(Math.random() * 4);
+  const aimYaw = v.heading + (v.turretYaw || 0);
+  const seat = getGunnerSeatWorldPos(v, aimYaw);
+  const from = getGunnerMuzzleWorldPos(v, seat, aimYaw);
+  const aimY = (target === 'player' ? (player.pos.y || 0) + 1.1 : (target.group.position.y || 0) + 1.2);
+  const to = new THREE.Vector3(tx, aimY, tz);
+  if (!hasLineOfSight(from, to)) return;
+  v.coaxBurstLeft--;
+  v.coaxCooldown = 0.14;
+  if (v.coaxBurstLeft <= 0) v.coaxBurstPause = rand(0.5, 0.95);
+  const hit = Math.random() < clamp(0.68 - bestD * 0.005, 0.25, 0.68);
+  const end = to.clone();
+  if (!hit) {
+    end.x += rand(-1.5, 1.5); end.y += rand(-0.5, 0.9); end.z += rand(-1.5, 1.5);
+  }
+  addTracer(from, end, 0xffd27a, 0.95);
+  addImpactFlash(from, 0xffcc55, 0.55);
+  if (KC.multiplayer) KC.multiplayer.broadcastShot(from, end, 0xffd27a);
+  if (dist2(v.x, v.z, player.pos.x, player.pos.z) < 85) G.sound.shoot('rifle');
+  if (hit) {
+    if (target === 'player') {
+      applyPlayerDamage(34);
+      player.shake = Math.max(player.shake, 0.55);
+      spawnParticles(end.x, end.y, end.z, 0xa80f22, 6, 3.2, 0.4, 10);
+    } else {
+      const victim = target;
+      victim.hp -= 64;
+      victim.flinchTimer = 0.4;
+      victim.suppressedTimer = 2.0;
+      spawnParticles(end.x, end.y, end.z, 0xa80f22, 8, 3.6, 0.45, 10);
+      if (victim.hp <= 0) killActor(victim, enemyDriver ? 'ally' : 'shot');
+      else {
+        const cov = findCoverPosition(victim, v.x, v.z);
+        if (cov) { victim.coverPos = cov; victim.aiState = 'seeking_cover'; victim.stateTimer = 3.0; }
+      }
+    }
+  } else {
+    addImpactFlash(end, 0xffb85c, 0.3);
+    spawnParticles(end.x, Math.max(0.08, end.y), end.z, 0xc9b58e, 3, 2.2, 0.3, 6);
+  }
+}
+
+function updateNpcGroundVehicle(v, dt) {
+  if (v.wrecked) {
+    /* Wreck: free every NPC crew member so nobody stays mounted forever */
+    dismountNpcCrew(v);
+    return;
+  }
+  if (v.controlled) return;
+  const drv = v.npcDriver;
+  if (drv && !drv.alive) {
+    /* Pilot/driver killed: the ride halts and the crew bail out to fight on foot */
+    v.npcDriver = null; v.driver = null; v.speed = 0;
+    dismountNpcCrew(v);
+    return;
+  }
+  if (!drv) return;
+  const own = (v.team || PLAYER_TEAM) === PLAYER_TEAM ? 'player' : 'enemy';
+  updateNpcDriverWeapons(dt, v, own);
+
+  let zone = v.aiZone;
+  if (!zone || bfZones.indexOf(zone) < 0 || zone.owner === own) {
+    zone = v.aiZone = pickNpcAssaultZone(own, v.x, v.z);
+    if (!zone) { v.speed = 0; return; }
+  }
+  const d = dist2(v.x, v.z, zone.x, zone.z);
+  if (d < 12.5) {
+    /* Arrived at the objective: crew dismounts & assaults the sector on foot.
+       The empty vehicle stays behind for anyone to capture or commandeer. */
+    dismountNpcCrew(v, zone);
+    if (dist2(v.x, v.z, player.pos.x, player.pos.z) < 190) {
+      notify('CONQUEST', (own === 'player' ? 'ALLIED' : 'OPFOR') + ' SQUAD DISMOUNTED AT ' + zone.code, own === 'player' ? 'money' : 'danger');
+    }
+    return;
+  }
+
+  const isTank = v.style === 'tank';
+  const turnRate = isTank ? 1.25 : 1.6;
+  const cruise = clamp((v.maxSpeed || 24) * (isTank ? 0.52 : 0.6), 9, 19);
+  let speed = cruise;
+  const desiredYaw = Math.atan2(-(zone.x - v.x), -(zone.z - v.z));
+  let steerErr = wrapAngleRad(desiredYaw - v.heading);
+  const probeDist = 3.0 + speed * 0.26;
+  v.unstickTimer = Math.max(0, (v.unstickTimer || 0) - dt * 0.5);
+  v.reverseTimer = Math.max(0, (v.reverseTimer || 0) - dt);
+  if (v.reverseTimer > 0) {
+    /* Boxed in: back out while swinging the hull toward a new heading */
+    speed = -4.5;
+    steerErr = (v.unstickDir || 1) * 1.4;
+  } else {
+    if (Math.abs(steerErr) > 1.35) speed *= 0.5;
+    if (carProbeBlocked(v, v.heading, probeDist)) {
+      let detour = null;
+      for (const off of [0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3, 3.03, -3.03]) {
+        const testYaw = wrapAngleRad(v.heading + off);
+        if (!carProbeBlocked(v, testYaw, probeDist * 0.72)) { detour = off; break; }
+      }
+      if (detour == null) {
+        /* Wall corner: try near-reverse headings with a close probe to slip out */
+        for (const off of [0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3, 3.03, -3.03]) {
+          const testYaw = wrapAngleRad(v.heading + off);
+          if (!carProbeBlocked(v, testYaw, probeDist * 0.4)) { detour = off; break; }
+        }
+      }
+      if (detour != null) {
+        speed *= 0.42;
+        steerErr = detour;
+      } else {
+        speed = 0;
+        v.unstickTimer += dt;
+        if (v.unstickTimer > 1.4) {
+          v.reverseTimer = 1.1;
+          v.unstickDir = Math.random() < 0.5 ? 1 : -1;
+          v.unstickTimer = 0;
+        }
+      }
+    }
+  }
+  v.heading = wrapAngleRad(v.heading + clamp(steerErr, -turnRate * dt, turnRate * dt));
+  v.speed = lerp(v.speed, speed, Math.min(1, dt * 4));
+  const fx = -Math.sin(v.heading), fz = -Math.cos(v.heading);
+  const desiredX = v.x + fx * v.speed * dt, desiredZ = v.z + fz * v.speed * dt;
+  const resC = resolveCircleWorld(desiredX, desiredZ, 1.22, false, v);
+  const resF = resolveCircleWorld(desiredX + fx * 0.95, desiredZ + fz * 0.95, 1.02, false, v);
+  if (!resC.didHit && !resF.didHit) {
+    v.x = desiredX; v.z = desiredZ;
+  } else {
+    v.x = resC.x; v.z = resC.z;
+    v.speed *= 0.3;
+  }
+  v.group.position.set(v.x, 0.03, v.z);
+  v.group.rotation.y = v.heading;
+  /* Keep the (hidden) driver's position on the hull so hostile targeting uses the vehicle, not a stale mount ghost */
+  if (v.npcDriver) v.npcDriver.group.position.set(v.x, 0.14, v.z);
+  if (v.group.visible && v.model && v.model.wheels) {
+    for (const w of v.model.wheels) w.rotation.x += v.speed * dt * 2.5;
+  }
+  v.group.visible = dist2(v.x, v.z, activeVehicle ? activeVehicle.x : player.pos.x, activeVehicle ? activeVehicle.z : player.pos.z) <= 195;
+}
+
+const NPC_BOAT_LANE = { minX: -176, maxX: -150 };
+function updateNpcBoat(v, dt) {
+  if (v.wrecked) {
+    /* Wreck: free every NPC crew member so nobody stays mounted forever */
+    dismountNpcCrew(v);
+    return;
+  }
+  const drv = v.npcDriver;
+  if (drv && !drv.alive) {
+    v.npcDriver = null; v.driver = null; v.speed = 0;
+    dismountNpcCrew(v);
+    return;
+  }
+  if (!drv) return;
+  /* River gunboat patrol: slalom between random water lanes & shell the shore */
+  if (!v.aiWaypoint || (dist2(v.x, v.z, v.aiWaypoint.x, v.aiWaypoint.z) < 9 && v.aiWaypoint.dwell <= 0)) {
+    v.aiWaypoint = { x: rand(NPC_BOAT_LANE.minX, NPC_BOAT_LANE.maxX), z: rand(-200, 200), dwell: rand(2.5, 6) };
+  }
+  if (v.aiWaypoint.dwell > 0) {
+    v.aiWaypoint.dwell -= dt;
+    v.speed = lerp(v.speed, 0, Math.min(1, dt * 2.2));
+    v.x += -Math.sin(v.heading) * v.speed * dt;
+    v.z += -Math.cos(v.heading) * v.speed * dt;
+    v.group.position.set(v.x, v.y || -0.18, v.z);
+    v.group.rotation.y = v.heading;
+    return;
+  }
+  const targetAngle = Math.atan2(-(v.aiWaypoint.x - v.x), -(v.aiWaypoint.z - v.z));
+  const err = wrapAngleRad(targetAngle - v.heading);
+  v.heading = wrapAngleRad(v.heading + clamp(err, -0.85 * dt, 0.85 * dt));
+  const cruise = clamp((v.maxSpeed || 19) * 0.5, 6, 12);
+  v.speed = lerp(v.speed, cruise, Math.min(1, dt * 1.6));
+  v.x = clamp(v.x + -Math.sin(v.heading) * v.speed * dt, NPC_BOAT_LANE.minX - 2, NPC_BOAT_LANE.maxX);
+  v.z = clamp(v.z + -Math.cos(v.heading) * v.speed * dt, -238, 238);
+  v.group.position.set(v.x, v.y || -0.18, v.z);
+  v.group.rotation.y = v.heading;
+  if (v.model && v.model.turret && !v.gunner) v.model.turret.rotation.y = wrapAngleRad(0);
+  /* Hidden driver rides the hull for targeting coherence */
+  if (v.npcDriver) v.npcDriver.group.position.set(v.x, 0.14, v.z);
+  /* Light bow wake while moving */
+  v.wakeTimer = (v.wakeTimer || 0) - dt;
+  if (Math.abs(v.speed) > 3 && v.wakeTimer <= 0) {
+    v.wakeTimer = 0.09;
+    const sternX = v.x + Math.sin(v.heading) * 2.4, sternZ = v.z + Math.cos(v.heading) * 2.4;
+    spawnParticles(sternX, 0.02, sternZ, 0xdff4ff, 2, 1.6, 0.4, 4.5);
+  }
+}
+
+function updateNpcHeli(v, dt) {
+  if (v.wrecked) {
+    /* Wreck: free every NPC crew member so nobody stays mounted forever */
+    dismountNpcCrew(v);
+    return;
+  }
+  if (v.controlled) return;
+  const drv = v.npcDriver;
+  if (drv && !drv.alive) {
+    /* Pilot down: heli settles via unoccupied-aircraft physics, crew dismounts */
+    v.npcDriver = null; v.driver = null;
+    dismountNpcCrew(v);
+    return;
+  }
+  if (!drv) return;
+  const own = (v.team || PLAYER_TEAM) === PLAYER_TEAM ? 'player' : 'enemy';
+  let zone = v.aiZone;
+  if (!zone || bfZones.indexOf(zone) < 0 || (v.aiStage === 'cruise' && zone.owner === own)) {
+    zone = v.aiZone = pickNpcAssaultZone(own, v.x, v.z);
+    if (!zone) { v.aiStage = 'done'; }
+  }
+  const stage = v.aiStage || 'takeoff';
+  const cruiseH = 16;
+  if (stage === 'takeoff') {
+    v.y = (v.y || 0.5) + 9.5 * dt;
+    v.pitch = lerp(v.pitch || 0, 0, Math.min(1, dt * 3));
+    if (v.y >= cruiseH) { v.y = cruiseH; v.aiStage = 'cruise'; }
+  } else if (stage === 'cruise' && zone) {
+    const dTarget = dist2(v.x, v.z, zone.x, zone.z);
+    const desiredYaw = Math.atan2(-(zone.x - v.x), -(zone.z - v.z));
+    const err = wrapAngleRad(desiredYaw - v.heading);
+    v.heading = wrapAngleRad(v.heading + clamp(err, -1.1 * dt, 1.1 * dt));
+    v.roll = lerp(v.roll || 0, clamp(-err * 0.45, -0.3, 0.3), Math.min(1, dt * 2));
+    v.pitch = lerp(v.pitch || 0, 0.13, Math.min(1, dt * 2));
+    const cruise = 21;
+    v.speed = cruise;
+    v.x = clamp(v.x + -Math.sin(v.heading) * cruise * dt, -250, 250);
+    v.z = clamp(v.z + -Math.cos(v.heading) * cruise * dt, -250, 250);
+    if (dTarget < zone.radius + 15) v.aiStage = 'land';
+  } else if (stage === 'land' && zone) {
+    /* Descend onto a clear LZ just off the flag, then the squad pours out */
+    const lx = zone.x + Math.cos(v.heading) * 5.5, lz = zone.z - Math.sin(v.heading) * 5.5;
+    v.x = lerp(v.x, lx, Math.min(1, dt * 1.2));
+    v.z = lerp(v.z, lz, Math.min(1, dt * 1.2));
+    v.pitch = lerp(v.pitch || 0, 0, Math.min(1, dt * 3));
+    v.roll = lerp(v.roll || 0, 0, Math.min(1, dt * 3));
+    v.speed = lerp(v.speed, 0, Math.min(1, dt * 3));
+    v.y -= 4.4 * dt;
+    if (v.y <= 0.55) {
+      v.y = 0.55;
+      v.aiStage = 'done';
+      dismountNpcCrew(v, zone);
+      v.speed = 0; v.vx = 0; v.vz = 0; v.verticalSpeed = 0;
+      if (dist2(v.x, v.z, player.pos.x, player.pos.z) < 190) {
+        notify('AIR ASSAULT', (own === 'player' ? 'ALLIED' : 'OPFOR') + ' HELO TROOPS DEPLOYED AT ' + zone.code, own === 'player' ? 'money' : 'danger');
+      }
+      return;
+    }
+  } else {
+    /* done/idle */
+    v.pitch = lerp(v.pitch || 0, 0, Math.min(1, dt * 3));
+    v.roll = lerp(v.roll || 0, 0, Math.min(1, dt * 3));
+    v.speed = Math.max(0, (v.speed || 0) - dt * 12);
+  }
+  v.rotorPhase = (v.rotorPhase || 0) + dt * 16;
+  if (v.model.rotorHub) v.model.rotorHub.rotation.y = v.rotorPhase;
+  if (v.model.tailRotor) v.model.tailRotor.rotation.x = v.rotorPhase * 1.6;
+  /* Hidden pilot rides the hull for targeting coherence */
+  if (v.npcDriver) v.npcDriver.group.position.set(v.x, v.y, v.z);
+  v.group.position.set(v.x, v.y, v.z);
+  v.group.rotation.order = 'YXZ';
+  v.group.rotation.set(v.pitch || 0, v.heading, v.roll || 0);
+}
+
+function updateNpcVehicleDrivers(dt) {
+  if (G.gameMode !== 'bf') return;
+  if (!city || !city.zones) return;
+  for (const v of cars) updateNpcGroundVehicle(v, dt);
+  for (const v of boats) updateNpcBoat(v, dt);
+  for (const v of helis) updateNpcHeli(v, dt);
+}
+
+/* ---------- Convoy & assault launchers ---------- */
+function gatherNpcCrewPool(v, faction, want) {
+  const src = faction === 'ally' ? allies : thugs;
+  const pool = [];
+  for (const a of src) {
+    if (!a.alive || a.mountedVehicle) continue;
+    const d = dist2(v.x, v.z, a.group.position.x, a.group.position.z);
+    if (d < 46) pool.push({ a, d });
+  }
+  pool.sort((p, q) => p.d - q.d);
+  return pool.slice(0, want).map((o) => o.a);
+}
+
+function spawnFreshNpcCrewAt(v, faction) {
+  const p = findClearSpotNear(v.x + rand(-3, 3), v.z + rand(-3, 3), 2, 6);
+  return faction === 'ally'
+    ? makeAlly(p.x, p.z)
+    : makeHostile('thug', p.x, p.z, { military: true, team: enemyTeamName(), gangster: false });
+}
+
+function crewNpcVehicle(v, faction) {
+  const needDriver = !v.driver && !v.npcDriver;
+  const openGunner = v.hasGunnerSeat && !v.gunner;
+  const openPass = Math.max(0, (v.maxPassengers || 0) - (v.passengers?.length || 0));
+  const want = (needDriver ? 1 : 0) + (openGunner ? 1 : 0) + openPass;
+  let crew = gatherNpcCrewPool(v, faction, want);
+  const src = faction === 'ally' ? allies : thugs;
+  const living = src.filter((a) => a.alive).length;
+  const cap = faction === 'ally' ? 11 : 18;
+  const ticketOK = (faction === 'ally' ? bfTickets.player : bfTickets.enemy) > 25;
+  let freshBudget = ticketOK ? Math.max(0, cap - living) : 0;
+  freshBudget = Math.min(freshBudget, 4);
+  while (crew.length < want && freshBudget > 0) {
+    crew.push(spawnFreshNpcCrewAt(v, faction));
+    freshBudget--;
+  }
+  if (!crew.length) return false;
+  let mounted = 0;
+  let idx = 0;
+  if (needDriver && idx < crew.length) {
+    if (mountNpcDriver(crew[idx], v)) mounted++;
+    idx++;
+  }
+  while (idx < crew.length) {
+    if (mountNpcCrew(crew[idx], v)) mounted++;
+    idx++;
+  }
+  if (!mounted) return false;
+  v.aiZone = pickNpcAssaultZone(faction === 'ally' ? 'player' : 'enemy', v.x, v.z);
+  return true;
+}
+
+function countNpcDrivenVehicles() {
+  let n = 0;
+  for (const v of cars) if (v.npcDriver) n++;
+  for (const v of boats) if (v.npcDriver) n++;
+  for (const v of helis) if (v.npcDriver) n++;
+  return n;
+}
+
+function freeVehicleCandidates(faction) {
+  const out = [];
+  for (const v of cars) {
+    if (v.wrecked || v.controlled || v.driver || v.npcDriver || isNpcCrewMember(v.gunner)) continue;
+    if (v.passengers && v.passengers.length) continue;
+    if (!NPC_MILITARY_STYLES[v.style]) continue;
+    if (dist2(v.x, v.z, player.pos.x, player.pos.z) < 30) continue;
+    if (faction === 'ally' && dist2(v.x, v.z, 120, 145) < 34) continue; /* FOB motorpool stays player-reserved */
+    if (faction === 'enemy' && dist2(v.x, v.z, -50, -185) > 75) continue; /* OPFOR columns launch from ALPHA */
+    out.push(v);
+  }
+  return out;
+}
+
+function spawnFreshConvoyVehicle(faction) {
+  const bx = faction === 'enemy' ? -46 : 24;
+  const bz = faction === 'enemy' ? -176 : 20;
+  for (let i = 0; i < 26; i++) {
+    const a = rand(0, Math.PI * 2);
+    const r = rand(6, 20);
+    const px = bx + Math.cos(a) * r, pz = bz + Math.sin(a) * r;
+    if (collidesCircle(px, pz, 2.4)) continue;
+    const style = Math.random() < 0.45 ? 'tank' : (Math.random() < 0.6 ? 'humvee' : 'armored');
+    return makeCarObject({ x: px, z: pz, heading: Math.atan2(-(-20 - px), -(0 - pz)), color: faction === 'enemy' ? 0x3f4338 : 0x4a5a3a, style, kind: 'parked' });
+  }
+  return null;
+}
+
+function launchNpcVehicleAssault(faction) {
+  if (G.gameMode !== 'bf' || !bfZones.length) return null;
+  const tickets = faction === 'ally' ? bfTickets.player : bfTickets.enemy;
+  if (tickets < 15) return null;
+  let v = null;
+  const candidates = freeVehicleCandidates(faction);
+  if (candidates.length) v = KC.pick(candidates);
+  else if (faction === 'enemy' && bfTickets.enemy > 40) v = spawnFreshConvoyVehicle(faction);
+  if (!v) return null;
+  if (!crewNpcVehicle(v, faction)) return null;
+  if (v.aiZone) {
+    notify('ARMOR COLUMN', (faction === 'ally' ? 'ALLIED' : 'OPFOR') + ' VEHICLES PUSHING TOWARD ' + v.aiZone.code + ' · ' + v.aiZone.name, faction === 'ally' ? 'money' : 'danger');
+  }
+  return v;
+}
+
+function launchNpcHeliAssault(faction) {
+  if (G.gameMode !== 'bf' || faction !== 'enemy') return null;
+  if (bfTickets.enemy < 45) return null;
+  const candidates = helis.filter((v) => !v.wrecked && !v.controlled && !v.npcDriver && !v.driver
+    && !isNpcCrewMember(v.gunner) && !(v.passengers && v.passengers.length)
+    && dist2(v.x, v.z, -88, -192) < 65
+    && dist2(v.x, v.z, player.pos.x, player.pos.z) > 30);
+  if (!candidates.length) return null;
+  const v = KC.pick(candidates);
+  if (!crewNpcVehicle(v, faction)) return null;
+  if (v.aiZone) notify('AIR ASSAULT', 'OPFOR HELO SQUAD LIFTING TOWARD ' + v.aiZone.code + ' · ' + v.aiZone.name, 'danger');
+  return v;
+}
+
+function launchNpcBoatCrew(faction) {
+  if (G.gameMode !== 'bf') return null;
+  const tickets = faction === 'ally' ? bfTickets.player : bfTickets.enemy;
+  if (tickets < 30) return null;
+  const candidates = boats.filter((v) => !v.wrecked && !v.controlled && !v.npcDriver && !v.driver
+    && !isNpcCrewMember(v.gunner) && !(v.passengers && v.passengers.length)
+    && dist2(v.x, v.z, player.pos.x, player.pos.z) > 45);
+  if (!candidates.length) return null;
+  const v = KC.pick(candidates);
+  if (!crewNpcVehicle(v, faction)) return null;
+  return v;
+}
+
+function seedNpcVehicleWar() {
+  if (G.gameMode !== 'bf') return;
+  bfConvoyTimer = rand(20, 30);
+  launchNpcVehicleAssault('enemy');
+  launchNpcVehicleAssault('ally');
+  launchNpcHeliAssault('enemy');
+  launchNpcBoatCrew('enemy');
+  launchNpcBoatCrew('ally');
+}
+
 
 /* ============================================================
    Extended Vehicle Physics: Helicopter, Plane, Boat
@@ -8558,6 +9164,19 @@ function updateBattlefield(dt) {
         const p = findClearSpotNear(src.x, src.z, 5, 14);
         makeAlly(p.x, p.z);
       }
+    }
+  }
+
+  /* NPC Vehicle War: both AI factions launch their own attacks on a cadence */
+  bfConvoyTimer -= dt;
+  if (bfConvoyTimer <= 0) {
+    bfConvoyTimer = rand(22, 34);
+    if (countNpcDrivenVehicles() < 6) {
+      launchNpcVehicleAssault('enemy');
+      launchNpcVehicleAssault('ally');
+      if (Math.random() < 0.4) launchNpcHeliAssault('enemy');
+      if (Math.random() < 0.3) launchNpcBoatCrew('enemy');
+      if (Math.random() < 0.3) launchNpcBoatCrew('ally');
     }
   }
 
@@ -10856,10 +11475,12 @@ function startGame() {
     }
     bfTickets = { player: 200, enemy: 200 };
     bfReinforceTimer = 14;
+    bfConvoyTimer = 10;
     clearThugs();
     clearAllies();
     spawnBattlefieldEnemies();
     spawnBattlefieldAllies(8);
+    seedNpcVehicleWar();
     G.mode = 'deploying';
     if (document.pointerLockElement) document.exitPointerLock();
     const roleBadge = $('rp-role-badge');
@@ -12226,6 +12847,7 @@ function loop() {
     updateDeployCamera(dt);
     updateAllies(dt);
     updateThugs(dt);
+    updateNpcVehicleDrivers(dt);
     updateBattlefield(dt);
     updateEffects(dt);
     updateWorldUpdaters(dt);
@@ -12256,6 +12878,7 @@ function loop() {
     updateAircraftRockets(dt);
     updateVehicleDestruction(dt);
     updateVehicleCrew(dt);
+    updateNpcVehicleDrivers(dt);
     updateWanted(dt);
     updateContract(dt);
     updateBattlefield(dt);
@@ -12469,6 +13092,15 @@ window.HEARTLAND = {
   dismountAllyFromVehicle,
   callAllyCrewToVehicle,
   switchPlayerSeat,
+  npcWarDebug: {
+    launchNpcVehicleAssault,
+    launchNpcHeliAssault,
+    launchNpcBoatCrew,
+    crewNpcVehicle,
+    freeVehicleCandidates,
+    dismountNpcCrew,
+    countNpcDrivenVehicles
+  },
   throwGrenade,
   getActiveVehicle: () => activeVehicle,
   getActiveSeat: () => activeSeat,
