@@ -380,32 +380,30 @@ const entityTags = [];
 
 function createTagSprite(text, color) {
   const canvas = document.createElement('canvas');
-  canvas.width = 128; canvas.height = 48;
+  canvas.width = 160; canvas.height = 40;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgba(0,0,0,0.7)';
-  ctx.fillRect(8, 8, 112, 32);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(8, 8, 112, 32);
-  ctx.fillStyle = color;
-  ctx.font = 'bold 22px Rajdhani, sans-serif';
+  ctx.font = 'bold 26px Rajdhani, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 64, 24);
+  /* Drop shadow for readability */
+  ctx.fillStyle = 'rgba(0,0,0,0.85)';
+  ctx.fillText(text, 82, 22);
+  ctx.fillStyle = color;
+  ctx.fillText(text, 80, 20);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(1.1, 0.4, 1);
+  sprite.scale.set(1.4, 0.35, 1);
   return { sprite, mat, tex };
 }
 
 function ensureTag(entity, text, color, yOffset) {
   if (entity._tag) return entity._tag;
   const tag = createTagSprite(text, color);
-  const pos = entity.group ? entity.group.position : { x: entity.x, y: 0, z: entity.z };
-  tag.sprite.position.set(pos.x, (pos.y || 0) + yOffset, pos.z);
-  scene.add(tag.sprite);
+  tag.sprite.position.set(0, yOffset, 0);
+  if (entity.group) entity.group.add(tag.sprite);
+  else scene.add(tag.sprite);
   entity._tag = tag;
   entityTags.push({ entity, tag, yOffset });
   return tag;
@@ -451,25 +449,27 @@ function updateVehicleTags(dt) {
 }
 
 function updateEntityTags(dt) {
+  const px = activeVehicle ? activeVehicle.x : player.pos.x;
+  const pz = activeVehicle ? activeVehicle.z : player.pos.z;
   for (const t of entityTags) {
     const e = t.entity;
-    if (e.alive === false) {
-      if (t.tag.sprite.parent) scene.remove(t.tag.sprite);
+    if (e.alive === false || !e.group || !e.group.parent) {
+      /* remove tag */
+      if (t.tag.sprite.parent) t.tag.sprite.parent.remove(t.tag.sprite);
       t.tag.mat.dispose();
       t.tag.tex.dispose();
+      t.entity._tag = null;
       continue;
     }
-    const pos = e.group ? e.group.position : (e.x != null ? { x: e.x, y: 0, z: e.z } : null);
-    if (!pos) continue;
-    t.tag.sprite.position.set(pos.x, (pos.y || 0) + t.yOffset, pos.z);
-    const px = activeVehicle ? activeVehicle.x : player.pos.x;
-    const pz = activeVehicle ? activeVehicle.z : player.pos.z;
+    const pos = e.group.position;
     const d = Math.hypot(pos.x - px, pos.z - pz);
     t.tag.mat.opacity = d < 60 ? Math.max(0.25, 1.1 - d / 40) : 0;
-    t.tag.sprite.visible = d < 60;
+    t.tag.sprite.visible = d < 60 && d > 2;
   }
   for (let i = entityTags.length - 1; i >= 0; i--) {
-    if (entityTags[i].entity.alive === false) entityTags.splice(i, 1);
+    if (entityTags[i].entity.alive === false || !entityTags[i].entity.group || !entityTags[i].entity.group.parent) {
+      entityTags.splice(i, 1);
+    }
   }
 }
 const bfZones = [];
@@ -564,8 +564,15 @@ function isValidPadBinding(binding) {
 function loadControlBindings() {
   let saved = {};
   try {
-    saved = JSON.parse(localStorage.getItem('heartland26_control_bindings') || '{}');
-  } catch (e) {}
+    const stored = localStorage.getItem('heartland26_control_bindings');
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) saved = parsed;
+      else console.warn('Ignoring invalid saved control bindings.');
+    }
+  } catch (error) {
+    console.warn('Could not load saved control bindings:', error);
+  }
   return Object.fromEntries(Object.entries(DEFAULT_CONTROL_BINDINGS).map(([id, defaults]) => {
     const binding = saved[id] || {};
     const key = binding.key === null || (typeof binding.key === 'string' && binding.key.length <= 32)
@@ -587,7 +594,10 @@ function saveControlBindings() {
       { key: binding.key, pad: binding.pad }
     ]));
     localStorage.setItem('heartland26_control_bindings', JSON.stringify(saved));
-  } catch (e) {}
+  } catch (error) {
+    console.error('Could not save control bindings:', error);
+    notify('CONTROLS', 'INPUTS COULD NOT BE SAVED');
+  }
 }
 
 function isControlDown(action) {
@@ -653,7 +663,7 @@ function renderControlSettings() {
       button.addEventListener('click', () => {
         pendingControlCapture = { action, device };
         renderControlSettings();
-        const next = container.querySelector('.controls-bind-btn[aria-label*="PRESS INPUT"]');
+        const next = container.querySelector('.control-bind-btn[aria-label*="PRESS INPUT"]');
         if (next) next.focus();
       });
       row.appendChild(button);
@@ -2620,6 +2630,7 @@ const charTargets = [];
 const corpses = [];
 
 const SKIN_TONES = [0xd6a17a, 0x9a6644, 0x6e4732, 0xe3b992, 0x8d5a3b, 0xc98d6b, 0x523424, 0xefd0b3];
+const PLAYER_TAGS = ['KC_OUTLAW', 'RUNNER', 'VIBE', 'NOVA', 'GHOST', 'REAPER', 'BLAZE', 'ECHO', 'RAVEN', 'VIPER', 'ONYX', 'PULSE', 'STORM', 'FURY', 'ZERO', 'APEX', 'NITRO', 'ROGUE', 'PHANTOM', 'SHADOW', 'TITAN', 'WRAITH', 'CIPHER', 'BOLT', 'FLUX'];
 const SHIRT_COLORS = [
   0xc8102e, 0x1d5bbf, 0x596a7c, 0x6c3b3b, 0x3e5e50, 0xd99b26,
   0x4b3e66, 0x8b5b35, 0x3a3a44, 0x77525b, 0x246b57, 0xd8cdb8,
@@ -5113,8 +5124,9 @@ function makeHostile(type, x, z, extra = {}) {
   actor.heading = headingToFace(actor.group.position, player.pos);
   actor.group.rotation.y = actor.heading;
   addCharacterTargets(actor);
+  actor.tag = KC.pick(PLAYER_TAGS);
   if (type === 'cop') { cops.push(actor); ensureTag(actor, 'POLICE', '#65b8ff', 2.0); }
-  else { thugs.push(actor); ensureTag(actor, 'ENEMY', '#ff3b3b', 2.0); }
+  else { thugs.push(actor); ensureTag(actor, actor.tag, '#ff3b3b', 2.0); }
   return actor;
 }
 
@@ -6167,6 +6179,15 @@ function damageActor(actor, amount, point, headshot = false, part = 'torso') {
 function killActor(actor, cause = 'shot') {
   if (!actor.alive) return;
   actor.alive = false;
+  /* Remove floating ID tag so it dies with the character */
+  if (actor._tag) {
+    if (actor._tag.sprite.parent) actor._tag.sprite.parent.remove(actor._tag.sprite);
+    actor._tag.mat.dispose();
+    actor._tag.tex.dispose();
+    actor._tag = null;
+    const ti = entityTags.findIndex((t) => t.entity === actor);
+    if (ti >= 0) entityTags.splice(ti, 1);
+  }
   removeCharacterTargets(actor);
   const p = actor.group.position;
   spawnParticles(p.x, 1.2, p.z, 0xa80f22, 16, 5, 0.6, 12);
@@ -7385,7 +7406,7 @@ function updateVehicleCrew(dt) {
           v.model.chinTurret.rotation.y = player.carLookYaw;
           if (v.model.chinBarrel) v.model.chinBarrel.rotation.x = clamp(player.carLookPitch, -0.75, 0.35);
         }
-        applyGunnerSeatPose(playerRig, v, pointer.firing || gamepadState.vehFire, player.carLookPitch);
+        applyGunnerSeatPose(playerRig, v, pointer.firing || gamepadState.vehFire || isControlDown('vehicleFire'), player.carLookPitch);
       }
     }
 
@@ -7636,7 +7657,7 @@ function updateVehicleWeapons(dt, v) {
       }
     }
   }
-  if ((pointer.firing || gamepadState.vehFire) && v === activeVehicle) {
+  if ((pointer.firing || gamepadState.vehFire || isControlDown('vehicleFire')) && v === activeVehicle) {
     fireSelectedVehicleWeapon(v);
   }
   vehicleReticleTimer -= dt;
@@ -7925,8 +7946,8 @@ function updateDrivenPlane(dt, v) {
   if (!airborne && v.throttle < 0.05) v.speed = Math.max(0, v.speed - 14 * dt);
 
   /* Intuitive Mouse + Keyboard Bank/Roll & Pitch Flight Stick */
-  const kbRoll = (isControlDown('moveLeft') ? 1 : 0) - (isControlDown('moveRight') ? 1 : 0) + gamepadState.steer + gamepadState.lookX * 0.9;
-  const kbPitch = (isControlDown('jump') || isControlDown('leanLeft') ? 1 : 0) - (isControlDown('sprint') || isControlDown('crouch') ? 1 : 0) + gamepadState.moveY - gamepadState.lookY * 0.9;
+  const kbRoll = (isControlDown('moveLeft') ? 1 : 0) - (isControlDown('moveRight') ? 1 : 0) + gamepadState.steer + (gamepadState.lookX + (isControlDown('lookRight') ? 1 : 0) - (isControlDown('lookLeft') ? 1 : 0)) * 0.9;
+  const kbPitch = (isControlDown('jump') || isControlDown('leanLeft') ? 1 : 0) - (isControlDown('sprint') || isControlDown('crouch') ? 1 : 0) + gamepadState.moveY - (gamepadState.lookY + (isControlDown('lookDown') ? 1 : 0) - (isControlDown('lookUp') ? 1 : 0)) * 0.9;
 
   const rollInput = clamp(kbRoll - v.mouseRoll * 4.2, -1.2, 1.2);
   const pitchInput = clamp(kbPitch + v.mousePitch * 3.8, -1.1, 1.1);
@@ -9336,8 +9357,9 @@ function updateGamepadMenu(dt, gp) {
     return false;
   }
   if (KC.multiplayer) KC.multiplayer.setPushToTalk(false);
-  if (pendingControlCapture && pendingControlCapture.device === 'gamepad') {
-    if (captureGamepadBinding(gp)) rememberGamepadInputs(gp);
+  if (pendingControlCapture) {
+    if (pendingControlCapture.device === 'gamepad' && captureGamepadBinding(gp)) rememberGamepadInputs(gp);
+    else if (pendingControlCapture.device === 'key' && gamepadActionJustPressed('uiBack', gp)) backOutOfMenu();
     return true;
   }
   if (menuFocusScreen !== screen) {
@@ -9391,6 +9413,7 @@ function pollGamepad(dt) {
     gamepadState.throttle = gamepadState.brake = gamepadState.steer = 0;
     gamepadState.vehAim = gamepadState.vehFire = gamepadState.horn = false;
     gamepadState.lean = 0;
+    gamepadState.prevButtons.fill(false);
     gamepadState.previousActions = Object.create(null);
     updateHUD();
     return;
@@ -9416,15 +9439,19 @@ function pollGamepad(dt) {
   gamepadState.sprint = pressed('sprint');
   gamepadState.horn = pressed('horn');
 
+  const menuVisible = !!activeMenuScreen();
+  const lookX = gamepadState.lookX + (isControlDown('lookRight') ? 1 : 0) - (isControlDown('lookLeft') ? 1 : 0);
+  const lookY = gamepadState.lookY + (isControlDown('lookDown') ? 1 : 0) - (isControlDown('lookUp') ? 1 : 0);
   /* Right stick camera look */
-  if (G.mode === 'playing' && (Math.abs(gamepadState.lookX) > 0.001 || Math.abs(gamepadState.lookY) > 0.001)) {
-    const lookSpeed = pointer.sensitivity * 2.55 * ((player.aiming || gamepadState.vehAim) ? 0.58 : 1.0);
+  if (G.mode === 'playing' && !menuVisible && (Math.abs(lookX) > 0.001 || Math.abs(lookY) > 0.001)) {
+    const isAiming = player.aiming || gamepadState.vehAim || isControlDown(activeVehicle ? 'vehicleAim' : 'aim');
+    const lookSpeed = pointer.sensitivity * 2.55 * (isAiming ? 0.58 : 1.0);
     if (activeVehicle) {
-      player.carLookYaw = clamp(player.carLookYaw - gamepadState.lookX * lookSpeed * dt, -2.5, 2.5);
-      player.carLookPitch = clamp(player.carLookPitch - gamepadState.lookY * lookSpeed * dt, -0.55, 0.65);
+      player.carLookYaw = clamp(player.carLookYaw - lookX * lookSpeed * dt, -2.5, 2.5);
+      player.carLookPitch = clamp(player.carLookPitch - lookY * lookSpeed * dt, -0.55, 0.65);
     } else {
-      player.yaw -= gamepadState.lookX * lookSpeed * dt;
-      player.pitch = clamp(player.pitch - gamepadState.lookY * lookSpeed * dt, -1.38, 1.38);
+      player.yaw -= lookX * lookSpeed * dt;
+      player.pitch = clamp(player.pitch - lookY * lookSpeed * dt, -1.38, 1.38);
     }
   }
 
@@ -9822,7 +9849,7 @@ function updateCameraHeli(dt, v) {
     camera.rotation.x += shakeAngle;
     camera.rotation.y += shakeAngle;
   }
-  const opticZoom = (pointer.aiming || gamepadState.vehAim) ? 0.58 : 1.0;
+  const opticZoom = (pointer.aiming || gamepadState.vehAim || isControlDown('vehicleAim')) ? 0.58 : 1.0;
   const targetFov = (player.cameraMode === '3p' ? 78 : 76) * opticZoom;
   if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 9)); camera.updateProjectionMatrix(); }
   carLight.intensity = 0;
@@ -9852,7 +9879,7 @@ function updateCameraPlane(dt, v) {
     camera.rotation.x += shakeAngle;
     camera.rotation.y += shakeAngle;
   }
-  const opticZoom = (pointer.aiming || gamepadState.vehAim) ? 0.58 : 1.0;
+  const opticZoom = (pointer.aiming || gamepadState.vehAim || isControlDown('vehicleAim')) ? 0.58 : 1.0;
   const targetFov = (player.cameraMode === '3p' ? 80 : 75) * opticZoom;
   if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 9)); camera.updateProjectionMatrix(); }
   carLight.intensity = 0;
@@ -9881,7 +9908,7 @@ function updateCameraBoat(dt, v) {
     camera.rotation.x += shakeAngle;
     camera.rotation.y += shakeAngle;
   }
-  const opticZoom = (pointer.aiming || gamepadState.vehAim) ? 0.62 : 1.0;
+  const opticZoom = (pointer.aiming || gamepadState.vehAim || isControlDown('vehicleAim')) ? 0.62 : 1.0;
   const targetFov = 78 * opticZoom;
   if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 9)); camera.updateProjectionMatrix(); }
   carLight.intensity = 0;
@@ -9934,7 +9961,8 @@ function updateCameraCar(dt) {
     camera.rotation.order = 'YXZ';
   }
 
-  const opticZoom = ((pointer.aiming || gamepadState.vehAim) && hasNativeWeapons(car)) ? 0.62 : ((pointer.aiming || gamepadState.vehAim) ? 0.78 : 1.0);
+  const vehicleAiming = pointer.aiming || gamepadState.vehAim || isControlDown('vehicleAim');
+  const opticZoom = (vehicleAiming && hasNativeWeapons(car)) ? 0.62 : (vehicleAiming ? 0.78 : 1.0);
   const targetFov = 80 * opticZoom;
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 9));
@@ -11625,19 +11653,19 @@ function wireUI() {
         if (!e.repeat) toggleRPMenu();
         return;
       }
-      if (e.code === 'Escape' && backOutOfMenu()) {
+      if (hasControlKey(e.code, 'uiBack') && backOutOfMenu()) {
         e.preventDefault();
         return;
       }
-      if (e.code.startsWith('Arrow')) {
-        const focused = document.activeElement;
-        if (focused && focused.tagName === 'INPUT' && focused.type === 'range') return;
+      const menuDirection = hasControlKey(e.code, 'uiUp') || hasControlKey(e.code, 'uiLeft')
+        ? -1
+        : hasControlKey(e.code, 'uiDown') || hasControlKey(e.code, 'uiRight') ? 1 : 0;
+      if (menuDirection) {
         e.preventDefault();
-        if (e.code === 'ArrowUp' || e.code === 'ArrowLeft') moveMenuFocus(-1, screen);
-        else moveMenuFocus(1, screen);
+        if (!adjustMenuControl(menuDirection)) moveMenuFocus(menuDirection, screen);
         return;
       }
-      if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') {
+      if (hasControlKey(e.code, 'uiConfirm') || e.code === 'NumpadEnter' || e.code === 'Space') {
         const controls = menuFocusables(screen);
         if (!controls.includes(document.activeElement)) focusMenuDefault(screen);
         const focused = document.activeElement;
@@ -11651,7 +11679,7 @@ function wireUI() {
     }
 
     if (G.mode === 'menu') {
-      if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) {
+      if ((hasControlKey(e.code, 'uiConfirm') || e.code === 'NumpadEnter') && !e.repeat) {
         e.preventDefault();
         G.sound.init();
         G.sound.setMuted(G.muted);
@@ -12134,6 +12162,8 @@ window.HEARTLAND = {
   startReload,
   switchWeapon,
   toggleFlashlight,
+  toggleVisionMode,
+  registerVisionCharacter,
   toggleCameraMode,
   toggleCrouch,
   cycleZoom,
