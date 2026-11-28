@@ -399,6 +399,10 @@
         <h2>CONTROLS</h2>
         <div class="panel-rule"></div>
         <p class="controls-help">Select a binding, then press a key or move/press the desired controller input. Sticks and triggers can be rebound too.</p>
+        <div class="settings" style="margin: 0 0 10px;">
+          <label for="fov-slider">FIELD OF VIEW <output id="fov-value">75°</output></label>
+          <input id="fov-slider" type="range" min="55" max="110" step="1" value="75">
+        </div>
         <div class="controls-bindings" id="controls-bindings"></div>
         <div class="controls-actions">
           <button id="reset-controls-btn" class="btn btn-ghost">RESTORE DEFAULTS</button>
@@ -419,6 +423,10 @@
         <div class="settings" style="margin: 14px 0 10px;">
           <label for="sens">LOOK SENSITIVITY <output id="sens-value">1.0</output></label>
           <input id="sens" type="range" min="0.4" max="2" step="0.1" value="1">
+        </div>
+        <div class="settings" style="margin: 6px 0 10px;">
+          <label for="pause-fov-slider">FIELD OF VIEW <output id="pause-fov-value">75°</output></label>
+          <input id="pause-fov-slider" type="range" min="55" max="110" step="1" value="75">
         </div>
         <div class="char-options-col" style="margin-bottom: 10px;">
           <div class="char-selector">
@@ -464,6 +472,7 @@
         </div>
         <button id="pause-controls-btn" class="btn btn-ghost">CONTROLS / INPUT SETUP</button>
         <button id="pause-event-btn" class="btn btn-ghost" style="border-color: rgba(255,95,143,0.45); color: #ff5f8f;">⚡ SPAWN RANDOM EVENT [J]</button>
+        <button id="pause-aimassist-btn" class="btn btn-ghost">AIM ASSIST: ON</button>
         <button id="resume-btn" class="btn btn-primary btn-small">RESUME <span>→</span></button>
         <button id="pause-quit-btn" class="btn btn-ghost">RETURN TO MENU</button>
         <div class="overlay-note">CLICK RESUME OR PRESS START TO RE-ENTER THE CITY</div>

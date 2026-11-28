@@ -689,9 +689,9 @@ function closeControlsModal() {
   if (!modal) return;
   modal.classList.add('hidden');
   pendingControlCapture = null;
-  menuFocusScreen = null;
   if (controlsReturnFocus && controlsReturnFocus.isConnected) controlsReturnFocus.focus({ preventScroll: true });
   controlsReturnFocus = null;
+  menuFocusScreen = activeMenuScreen();
   G.sound.ui();
 }
 
@@ -707,7 +707,31 @@ function resetControlBindings() {
 }
 
 const pointer = { locked: false, firing: false, aiming: false, sensitivity: 1.0 };
+const DEFAULT_CAMERA_FOV = 75;
+const storedCameraFov = Number.parseFloat(readStore('heartland26_fov', String(DEFAULT_CAMERA_FOV)));
+let cameraFov = clamp(Number.isFinite(storedCameraFov) ? storedCameraFov : DEFAULT_CAMERA_FOV, 55, 110);
 const raycaster = new THREE.Raycaster();
+
+function getCameraFov(reference = DEFAULT_CAMERA_FOV) {
+  return clamp(cameraFov + reference - DEFAULT_CAMERA_FOV, 55, 110);
+}
+
+function syncCameraFovControls() {
+  for (const [sliderId, outputId] of [['fov-slider', 'fov-value'], ['pause-fov-slider', 'pause-fov-value']]) {
+    const slider = $(sliderId);
+    const output = $(outputId);
+    if (slider) slider.value = String(cameraFov);
+    if (output) output.textContent = `${Math.round(cameraFov)}°`;
+  }
+}
+
+function setCameraFov(value) {
+  const parsed = Number.parseFloat(value);
+  if (!Number.isFinite(parsed)) return;
+  cameraFov = clamp(parsed, 55, 110);
+  writeStore('heartland26_fov', String(cameraFov));
+  syncCameraFovControls();
+}
 
 const G = {
   gameMode: 'gtb',
@@ -769,6 +793,7 @@ const player = {
   carLookYaw: 0,
   carLookPitch: 0,
   attachments: [],
+  aimAssistEnabled: true,
   /* New Shooter, Camera & 3P Animation state */
   cameraMode: '1p', // '1p' or '3p'
   crouching: false,
@@ -9305,7 +9330,8 @@ function backOutOfMenu() {
     return true;
   }
   if (screen.id === 'controls-modal') {
-    screen.classList.add('hidden');
+    closeControlsModal();
+    return true;
   } else if (screen.id === 'world-modal') {
     screen.classList.add('hidden');
   } else if (screen.id === 'char-modal' || screen.id === 'session-modal') {
@@ -9521,30 +9547,39 @@ function pollGamepad(dt) {
    ============================================================ */
 function applyAimAssist(dt) {
   if (G.mode !== 'playing' || activeVehicle) return;
-  /* Modern-shooter style aim assist: soft pull toward nearby enemies when gamepad is used */
+  if (!player.aimAssistEnabled) return;
+  /* Subtle aim assist: gentle pull when already near target, easy to disengage */
   const usingPad = gamepadState.lookX !== 0 || gamepadState.lookY !== 0 || gamepadState.fire || gamepadState.aim;
   const origin = camera.position.clone();
   const fwd = new THREE.Vector3();
   camera.getWorldDirection(fwd);
-  let best = null, bestAngle = 0.1;
+  let best = null, bestAngle = 0.06; /* ~3.4 degrees - only assist when already close */
   const candidates = thugs.concat(cops.filter((c) => G.gameMode !== 'bf'));
   for (const t of candidates) {
     if (!t.alive) continue;
-    const toT = new THREE.Vector3(t.group.position.x - origin.x, 1.2 - origin.y, t.group.position.z - origin.z);
+    const toT = new THREE.Vector3(t.group.position.x - origin.x, 1.1 - origin.y, t.group.position.z - origin.z);
     const d = toT.length();
-    if (d > 45 || d < 0.5) continue;
+    if (d > 50 || d < 1) continue;
     const nd = toT.clone().normalize();
     const ang = Math.acos(clamp(fwd.dot(nd), -1, 1));
     if (ang < bestAngle) { bestAngle = ang; best = t; }
   }
   if (!best) return;
-  const toT = new THREE.Vector3(best.group.position.x - origin.x, 1.2 - origin.y, best.group.position.z - origin.z).normalize();
+  const toT = new THREE.Vector3(best.group.position.x - origin.x, 1.1 - origin.y, best.group.position.z - origin.z).normalize();
   const targetYaw = Math.atan2(-toT.x, -toT.z);
   const targetPitch = Math.asin(clamp(toT.y, -1, 1));
-  const strength = usingPad ? 1.8 : 0.4;
-  const factor = (1 - bestAngle / 0.1) * strength * dt;
-  player.yaw = lerp(player.yaw, targetYaw, clamp(factor, 0, 0.25));
-  player.pitch = lerp(player.pitch, targetPitch, clamp(factor, 0, 0.25));
+  /* Gentle pull: weaker when player is pushing stick away from target */
+  const stickX = gamepadState.lookX;
+  const stickY = gamepadState.lookY;
+  const yawDiff = targetYaw - player.yaw;
+  const pitchDiff = targetPitch - player.pitch;
+  /* If player pushing away from target, reduce assist (allow disengagement) */
+  const pushingAway = (stickX * yawDiff < -0.01) || (stickY * (-pitchDiff) < -0.01);
+  const baseStrength = usingPad ? 0.6 : 0.2;
+  const strength = pushingAway ? baseStrength * 0.15 : baseStrength;
+  const factor = (1 - bestAngle / 0.06) * strength * dt;
+  player.yaw = lerp(player.yaw, targetYaw, clamp(factor, 0, 0.08));
+  player.pitch = lerp(player.pitch, targetPitch, clamp(factor, 0, 0.08));
 }
 
 function updatePlayer(dt) {
@@ -9812,7 +9847,7 @@ function updateCameraOnFoot(dt, moving, strafe) {
   }
 
   /* Dynamic FOV for ADS + Variable Zoom */
-  const baseFov = 75;
+  const baseFov = getCameraFov();
   const zoomMag = ZOOM_LEVELS[player.zoomIndex] || 1.25;
   const opticMag = weaponHasScope() ? ATTACHMENTS.scope.zoomBonus : 1;
   const adsFov = baseFov / (zoomMag * opticMag);
@@ -9850,7 +9885,7 @@ function updateCameraHeli(dt, v) {
     camera.rotation.y += shakeAngle;
   }
   const opticZoom = (pointer.aiming || gamepadState.vehAim || isControlDown('vehicleAim')) ? 0.58 : 1.0;
-  const targetFov = (player.cameraMode === '3p' ? 78 : 76) * opticZoom;
+  const targetFov = getCameraFov(player.cameraMode === '3p' ? 78 : 76) * opticZoom;
   if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 9)); camera.updateProjectionMatrix(); }
   carLight.intensity = 0;
 }
@@ -9880,7 +9915,7 @@ function updateCameraPlane(dt, v) {
     camera.rotation.y += shakeAngle;
   }
   const opticZoom = (pointer.aiming || gamepadState.vehAim || isControlDown('vehicleAim')) ? 0.58 : 1.0;
-  const targetFov = (player.cameraMode === '3p' ? 80 : 75) * opticZoom;
+  const targetFov = getCameraFov(player.cameraMode === '3p' ? 80 : 75) * opticZoom;
   if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 9)); camera.updateProjectionMatrix(); }
   carLight.intensity = 0;
 }
@@ -9909,7 +9944,7 @@ function updateCameraBoat(dt, v) {
     camera.rotation.y += shakeAngle;
   }
   const opticZoom = (pointer.aiming || gamepadState.vehAim || isControlDown('vehicleAim')) ? 0.62 : 1.0;
-  const targetFov = 78 * opticZoom;
+  const targetFov = getCameraFov(78) * opticZoom;
   if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 9)); camera.updateProjectionMatrix(); }
   carLight.intensity = 0;
 }
@@ -9963,7 +9998,7 @@ function updateCameraCar(dt) {
 
   const vehicleAiming = pointer.aiming || gamepadState.vehAim || isControlDown('vehicleAim');
   const opticZoom = (vehicleAiming && hasNativeWeapons(car)) ? 0.62 : (vehicleAiming ? 0.78 : 1.0);
-  const targetFov = 80 * opticZoom;
+  const targetFov = getCameraFov(80) * opticZoom;
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 9));
     camera.updateProjectionMatrix();
@@ -10738,7 +10773,7 @@ function startGame() {
   /* Apply the configured Per-Game Day/Night Cycle & Weather settings for this game session */
   applyWorldSettings(null, true, true);
 
-  camera.fov = 75;
+  camera.fov = getCameraFov();
   camera.updateProjectionMatrix();
   if (G.gameMode !== 'bf') {
     applyRPRole(rpRole, true);
@@ -11099,7 +11134,7 @@ function spawnAtBase(base) {
   $('low-health').classList.remove('active');
   const gEl = $('hud-grenades');
   if (gEl) gEl.textContent = 'GRENADE x' + state.grenades + ' [G]';
-  camera.fov = 75;
+  camera.fov = getCameraFov();
   camera.updateProjectionMatrix();
   updateHUD();
   updateArea();
@@ -11603,6 +11638,19 @@ function wireUI() {
       }
     });
   }
+  /* Aim assist toggle */
+  const aimBtn = $('pause-aimassist-btn');
+  if (aimBtn) {
+    const saved = readStore('poly_aimAssist', '1') === '1';
+    player.aimAssistEnabled = saved;
+    aimBtn.textContent = 'AIM ASSIST: ' + (saved ? 'ON' : 'OFF');
+    aimBtn.addEventListener('click', () => {
+      player.aimAssistEnabled = !player.aimAssistEnabled;
+      writeStore('poly_aimAssist', player.aimAssistEnabled ? '1' : '0');
+      aimBtn.textContent = 'AIM ASSIST: ' + (player.aimAssistEnabled ? 'ON' : 'OFF');
+      G.sound.ui();
+    });
+  }
   $('respawn-btn').addEventListener('click', () => {
     if (G.mode !== 'dead') return;
     respawn();
@@ -11614,6 +11662,11 @@ function wireUI() {
 
   const sens = $('sens');
   const sensValue = $('sens-value');
+  syncCameraFovControls();
+  for (const sliderId of ['fov-slider', 'pause-fov-slider']) {
+    const slider = $(sliderId);
+    if (slider) slider.addEventListener('input', () => setCameraFov(slider.value));
+  }
   if (sens) {
     const stored = parseFloat(readStore('heartland26_sens', '1'));
     pointer.sensitivity = clamp(Number.isFinite(stored) ? stored : 1, 0.4, 2);
@@ -12037,6 +12090,7 @@ function loop() {
 function init() {
   G.gameMode = readStore('poly_gameMode', 'gtb');
   rpRole = readStore('poly_rpRole', 'runner');
+  player.aimAssistEnabled = readStore('poly_aimAssist', '1') === '1';
   const storedBest = parseInt(readStore('heartland26_best', '0'), 10);
   state.bestCash = Number.isFinite(storedBest) ? storedBest : 0;
   const storedMuted = readStore('heartland26_muted', '0') === '1';
