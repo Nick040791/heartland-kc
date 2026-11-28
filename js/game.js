@@ -3442,6 +3442,9 @@ function damageVehicle(v, amount, hitPoint = null, dmgType = 'explosive') {
   const prevRatio = v.hp / Math.max(1, v.maxHp);
   v.hp = Math.max(0, v.hp - effAmount);
   const nextRatio = v.hp / Math.max(1, v.maxHp);
+  if (v === activeVehicle) {
+    player.shake = Math.max(player.shake, clamp(0.3 + effAmount * 0.008, 0.3, 1.6));
+  }
 
   spawnParticles(px, py, pz, 0xffd27a, 6, 4.5, 0.3, 10);
 
@@ -3882,7 +3885,55 @@ function checkDestructiblePropHit(car) {
   }
 }
 
+function updateUnoccupiedAircraft(dt) {
+  for (const v of helis.concat(planes)) {
+    if (v.controlled || (v.driver && v.driver !== 'player') || v === activeVehicle) continue;
+
+    const isHeli = v.type === 'heli';
+    const groundY = v.groundY ?? (isHeli ? 0.5 : 2);
+    const horizontalSpeed = Math.hypot(v.vx || 0, v.vz || 0);
+    if (Math.abs(v.y - groundY) < 0.05 && Math.abs(v.speed || 0) < 0.2 && horizontalSpeed < 0.2) continue;
+
+    if (isHeli) {
+      const drag = Math.exp(-dt * 1.6);
+      v.vx = (v.vx || 0) * drag;
+      v.vz = (v.vz || 0) * drag;
+      v.x += v.vx * dt;
+      v.z += v.vz * dt;
+      v.y = Math.max(groundY, v.y - 5.2 * dt);
+      v.verticalSpeed = v.y > groundY ? -5.2 : 0;
+      v.speed = Math.hypot(v.vx, v.vz);
+      v.rotorPhase = (v.rotorPhase || 0) + dt * (v.y > groundY ? 16 : 6);
+      if (v.model.rotorHub) v.model.rotorHub.rotation.y = v.rotorPhase;
+      if (v.model.tailRotor) v.model.tailRotor.rotation.x = v.rotorPhase * 1.6;
+    } else {
+      v.speed = (v.speed || 0) * Math.exp(-dt * 2.2);
+      const fx = -Math.sin(v.heading), fz = -Math.cos(v.heading);
+      const airLimit = KC.WORLD_LIMIT - 8;
+      v.x = clamp(v.x + fx * v.speed * dt, -airLimit, airLimit);
+      v.z = clamp(v.z + fz * v.speed * dt, -airLimit, airLimit);
+      v.y = Math.max(groundY, v.y - 5 * dt);
+      if (v.model.prop) v.model.prop.rotation.z += (5 + v.speed * 1.4) * dt * 6;
+    }
+
+    const level = 1 - Math.exp(-dt * 2);
+    v.pitch = lerp(v.pitch || 0, 0, level);
+    v.roll = lerp(v.roll || 0, 0, level);
+    if (v.y <= groundY && Math.abs(v.speed || 0) < 0.2 && Math.hypot(v.vx || 0, v.vz || 0) < 0.2) {
+      v.y = groundY;
+      v.speed = 0;
+      v.vx = 0;
+      v.vz = 0;
+      v.verticalSpeed = 0;
+    }
+    v.group.position.set(v.x, v.y, v.z);
+    v.group.rotation.order = 'YXZ';
+    v.group.rotation.set(v.pitch, v.heading, v.roll);
+  }
+}
+
 function updateCars(dt) {
+  updateUnoccupiedAircraft(dt);
   const px = activeVehicle ? activeVehicle.x : player.pos.x;
   const pz = activeVehicle ? activeVehicle.z : player.pos.z;
 
@@ -6131,7 +6182,7 @@ function applyPlayerDamage(amount) {
   if (G.mode !== 'playing') return;
   state.damageTimer = 0;
   state.damageFlash = 1;
-  player.shake = Math.max(player.shake, 0.78);
+  player.shake = Math.max(player.shake, clamp(1.15 + amount * 0.01, 1.15, 2.1));
   postUniforms.uChroma.value = Math.min(1.0, postUniforms.uChroma.value + 0.58);
   G.sound.hurt();
   triggerGamepadRumble(0.65, 160);
@@ -6356,7 +6407,7 @@ function exitCar() {
   if (activeSeat === 'driver') {
     car.controlled = false;
     if (car.driver === 'player') car.driver = null;
-    car.speed = 0;
+    if (car.type !== 'heli' && car.type !== 'plane') car.speed = 0;
     dismountAllAllies(car);
   } else if (activeSeat === 'gunner') {
     if (car.gunner === 'player') car.gunner = null;
@@ -6611,18 +6662,19 @@ function updateVehicleCrew(dt) {
       const v = allV.find((x) => x.vehId === peer.vehId);
       if (!v) continue;
       const crewObj = { isPeer: true, peerId, name: peer.char?.callsign || 'TEAMMATE', team: peer.team || PLAYER_TEAM };
-      if (peer.seat === 'driver' && !v.driver) {
-        v.driver = crewObj;
-        v.team = crewObj.team;
-        /* Follow peer-driven vehicle position smoothly when we're riding as gunner/passenger */
-        if (v === activeVehicle && activeSeat !== 'driver') {
+      if (peer.seat === 'driver') {
+        if (!v.driver) {
+          v.driver = crewObj;
+          v.team = crewObj.team;
+        }
+        if (v !== activeVehicle || activeSeat !== 'driver') {
           v.x = lerp(v.x, peer.x, Math.min(1, dt * 12));
           v.z = lerp(v.z, peer.z, Math.min(1, dt * 12));
           if (v.type === 'heli' || v.type === 'plane' || v.type === 'boat') v.y = lerp(v.y, peer.y || v.y, Math.min(1, dt * 12));
-          v.heading = peer.yaw || v.heading;
+          v.heading = peer.yaw ?? v.heading;
           v.group.position.set(v.x, v.y != null ? v.y : 0.03, v.z);
           v.group.rotation.y = v.heading;
-          player.pos.set(v.x, (v.y || 0) + 1.0, v.z);
+          if (v === activeVehicle) player.pos.set(v.x, (v.y || 0) + 1.0, v.z);
         }
       } else if (peer.seat === 'gunner' && !v.gunner) {
         v.gunner = crewObj;
@@ -8864,19 +8916,26 @@ function updateCameraHeli(dt, v) {
   v.group.visible = player.cameraMode === '3p';
   const camYaw = v.heading + player.carLookYaw;
   const camPitch = clamp(player.carLookPitch, -0.65, 0.65);
+  const shake = player.shake;
+  const sx = (Math.random() - 0.5) * shake * 0.045;
+  const sy = (Math.random() - 0.5) * shake * 0.04;
+  const sz = (Math.random() - 0.5) * shake * 0.045;
+  const shakeAngle = (Math.random() - 0.5) * shake * 0.035;
   const fx = -Math.sin(v.heading), fz = -Math.cos(v.heading);
   if (player.cameraMode === '1p') {
     /* Pilot cockpit seat behind sloped gunship canopy */
-    camera.position.set(v.x + fx * 1.65, v.y + 1.38, v.z + fz * 1.65);
+    camera.position.set(v.x + fx * 1.65 + sx, v.y + 1.38 + sy, v.z + fz * 1.65 + sz);
     camera.rotation.order = 'YXZ';
-    camera.rotation.set(clamp(camPitch + (v.pitch || 0) * 0.75 - 0.04, -0.85, 0.85), camYaw, (v.roll || 0) * 0.65);
+    camera.rotation.set(clamp(camPitch + (v.pitch || 0) * 0.75 - 0.04 + shakeAngle, -0.85, 0.85), camYaw + shakeAngle, (v.roll || 0) * 0.65);
   } else {
     /* 3rd-Person Chase Camera behind Helicopter (elevated cleanly so center crosshair clears rotor/tail) */
     const backX = Math.sin(camYaw), backZ = Math.cos(camYaw);
     const dist = 11.4 + clamp(Math.abs(v.speed) / 14, 0, 2.2);
-    camera.position.set(v.x + backX * dist, Math.max(1.5, v.y + 5.1 - camPitch * 4.5), v.z + backZ * dist);
+    camera.position.set(v.x + backX * dist + sx, Math.max(1.5, v.y + 5.1 - camPitch * 4.5) + sy, v.z + backZ * dist + sz);
     camera.lookAt(v.x - backX * 14.0, v.y + 2.1 + camPitch * 9.0, v.z - backZ * 14.0);
     camera.rotation.order = 'YXZ';
+    camera.rotation.x += shakeAngle;
+    camera.rotation.y += shakeAngle;
   }
   const opticZoom = (pointer.aiming || gamepadState.vehAim) ? 0.58 : 1.0;
   const targetFov = (player.cameraMode === '3p' ? 78 : 76) * opticZoom;
@@ -8887,19 +8946,26 @@ function updateCameraPlane(dt, v) {
   v.group.visible = player.cameraMode === '3p';
   const camYaw = v.heading + player.carLookYaw;
   const camPitch = clamp((v.pitch || 0) + player.carLookPitch, -0.9, 0.9);
+  const shake = player.shake;
+  const sx = (Math.random() - 0.5) * shake * 0.045;
+  const sy = (Math.random() - 0.5) * shake * 0.04;
+  const sz = (Math.random() - 0.5) * shake * 0.045;
+  const shakeAngle = (Math.random() - 0.5) * shake * 0.035;
   const fx = -Math.sin(v.heading), fz = -Math.cos(v.heading);
   if (player.cameraMode === '1p') {
     /* Fighter pilot bubble canopy eye level */
-    camera.position.set(v.x + fx * 1.15, v.y + 1.72, v.z + fz * 1.15);
+    camera.position.set(v.x + fx * 1.15 + sx, v.y + 1.72 + sy, v.z + fz * 1.15 + sz);
     camera.rotation.order = 'YXZ';
-    camera.rotation.set(camPitch, camYaw, (v.roll || 0) * 0.85);
+    camera.rotation.set(camPitch + shakeAngle, camYaw + shakeAngle, (v.roll || 0) * 0.85);
   } else {
     /* 3rd-Person Fighter Chase Camera (elevated over tail for crisp forward gunnery) */
     const backX = Math.sin(camYaw), backZ = Math.cos(camYaw);
     const dist = 13.8 + clamp(v.speed / 16, 0, 3.2);
-    camera.position.set(v.x + backX * dist, Math.max(2.0, v.y + 5.2 - (v.pitch || 0) * 5.0), v.z + backZ * dist);
+    camera.position.set(v.x + backX * dist + sx, Math.max(2.0, v.y + 5.2 - (v.pitch || 0) * 5.0) + sy, v.z + backZ * dist + sz);
     camera.lookAt(v.x - backX * 18.0, v.y + 2.2 + (v.pitch || 0) * 14.0, v.z - backZ * 18.0);
     camera.rotation.order = 'YXZ';
+    camera.rotation.x += shakeAngle;
+    camera.rotation.y += shakeAngle;
   }
   const opticZoom = (pointer.aiming || gamepadState.vehAim) ? 0.58 : 1.0;
   const targetFov = (player.cameraMode === '3p' ? 80 : 75) * opticZoom;
@@ -8910,18 +8976,25 @@ function updateCameraBoat(dt, v) {
   v.group.visible = player.cameraMode === '3p';
   const camYaw = v.heading + player.carLookYaw;
   const camPitch = clamp(player.carLookPitch, -0.45, 0.45);
+  const shake = player.shake;
+  const sx = (Math.random() - 0.5) * shake * 0.045;
+  const sy = (Math.random() - 0.5) * shake * 0.04;
+  const sz = (Math.random() - 0.5) * shake * 0.045;
+  const shakeAngle = (Math.random() - 0.5) * shake * 0.035;
   const fx = -Math.sin(v.heading), fz = -Math.cos(v.heading);
   if (player.cameraMode === '1p') {
     /* Patrol Gunboat armored wheelhouse bridge */
-    camera.position.set(v.x + fx * 0.45, v.y + 1.92, v.z + fz * 0.45);
+    camera.position.set(v.x + fx * 0.45 + sx, v.y + 1.92 + sy, v.z + fz * 0.45 + sz);
     camera.rotation.order = 'YXZ';
-    camera.rotation.set(camPitch + (v.pitch || 0), camYaw, (v.roll || 0) * 0.45);
+    camera.rotation.set(camPitch + (v.pitch || 0) + shakeAngle, camYaw + shakeAngle, (v.roll || 0) * 0.45);
   } else {
     const backX = Math.sin(camYaw), backZ = Math.cos(camYaw);
     const dist = 9.5;
-    camera.position.set(v.x + backX * dist, v.y + 4.35, v.z + backZ * dist);
+    camera.position.set(v.x + backX * dist + sx, v.y + 4.35 + sy, v.z + backZ * dist + sz);
     camera.lookAt(v.x - backX * 12.0, v.y + 1.85 + camPitch * 8.0, v.z - backZ * 12.0);
     camera.rotation.order = 'YXZ';
+    camera.rotation.x += shakeAngle;
+    camera.rotation.y += shakeAngle;
   }
   const opticZoom = (pointer.aiming || gamepadState.vehAim) ? 0.62 : 1.0;
   const targetFov = 78 * opticZoom;
@@ -10878,7 +10951,7 @@ function updateWorldUpdaters(dt) {
 
 function updateDamageFlash(dt) {
   if (state.damageFlash <= 0) return;
-  state.damageFlash = Math.max(0, state.damageFlash - dt * 3.2);
+  state.damageFlash = Math.max(0, state.damageFlash - dt * 2.6);
   const el = $('damage-flash');
   if (el) el.style.opacity = state.damageFlash.toFixed(3);
 }

@@ -52,7 +52,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 #damage-flash {
   position: absolute; inset: 0; opacity: 0;
-  background: radial-gradient(ellipse at center, transparent 35%, rgba(180, 10, 10, 0.34) 72%, rgba(210, 10, 10, 0.68) 100%);
+  background: radial-gradient(ellipse at center, rgba(125, 0, 0, 0.1) 0%, transparent 36%, rgba(220, 0, 0, 0.58) 72%, rgba(255, 0, 0, 0.92) 100%);
 }
 #low-health {
   position: absolute; inset: 0; opacity: 0;
