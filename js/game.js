@@ -8880,7 +8880,13 @@ function pollGamepad(dt) {
   } else if (G.mode === 'paused' && (justPressed(9) || justPressed(0))) {
     resumeGame();
   } else if (G.mode === 'playing') {
-    if (justPressed(1) || justPressed(11)) toggleCrouch(); // B or R3
+    if (justPressed(1) || justPressed(11)) {
+      if (activeVehicle && hasNativeWeapons(activeVehicle)) {
+        switchVehicleWeapon((activeVehicle.weaponIndex || 0) + 1);
+      } else {
+        toggleCrouch();
+      }
+    } // B or R3
     if (justPressed(2)) {
       if (activeVehicle && hasNativeWeapons(activeVehicle)) reloadVehicleWeapon(activeVehicle);
       else startReload();
