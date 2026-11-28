@@ -470,6 +470,13 @@
     </section>
 
     <div id="pointer-hint" class="pointer-hint hidden">CLICK TO CAPTURE MOUSE</div>
+    <div id="scope-overlay" class="hidden" style="position:fixed;inset:0;z-index:7;pointer-events:none;display:flex;align-items:center;justify-content:center;">
+      <div style="width:min(46vh,46vw);height:min(46vh,46vw);border-radius:50%;border:3px solid rgba(0,0,0,0.9);box-shadow:0 0 0 9999px rgba(0,0,0,0.72);position:relative;">
+        <div style="position:absolute;left:50%;top:50%;width:2px;height:14px;background:#ff3b3b;transform:translate(-50%,-50%);"></div>
+        <div style="position:absolute;left:50%;top:50%;width:14px;height:2px;background:#ff3b3b;transform:translate(-50%,-50%);"></div>
+        <div style="position:absolute;left:50%;top:50%;width:6px;height:6px;border:1px solid #ff3b3b;border-radius:50%;transform:translate(-50%,-50%);"></div>
+      </div>
+    </div>
 
     <!-- Tactical Battlefield Deployment Screen -->
     <section id="spawn-select" class="screen overlay-screen hidden" style="z-index: 47;">
@@ -538,10 +545,10 @@
   <script src="vendor/three.min.js"></script>
   <script src="vendor/peerjs.min.js"></script>
   <script src="js/audio.js?v=20261128q"></script>
-  <script src="js/world.js?v=20261128q"></script>
+  <script src="js/world.js?v=20261128r"></script>
   <script src="js/landmarks.js?v=20261128q"></script>
   <script src="js/props.js?v=20261128q"></script>
   <script src="js/multiplayer.js?v=20261128q"></script>
-  <script src="js/game.js?v=20261128s"></script>
+  <script src="js/game.js?v=20261128t"></script>
 </body>
 </html>

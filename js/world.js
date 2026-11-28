@@ -626,6 +626,9 @@ KC.buildCity = function (scene) {
     new THREE.MeshStandardMaterial({ map: KC.makeStripedAwningTexture('#7a283b', '#f5d799'), bumpMap: microBump, bumpScale: 0.02, roughness: 0.85 })
   ];
   city.awningMats = awningMats;
+  const shopDoorMat = new THREE.MeshStandardMaterial({
+    color: 0x49382e, map: woodTex.map, bumpMap: woodTex.bumpMap, bumpScale: 0.025, roughness: 0.88
+  });
 
   /* Spatial grid indexing for O(1) collision queries */
   function insertColliderToGrid(c) {
@@ -905,6 +908,40 @@ KC.buildCity = function (scene) {
     /* Storefront striped awnings & ground-floor KC business trim for street-level life */
     const awningMat = KC.pick(awningMats);
     const sideChoice = opts.signSide || KC.pick(['n', 's', 'e', 'w']);
+    if (h >= 6 && h < 28 && Math.random() < 0.52) {
+      const sideOnX = sideChoice === 'n' || sideChoice === 's';
+      const frontSpan = sideOnX ? w : d;
+      const frontDepth = sideOnX ? d / 2 + 0.08 : w / 2 + 0.08;
+      const front = new THREE.Group();
+      front.position.set(x, 0, z);
+      front.rotation.y = sideChoice === 'n' ? Math.PI : sideChoice === 'e' ? Math.PI / 2 : sideChoice === 'w' ? -Math.PI / 2 : 0;
+
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.55, 0.16), darkMetal);
+      frame.position.set(0, 1.34, frontDepth);
+      front.add(frame);
+
+      const door = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.25, 0.12), shopDoorMat);
+      door.position.set(0, 1.28, frontDepth + 0.1);
+      front.add(door);
+
+      const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.48, 0.04), warmGlassMat);
+      doorGlass.position.set(0, 1.8, frontDepth + 0.17);
+      front.add(doorGlass);
+
+      const paneWidth = Math.min(1.8, Math.max(1.1, (frontSpan - 2.8) / 2));
+      const paneOffset = 0.82 + paneWidth / 2 + 0.2;
+      for (const sign of [-1, 1]) {
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(paneWidth, 1.5, 0.08), glassMat);
+        pane.position.set(sign * paneOffset, 1.64, frontDepth);
+        front.add(pane);
+      }
+
+      const step = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.18, 0.55), stoneMat);
+      step.position.set(0, 0.23, frontDepth + 0.31);
+      front.add(step);
+      scene.add(front);
+      registerCullItem(front, x, z, 145);
+    }
     if (Math.random() < 0.76) {
       let ax = x, az = z, aw = w * 0.78, ad = 1.45;
       if (sideChoice === 'n') { az = z - d / 2 - 0.65; }
@@ -1655,6 +1692,14 @@ KC.buildBattlefield = function (scene) {
     /* West & East walls */
     addBox(t, h, d, concreteMat, x - w / 2, h / 2, z, 0, { collide: true });
     addBox(t, h, d, concreteMat, x + w / 2, h / 2, z, 0, { collide: true });
+
+    const faceSign = doorSide === 'north' ? -1 : 1;
+    const faceZ = z + faceSign * (d / 2 + t / 2 + 0.08);
+    addBox(1.65, 2.5, 0.14, metalMat, x, 1.3, faceZ, faceSign * Math.PI / 3, { cast: false, ray: false });
+    addBox(2.35, 0.18, 0.88, metalMat, x, 2.78, z + faceSign * (d / 2 + 0.36), 0, { cast: false });
+    for (const ox of [-w * 0.32, w * 0.32]) {
+      addBox(1.15, 0.24, 0.1, metalMat, x + ox, h - 0.85, faceZ, 0, { cast: false });
+    }
   }
 
   /* Helper: Helipad marking */
@@ -1930,6 +1975,24 @@ KC.buildBattlefield = function (scene) {
   ];
   for (const rb of roadBlocks) {
     addBox(rb.w, 1.15, rb.d, darkConcreteMat, rb.x, 0.575, rb.z, 0, { collide: true, tag: 'prop' });
+  }
+
+  /* L-shaped sandbag positions create protected flanks without blocking the sector roads. */
+  function addCoverNest(x, z, flip = false) {
+    const side = flip ? -1 : 1;
+    addSandbagWall(x, z, 7, false);
+    addSandbagWall(x + side * 3.35, z + 2.25, 5, true);
+    addBox(1.25, 1.25, 1.25, woodMat, x - side * 4.1, 0.625, z + 3.2, 0, { collide: true, tag: 'prop' });
+  }
+  for (const nest of [
+    { x: -48, z: -145 },
+    { x: 88, z: -89, flip: true },
+    { x: -46, z: 44, flip: true },
+    { x: -62, z: 130 },
+    { x: 82, z: 163 },
+    { x: 180, z: 70, flip: true }
+  ]) {
+    addCoverNest(nest.x, nest.z, nest.flip);
   }
 
   /* Czech Hedgehog Anti-Tank Obstacles along the Missouri River Beach */

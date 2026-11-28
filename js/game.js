@@ -1347,6 +1347,15 @@ function buildPistolView() {
   gunBox(g, 0.035, 0.04, 0.035, dark, 0, 0.08, -0.485);
   gunBox(g, 0.025, 0.03, 0.025, steel, 0, 0.095, 0.08);
   gunBox(g, 0.12, 0.03, 0.03, dark, 0, 0.1, 0.04);
+  /* Red dot sight */
+  const redDotMat = new THREE.SpriteMaterial({ map: FX_GLOW_TEX, color: 0xff3b3b, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const redDot = new THREE.Sprite(redDotMat);
+  redDot.position.set(0, 0.13, -0.22);
+  redDot.scale.set(0.06, 0.06, 1);
+  redDot.userData.isSight = true;
+  g.add(redDot);
+  /* Holo sight housing */
+  gunBox(g, 0.18, 0.16, 0.22, dark, 0, 0.15, -0.18);
   gunBox(g, 0.145, 0.3, 0.19, gripMat, 0, -0.17, 0.055, -0.17);
   gunBox(g, 0.055, 0.055, 0.14, dark, 0, -0.06, -0.13);
   gunBox(g, 0.15, 0.13, 0.18, skin, 0.015, -0.21, 0.065, -0.08);
@@ -2079,7 +2088,7 @@ function updateCarCockpitView(dt) {
   if (!show && !showDash) return;
   if (showDash && airCockpit) {
     const v = activeVehicle;
-    const kbSteer = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
+    const kbSteer = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0) + gamepadState.steer;
     const vib = Math.sin(gameTime * 34) * 0.0018;
     airCockpit.horizonPivot.rotation.z = -(v.roll || 0);
     airCockpit.horizonPivot.position.y = -0.33 + clamp((v.pitch || 0) * 0.14, -0.05, 0.05);
@@ -2225,6 +2234,16 @@ function updateWeaponView(dt) {
   }
   state.recoilPitch *= Math.exp(-dt * 13);
   state.recoilYaw *= Math.exp(-dt * 13);
+
+  /* Scope overlay for scoped weapons / scope attachment */
+  const scopeEl = $('scope-overlay');
+  if (scopeEl) {
+    const aiming = player.aiming || pointer.aiming || gamepadState.aim;
+    const hasScopeAtt = player.attachments.indexOf('scope') !== -1;
+    const isSniper = (state.weapon === 3);
+    const showScope = G.mode === 'playing' && aiming && (hasScopeAtt || isSniper) && !activeVehicle;
+    scopeEl.classList.toggle('hidden', !showScope);
+  }
 }
 
 /* ============================================================
@@ -7442,12 +7461,12 @@ function updateDrivenHeli(dt, v) {
   v.mouseYaw = v.mouseYaw || 0;
   v.mousePitch = v.mousePitch || 0;
 
-  const forward = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + gamepadState.throttle - gamepadState.brake;
-  const strafe = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) - gamepadState.steer;
-  const upInput = (keys.Space || keys.KeyQ ? 1 : 0) - (keys.ShiftLeft || keys.ShiftRight || keys.KeyC ? 1 : 0);
+  const forward = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + gamepadState.moveY;
+  const strafe = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  const upInput = (keys.Space || keys.KeyQ ? 1 : 0) - (keys.ShiftLeft || keys.ShiftRight || keys.KeyC ? 1 : 0) + gamepadState.throttle - gamepadState.brake;
 
   /* Smooth mouse yaw + gentle return-to-center cyclic pitch */
-  v.yawVel = lerp(v.yawVel, v.mouseYaw * 9.5, 1 - Math.exp(-dt * 12));
+  v.yawVel = lerp(v.yawVel, v.mouseYaw * 9.5 + gamepadState.steer * 1.15, 1 - Math.exp(-dt * 12));
   v.heading += v.yawVel * dt;
   v.mouseYaw *= Math.exp(-dt * 14);
 
@@ -7536,7 +7555,7 @@ function updateDrivenPlane(dt, v) {
 
   /* Intuitive Mouse + Keyboard Bank/Roll & Pitch Flight Stick */
   const kbRoll = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) + gamepadState.steer;
-  const kbPitch = (keys.Space || keys.KeyQ ? 1 : 0) - (keys.ShiftLeft || keys.ShiftRight || keys.KeyC ? 1 : 0);
+  const kbPitch = (keys.Space || keys.KeyQ ? 1 : 0) - (keys.ShiftLeft || keys.ShiftRight || keys.KeyC ? 1 : 0) + gamepadState.moveY;
 
   const rollInput = clamp(kbRoll - v.mouseRoll * 4.2, -1.2, 1.2);
   const pitchInput = clamp(kbPitch + v.mousePitch * 3.8, -1.1, 1.1);
@@ -7609,7 +7628,7 @@ function updateDrivenPlane(dt, v) {
 function updateDrivenBoat(dt, v) {
   const throttle = Math.max((keys.KeyW || keys.ArrowUp) ? 1 : 0, gamepadState.throttle);
   const brake = Math.max((keys.KeyS || keys.ArrowDown) ? 1 : 0, gamepadState.brake);
-  const boost = (keys.ShiftLeft || keys.ShiftRight) && throttle > 0.1 ? 1.24 : 1.0;
+  const boost = (keys.ShiftLeft || keys.ShiftRight || gamepadState.sprint) && throttle > 0.1 ? 1.24 : 1.0;
   const steer = ((keys.KeyA || keys.ArrowLeft) ? 1 : 0) - ((keys.KeyD || keys.ArrowRight) ? 1 : 0) + gamepadState.steer;
   const accel = v.boatKind === 'speedboat' ? 14.5 : 9.2;
   if (throttle) v.speed += accel * boost * dt;
@@ -8738,6 +8757,8 @@ const gamepadState = {
   steer: 0,
   horn: false,
   lean: 0,
+  vehAim: false,
+  vehFire: false,
   prevButtons: new Array(18).fill(false)
 };
 
@@ -8785,6 +8806,9 @@ function pollGamepad(dt) {
     gamepadState.moveX = gamepadState.moveY = gamepadState.lookX = gamepadState.lookY = 0;
     gamepadState.fire = gamepadState.aim = gamepadState.sprint = gamepadState.jump = false;
     gamepadState.throttle = gamepadState.brake = gamepadState.steer = 0;
+    gamepadState.vehAim = gamepadState.vehFire = gamepadState.horn = false;
+    gamepadState.lean = 0;
+    gamepadState.prevButtons.fill(false);
     updateHUD();
     return;
   }
@@ -8807,7 +8831,7 @@ function pollGamepad(dt) {
 
   const ltVal = val(6);
   const rtVal = val(7);
-  /* In vehicles: RT = accelerate, LT = brake/reverse, Left Stick = steer, RB = fire weapon, LB = optic/aim! */
+  /* RT/LT drive ground/water vehicles, set aircraft throttle, and control helicopter lift. */
   gamepadState.aim = activeVehicle ? btn(4) : (ltVal > 0.25);
   gamepadState.fire = activeVehicle ? btn(5) : (rtVal > 0.35);
   gamepadState.vehAim = btn(4);
@@ -10275,22 +10299,29 @@ function getOwnedSpawnBases() {
 function findClearBaseSpawn(base) {
   const offsets = (base.spawnOffsets && base.spawnOffsets.length)
     ? base.spawnOffsets
-    : [[0, -10], [10, 0], [-10, 0], [0, 10], [8, -8], [-8, -8]];
+    : [[0, -12], [12, 0], [-12, 0], [0, 12], [10, -10], [-10, -10], [10, 10], [-10, 10]];
   for (const [ox, oz] of offsets) {
     const sx = base.x + ox;
     const sz = base.z + oz;
-    if (!collidesCircle(sx, sz, 0.65, false)) return { x: sx, z: sz };
+    if (Math.abs(sx) > KC.WORLD_LIMIT - 5 || Math.abs(sz) > KC.WORLD_LIMIT - 5) continue;
+    if (!collidesCircle(sx, sz, 0.9, false)) return { x: sx, z: sz };
   }
-  for (let r = 6; r <= 20; r += 3) {
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
+  for (let r = 8; r <= 60; r += 4) {
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
       const sx = base.x + Math.cos(a) * r;
       const sz = base.z + Math.sin(a) * r;
-      if (sx < -132) continue;
-      if (!collidesCircle(sx, sz, 0.65, false)) return { x: sx, z: sz };
+      if (Math.abs(sx) > KC.WORLD_LIMIT - 5 || Math.abs(sz) > KC.WORLD_LIMIT - 5) continue;
+      if (collidesCircle(sx, sz, 0.9, false)) continue;
+      /* also avoid vehicles */
+      let nearVeh = false;
+      const allV = cars.concat(helis, planes, boats);
+      for (const v of allV) { if (Math.hypot(v.x - sx, v.z - sz) < 4) { nearVeh = true; break; } }
+      if (nearVeh) continue;
+      return { x: sx, z: sz };
     }
   }
-  return { x: base.x + 6, z: base.z - 6 };
+  return { x: base.x, z: base.z };
 }
 
 function drawDeployMap() {
