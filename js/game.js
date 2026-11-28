@@ -6684,6 +6684,14 @@ function buyVendorBoost(cart) {
 
 function applyPlayerDamage(amount) {
   if (G.mode !== 'playing') return;
+  /* Post-deploy spawn shield: brief protection while you get your bearings */
+  if (gameTime < (player.spawnShield || 0)) return;
+  /* Deploy-cluster sanctuary: standing at a spawn point can't be shelled or camped */
+  if (G.gameMode === 'bf' && city && city.spawnPoints && city.spawnPoints.player) {
+    for (const s of city.spawnPoints.player) {
+      if (dist2(player.pos.x, player.pos.z, s.x, s.z) < 8) return;
+    }
+  }
   state.damageTimer = 0;
   state.damageFlash = 1;
   player.shake = Math.max(player.shake, clamp(1.15 + amount * 0.01, 1.15, 2.1));
@@ -7790,6 +7798,14 @@ function updateNpcGroundVehicle(v, dt) {
       } else {
         speed = 0;
         v.unstickTimer += dt;
+        if (d < 36 && v.unstickTimer > 1.0) {
+          /* Siege: the objective is walled off — crew dismounts and storms it on foot */
+          dismountNpcCrew(v, zone);
+          if (dist2(v.x, v.z, player.pos.x, player.pos.z) < 190) {
+            notify('ASSAULT', (own === 'player' ? 'ALLIED' : 'OPFOR') + ' INFANTRY STORMING ' + zone.code, own === 'player' ? 'money' : 'danger');
+          }
+          return;
+        }
         if (v.unstickTimer > 1.4) {
           v.reverseTimer = 1.1;
           v.unstickDir = Math.random() < 0.5 ? 1 : -1;
@@ -7970,7 +7986,7 @@ function spawnFreshNpcCrewAt(v, faction) {
     : makeHostile('thug', p.x, p.z, { military: true, team: enemyTeamName(), gangster: false });
 }
 
-function crewNpcVehicle(v, faction) {
+function crewNpcVehicle(v, faction, allowSurge = false) {
   const needDriver = !v.driver && !v.npcDriver;
   const openGunner = v.hasGunnerSeat && !v.gunner;
   const openPass = Math.max(0, (v.maxPassengers || 0) - (v.passengers?.length || 0));
@@ -7978,7 +7994,8 @@ function crewNpcVehicle(v, faction) {
   let crew = gatherNpcCrewPool(v, faction, want);
   const src = faction === 'ally' ? allies : thugs;
   const living = src.filter((a) => a.alive).length;
-  const cap = faction === 'ally' ? 11 : 18;
+  /* Air assaults are special-ops: they may surge slightly past the standing cap */
+  const cap = (faction === 'ally' ? 13 : 18) + (allowSurge ? 4 : 0);
   const ticketOK = (faction === 'ally' ? bfTickets.player : bfTickets.enemy) > 25;
   let freshBudget = ticketOK ? Math.max(0, cap - living) : 0;
   freshBudget = Math.min(freshBudget, 4);
@@ -8010,6 +8027,24 @@ function countNpcDrivenVehicles() {
   return n;
 }
 
+function removeUncrewedHull(v) {
+  if (!v) return;
+  if (v.hitMeshes) {
+    for (let i = carHitMeshes.length - 1; i >= 0; i--) {
+      if (v.hitMeshes.indexOf(carHitMeshes[i]) >= 0) carHitMeshes.splice(i, 1);
+    }
+  }
+  scene.remove(v.group);
+  const ci = cars.indexOf(v);
+  if (ci >= 0) cars.splice(ci, 1);
+}
+
+/* Player-reserved hardware: FOB motorpark + east helipad (the west pad flies AI air assaults) */
+const PLAYER_RESERVED_VEHICLES = [
+  { x: 106, z: 132 }, { x: 134, z: 132 }, { x: 118, z: 122 },
+  { x: 148, z: 134 }
+];
+
 function freeVehicleCandidates(faction) {
   const out = [];
   for (const v of cars) {
@@ -8017,7 +8052,7 @@ function freeVehicleCandidates(faction) {
     if (v.passengers && v.passengers.length) continue;
     if (!NPC_MILITARY_STYLES[v.style]) continue;
     if (dist2(v.x, v.z, player.pos.x, player.pos.z) < 30) continue;
-    if (faction === 'ally' && dist2(v.x, v.z, 120, 145) < 34) continue; /* FOB motorpool stays player-reserved */
+    if (faction === 'ally' && PLAYER_RESERVED_VEHICLES.some((r) => dist2(v.x, v.z, r.x, r.z) < 12)) continue;
     if (faction === 'enemy' && dist2(v.x, v.z, -50, -185) > 75) continue; /* OPFOR columns launch from ALPHA */
     out.push(v);
   }
@@ -8025,8 +8060,8 @@ function freeVehicleCandidates(faction) {
 }
 
 function spawnFreshConvoyVehicle(faction) {
-  const bx = faction === 'enemy' ? -46 : 24;
-  const bz = faction === 'enemy' ? -176 : 20;
+  const bx = faction === 'enemy' ? -46 : 120;
+  const bz = faction === 'enemy' ? -176 : 168;
   for (let i = 0; i < 26; i++) {
     const a = rand(0, Math.PI * 2);
     const r = rand(6, 20);
@@ -8044,10 +8079,23 @@ function launchNpcVehicleAssault(faction) {
   if (tickets < 15) return null;
   let v = null;
   const candidates = freeVehicleCandidates(faction);
-  if (candidates.length) v = KC.pick(candidates);
-  else if (faction === 'enemy' && bfTickets.enemy > 40) v = spawnFreshConvoyVehicle(faction);
+  if (candidates.length) {
+    /* Try candidates until one actually crews up (some may sit near player spawns) */
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const idx = Math.floor(Math.random() * candidates.length);
+      const cand = candidates.splice(idx, 1)[0];
+      if (crewNpcVehicle(cand, faction)) { v = cand; break; }
+    }
+  }
+  if (!v) {
+    if ((faction === 'ally' ? bfTickets.player : bfTickets.enemy) > 40) v = spawnFreshConvoyVehicle(faction);
+    if (v && !crewNpcVehicle(v, faction)) {
+      /* Never park a hollow husk: yank the uncrewed fresh hull entirely */
+      removeUncrewedHull(v);
+      v = null;
+    }
+  }
   if (!v) return null;
-  if (!crewNpcVehicle(v, faction)) return null;
   if (v.aiZone) {
     notify('ARMOR COLUMN', (faction === 'ally' ? 'ALLIED' : 'OPFOR') + ' VEHICLES PUSHING TOWARD ' + v.aiZone.code + ' · ' + v.aiZone.name, faction === 'ally' ? 'money' : 'danger');
   }
@@ -8055,16 +8103,21 @@ function launchNpcVehicleAssault(faction) {
 }
 
 function launchNpcHeliAssault(faction) {
-  if (G.gameMode !== 'bf' || faction !== 'enemy') return null;
-  if (bfTickets.enemy < 45) return null;
+  if (G.gameMode !== 'bf') return null;
+  const tickets = faction === 'ally' ? bfTickets.player : bfTickets.enemy;
+  if (tickets < 45) return null;
+  /* Each faction lifts from its own air pad: ALLIED west pad (84,152) · OPFOR fortress pad (-88,-192) */
+  const bx = faction === 'ally' ? 84 : -88;
+  const bz = faction === 'ally' ? 152 : -192;
   const candidates = helis.filter((v) => !v.wrecked && !v.controlled && !v.npcDriver && !v.driver
     && !isNpcCrewMember(v.gunner) && !(v.passengers && v.passengers.length)
-    && dist2(v.x, v.z, -88, -192) < 65
+    && !PLAYER_RESERVED_VEHICLES.some((r) => dist2(v.x, v.z, r.x, r.z) < 14)
+    && dist2(v.x, v.z, bx, bz) < 65
     && dist2(v.x, v.z, player.pos.x, player.pos.z) > 30);
   if (!candidates.length) return null;
   const v = KC.pick(candidates);
-  if (!crewNpcVehicle(v, faction)) return null;
-  if (v.aiZone) notify('AIR ASSAULT', 'OPFOR HELO SQUAD LIFTING TOWARD ' + v.aiZone.code + ' · ' + v.aiZone.name, 'danger');
+  if (!crewNpcVehicle(v, faction, true)) return null;
+  if (v.aiZone) notify('AIR ASSAULT', (faction === 'ally' ? 'ALLIED' : 'OPFOR') + ' HELO SQUAD LIFTING TOWARD ' + v.aiZone.code + ' · ' + v.aiZone.name, faction === 'ally' ? 'money' : 'danger');
   return v;
 }
 
@@ -8087,6 +8140,7 @@ function seedNpcVehicleWar() {
   launchNpcVehicleAssault('enemy');
   launchNpcVehicleAssault('ally');
   launchNpcHeliAssault('enemy');
+  launchNpcHeliAssault('ally');
   launchNpcBoatCrew('enemy');
   launchNpcBoatCrew('ally');
 }
@@ -9170,11 +9224,13 @@ function updateBattlefield(dt) {
   /* NPC Vehicle War: both AI factions launch their own attacks on a cadence */
   bfConvoyTimer -= dt;
   if (bfConvoyTimer <= 0) {
-    bfConvoyTimer = rand(22, 34);
+    bfConvoyTimer = rand(16, 26);
     if (countNpcDrivenVehicles() < 6) {
       launchNpcVehicleAssault('enemy');
       launchNpcVehicleAssault('ally');
+      if (Math.random() < 0.5) launchNpcVehicleAssault('ally'); /* blue fields a real war */
       if (Math.random() < 0.4) launchNpcHeliAssault('enemy');
+      if (Math.random() < 0.4) launchNpcHeliAssault('ally');
       if (Math.random() < 0.3) launchNpcBoatCrew('enemy');
       if (Math.random() < 0.3) launchNpcBoatCrew('ally');
     }
@@ -11791,6 +11847,7 @@ function spawnAtBase(base) {
   const safe = findClearBaseSpawn(base);
   const cls = BF_CLASSES[bfSelectedClass] || BF_CLASSES.assault;
   player.pos.set(safe.x, 0, safe.z);
+  player.spawnShield = gameTime + 3.5; /* no spawn-killing: brief deploy protection */
   /* Face toward battle center (0, 0) */
   player.yaw = Math.atan2(safe.x, safe.z);
   player.pitch = 0;

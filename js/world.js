@@ -1837,18 +1837,31 @@ KC.buildBattlefield = function (scene) {
   addSign('MISSOURI RIVER DOCKS', '#65b8ff', -114, 5.0, 129.2, 0, 10, 1.8);
 
   /* --- 5. SECTOR ECHO: ALLIED FORWARD OPERATING BASE / HQ (SOUTH-EAST, x: 120, z: 145) --- */
-  /* Perimeter walls leaving wide clear north & west exits */
+  /* Perimeter walls; west face is hardened with a vehicle gate on the river road */
   addBox(26, 2.8, 1.0, darkConcreteMat, 96, 1.4, 118, 0, { collide: true });
   addBox(26, 2.8, 1.0, darkConcreteMat, 144, 1.4, 118, 0, { collide: true });
+  /* North gate is foot-traffic only: no armor can roll up on the deploy cluster */
+  addBox(20, 2.8, 1.0, darkConcreteMat, 120, 1.4, 118, 0, { collide: true });
   addBox(1.0, 2.8, 42, darkConcreteMat, 166, 1.4, 146, 0, { collide: true });
-  addBox(56, 2.8, 1.0, darkConcreteMat, 126, 1.4, 174, 0, { collide: true });
-  /* Command Bunker & Medical Tent */
+  /* South wall with a 16m vehicle gate aligned to the AI motorpark (x 120-136) */
+  addBox(22, 2.8, 1.0, darkConcreteMat, 109, 1.4, 174, 0, { collide: true });
+  addBox(18, 2.8, 1.0, darkConcreteMat, 145, 1.4, 174, 0, { collide: true });
+  /* Spawn-protection hardening: west wall runs with a gated vehicle slit on the road (z 142-148) */
+  addBox(1.0, 2.8, 24, darkConcreteMat, 96, 1.4, 130, 0, { collide: true });
+  addBox(1.0, 2.8, 26, darkConcreteMat, 96, 1.4, 161, 0, { collide: true });
+  addSandbagWall(100, 138, 6, true);
+  addSandbagWall(100, 152, 6, true);
+  /* Sandbag bunker line shielding the deploy cluster from the north gate */
+  addSandbagWall(112, 128, 8, false);
+  addSandbagWall(128, 128, 8, false);
+  addSandbagWall(120, 159, 6, false);
+  /* Command Bunker & Medical Tent (tent shifted east to clear the west wall) */
   addBunker(146, 158, 12, 9, 4.0, 'north');
-  addBox(10, 3.4, 7, oliveMat, 98, 1.7, 160, 0, { collide: true, tag: 'building' });
+  addBox(10, 3.4, 7, oliveMat, 103, 1.7, 160, 0, { collide: true, tag: 'building' });
   /* Red cross decal on medical tent */
   const crossMat = new THREE.MeshBasicMaterial({ color: 0xe63946 });
-  addBox(1.8, 0.5, 0.1, crossMat, 98, 2.2, 156.4, 0, { ray: false });
-  addBox(0.5, 1.8, 0.1, crossMat, 98, 2.2, 156.4, 0, { ray: false });
+  addBox(1.8, 0.5, 0.1, crossMat, 103, 2.2, 156.4, 0, { ray: false });
+  addBox(0.5, 1.8, 0.1, crossMat, 103, 2.2, 156.4, 0, { ray: false });
   addWatchtower(84, 124);
   addWatchtower(160, 124);
   /* Dual Allied Helipads */
@@ -2087,6 +2100,10 @@ KC.buildBattlefield = function (scene) {
     { x: 106, z: 132, heading: Math.PI, color: 0x4a5a3a, style: 'humvee', kind: 'parked' },
     { x: 134, z: 132, heading: Math.PI, color: 0x3b4d38, style: 'humvee', kind: 'parked' },
     { x: 118, z: 122, heading: Math.PI, color: 0x5c5b46, style: 'tank', kind: 'parked' },
+    /* Allied AI Motorpool (south FOB) — war-ready assets the BLUEFOR AI fields */
+    { x: 112, z: 168, heading: 0, color: 0x46543c, style: 'humvee', kind: 'parked' },
+    { x: 134, z: 168, heading: Math.PI, color: 0x504a38, style: 'humvee', kind: 'parked' },
+    { x: 126, z: 163, heading: Math.PI / 2, color: 0x55573f, style: 'tank', kind: 'parked' },
     /* Central Rail Depot & Roads — Contested MBT & Humvees */
     { x: 24, z: 36, heading: 0, color: 0x7b6d4c, style: 'humvee', kind: 'parked' },
     { x: 34, z: -12, heading: 0, color: 0x4b5340, style: 'tank', kind: 'parked' },
