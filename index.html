@@ -234,10 +234,13 @@
           <button id="open-world-btn" class="btn btn-secondary">
             <span class="btn-index">04</span><span>DAY/NIGHT &amp; WEATHER</span>
           </button>
+          <button id="open-controls-btn" class="btn btn-secondary">
+            <span class="btn-index">05</span><span>SETTINGS / CONTROLS</span>
+          </button>
         </div>
         <div class="menu-meta" style="margin-top: 10px;">
           SESSION: <strong id="menu-session-status">KC-2026 // 4 PLAYERS (LOCAL MESH)</strong> · XINPUT CONTROLLER READY<br>
-          GAME RULES: <strong id="menu-world-status">DYNAMIC 24H (19:30 · FAST) // WEATHER: DYNAMIC (BALANCED)</strong>
+          GAME RULES: <strong id="menu-world-status">DYNAMIC 24H (19:30 · SLOW) // WEATHER: DYNAMIC (BALANCED)</strong>
         </div>
 
         <div class="controls">
@@ -390,6 +393,20 @@
       </div>
     </section>
 
+    <section id="controls-modal" class="screen overlay-screen hidden" style="z-index: 48;">
+      <div class="overlay-panel modal-panel controls-panel">
+        <div class="overlay-kicker">INPUT CONFIGURATION // KEYBOARD + XINPUT</div>
+        <h2>CONTROLS</h2>
+        <div class="panel-rule"></div>
+        <p class="controls-help">Select a binding, then press a key or move/press the desired controller input. Sticks and triggers can be rebound too.</p>
+        <div class="controls-bindings" id="controls-bindings"></div>
+        <div class="controls-actions">
+          <button id="reset-controls-btn" class="btn btn-ghost">RESTORE DEFAULTS</button>
+          <button id="close-controls-btn" class="btn btn-primary btn-small">DONE <span>→</span></button>
+        </div>
+      </div>
+    </section>
+
     <section id="pause-screen" class="screen overlay-screen hidden">
       <div class="overlay-panel">
         <div class="overlay-kicker">CITY SIMULATION SUSPENDED</div>
@@ -445,6 +462,7 @@
           <button id="pause-char-btn" class="btn btn-ghost">CHARACTER</button>
           <button id="pause-session-btn" class="btn btn-ghost">MULTIPLAYER &amp; VOICE</button>
         </div>
+        <button id="pause-controls-btn" class="btn btn-ghost">CONTROLS / INPUT SETUP</button>
         <button id="pause-event-btn" class="btn btn-ghost" style="border-color: rgba(255,95,143,0.45); color: #ff5f8f;">⚡ SPAWN RANDOM EVENT [J]</button>
         <button id="resume-btn" class="btn btn-primary btn-small">RESUME <span>→</span></button>
         <button id="pause-quit-btn" class="btn btn-ghost">RETURN TO MENU</button>
@@ -548,7 +566,7 @@
   <script src="js/world.js?v=20261128r"></script>
   <script src="js/landmarks.js?v=20261128q"></script>
   <script src="js/props.js?v=20261128q"></script>
-  <script src="js/multiplayer.js?v=20261128q"></script>
+  <script src="js/multiplayer.js?v=20261128r"></script>
   <script src="js/game.js?v=20261128u"></script>
 </body>
 </html>

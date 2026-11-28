@@ -621,6 +621,9 @@
     };
 
     if (opts.showNametag) rig.updateNametag(cfg.callsign || 'RUNNER', false, 0);
+    if (window.HEARTLAND && window.HEARTLAND.registerVisionCharacter) {
+      window.HEARTLAND.registerVisionCharacter(group);
+    }
     return rig;
   };
 
