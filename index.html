@@ -526,7 +526,7 @@
           <div id="custom-tag" class="char-options-col hidden">
             <div class="char-field">
               <label for="char-callsign">PLAYER TAG / CALLSIGN</label>
-              <input id="char-callsign" type="text" maxlength="14" value="OUTLAW_26" class="text-input">
+              <input id="char-callsign" type="text" maxlength="14" value="Rookie" class="text-input">
             </div>
             <p class="customizer-help">Your callsign appears above your character and in multiplayer sessions.</p>
           </div>
@@ -651,8 +651,29 @@
         <p id="graphics-help" class="controls-help">PERFORMANCE REDUCES RESOLUTION, WEATHER EFFECTS AND DISABLES SHADOWS AND BLOOM. QUALITY RESTORES FULL DETAIL. CHANGES ARE SAVED LOCALLY. CONTROLLER: UP/DOWN MOVES, LEFT/RIGHT ADJUSTS.</p>
         <p class="controls-help">Select a binding, then press a key or controller input (XInput or PlayStation DualSense/DS4). Hold BACK / SHARE first to bind a combination. BACK/SHARE + RIGHT STICK LEFT interacts, UP cycles optics; RIGHT STICK CLICK sounds the vehicle horn. B / ○ switches ground-vehicle seats; TOUCHPAD opens map/mute; D-PAD LEFT / RIGHT selects vehicle weapons.</p>
         <div class="settings" style="margin: 0 0 10px;">
-          <label for="fov-slider">FIELD OF VIEW <output id="fov-value">75°</output></label>
-          <input id="fov-slider" type="range" min="55" max="110" step="1" value="75">
+          <label for="fov-slider">FIELD OF VIEW <output id="fov-value">60°</output></label>
+          <input id="fov-slider" type="range" min="55" max="110" step="1" value="60">
+        </div>
+        <div class="char-field" style="margin-bottom: 10px;">
+          <label for="aim-assist-preset">CONTROLLER AIM ASSIST PRESET</label>
+          <select id="aim-assist-preset" class="text-input">
+            <option value="standard">STANDARD (FULL RAA + BUBBLE)</option>
+            <option value="precision">PRECISION (TIGHT SLOWDOWN)</option>
+            <option value="focusing">FOCUSING (HEAVY BRAKING)</option>
+            <option value="off">OFF (DISABLED)</option>
+          </select>
+        </div>
+        <div class="char-field" style="margin-bottom: 10px;">
+          <label for="aim-response-curve">AIM RESPONSE CURVE</label>
+          <select id="aim-response-curve" class="text-input">
+            <option value="standard">STANDARD (EXPONENTIAL)</option>
+            <option value="linear">LINEAR (1:1 STICK MAPPING)</option>
+            <option value="dynamic">DYNAMIC (REVERSE S-CURVE)</option>
+          </select>
+        </div>
+        <div class="settings" style="margin: 0 0 10px;">
+          <label for="stick-deadzone-slider">STICK DEADZONE <output id="stick-deadzone-value">0.05</output></label>
+          <input id="stick-deadzone-slider" type="range" min="0.01" max="0.20" step="0.01" value="0.05">
         </div>
         <div class="controls-bindings" id="controls-bindings"></div>
         <div class="controls-actions">
@@ -676,8 +697,8 @@
           <input id="sens" type="range" min="0.4" max="2" step="0.1" value="1">
         </div>
         <div class="settings" style="margin: 6px 0 10px;">
-          <label for="pause-fov-slider">FIELD OF VIEW <output id="pause-fov-value">75°</output></label>
-          <input id="pause-fov-slider" type="range" min="55" max="110" step="1" value="75">
+          <label for="pause-fov-slider">FIELD OF VIEW <output id="pause-fov-value">60°</output></label>
+          <input id="pause-fov-slider" type="range" min="55" max="110" step="1" value="60">
         </div>
         <div class="char-options-col" style="margin-bottom: 10px;">
           <div class="char-selector">
@@ -707,7 +728,7 @@
         </div>
         <button id="pause-controls-btn" class="btn btn-ghost">GRAPHICS / CONTROLS</button>
         <button id="pause-event-btn" class="btn btn-ghost" style="border-color: rgba(255,95,143,0.45); color: #ff5f8f;">⚡ SPAWN RANDOM EVENT [J]</button>
-        <button id="pause-aimassist-btn" class="btn btn-ghost">AIM ASSIST: ON</button>
+        <button id="pause-aimassist-btn" class="btn btn-ghost">AIM ASSIST: STANDARD</button>
         <button id="resume-btn" class="btn btn-primary btn-small">RESUME <span>→</span></button>
         <button id="pause-quit-btn" class="btn btn-ghost">RETURN TO MENU</button>
         <div class="overlay-note">CLICK RESUME OR PRESS START TO RE-ENTER THE CITY</div>
@@ -812,7 +833,7 @@
   <script src="js/maps.js?v=20261130b"></script>
   <script src="js/landmarks.js?v=20261128q"></script>
   <script src="js/props.js?v=20261128q"></script>
-  <script src="js/multiplayer.js?v=20261130f"></script>
-  <script src="js/game.js?v=20261130k"></script>
+  <script src="js/multiplayer.js?v=20261130g"></script>
+  <script src="js/game.js?v=20261130m"></script>
 </body>
 </html>

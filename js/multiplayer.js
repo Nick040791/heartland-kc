@@ -89,7 +89,7 @@
   };
 
   const DEFAULT_CHAR = {
-    callsign: 'OUTLAW_26',
+    callsign: 'Rookie',
     skinIdx: 0,
     hairStyle: 'cap',
     hairColorIdx: 4,
@@ -767,7 +767,7 @@
       }
     };
 
-    if (opts.showNametag) rig.updateNametag(cfg.callsign || 'RUNNER', false, 0);
+    if (opts.showNametag) rig.updateNametag(cfg.callsign || 'Rookie', false, 0);
     if (!opts.preview && window.POLYGONE && window.POLYGONE.registerVisionCharacter) {
       window.POLYGONE.registerVisionCharacter(group);
     }
@@ -1509,7 +1509,7 @@
     ctx.fillStyle = '#ffb13b';
     ctx.font = '700 13px Rajdhani, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText((cfg.callsign || 'OUTLAW_26').toUpperCase(), cx, 29);
+    ctx.fillText((cfg.callsign || 'Rookie').toUpperCase(), cx, 29);
   };
 
   /* ============================================================

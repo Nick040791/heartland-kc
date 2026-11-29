@@ -779,8 +779,20 @@ function computeSquadObjective(team, actor) {
       return { x: hp.x, z: hp.z };
     }
     const center = bfZones[0] || { x: 0, z: 0 };
-    const spread = ((actor.squadId || 0) % 4) - 1.5;
-    return { x: center.x + spread * 14, z: center.z + (own === 'player' ? 8 : -8) };
+    const ftId = Math.floor(Math.abs(actor.squadId || 0) / 3);
+    const laneSign = (ftId % 3) - 1; /* -1 left flank, 0 center, +1 right flank */
+    const memberSlot = (Math.abs(actor.squadId || 0) % 3) - 1;
+    const ft = typeof getFireteam === 'function' ? getFireteam(own, ftId) : null;
+    if (ft && ft.contact && (!ft.contact.expiresAt || ft.contact.expiresAt > (typeof gameTime === 'number' ? gameTime : 0))) {
+      return {
+        x: ft.contact.x * 0.65 + (center.x + laneSign * 22 + memberSlot * 5) * 0.35,
+        z: ft.contact.z * 0.65 + (center.z + (own === 'player' ? 10 : -10)) * 0.35
+      };
+    }
+    return {
+      x: center.x + laneSign * 24 + memberSlot * 5,
+      z: center.z + (own === 'player' ? 12 : -12)
+    };
   }
 
   /* Conquest: rally whole squads onto the highest-priority objective rather than wandering */
@@ -796,6 +808,92 @@ function computeSquadObjective(team, actor) {
   const pool = contested.length ? contested : notOwned;
   const sorted = pool.slice().sort((a, b) => dist2(pos.x, pos.z, a.x, a.z) - dist2(pos.x, pos.z, b.x, b.z));
   return sorted[Math.abs(actor.squadId || 0) % Math.min(2, sorted.length)];
+}
+
+/* Coordinate groups of 3 soldiers into fireteams for Bounding Overwatch (Base-of-Fire + Maneuver) */
+const squadBoard = Object.create(null);
+
+function getFireteamId(actor) {
+  return Math.floor(Math.abs((actor && actor.squadId) || 0) / 3);
+}
+
+function getFireteam(team = 'player', ftId = 0) {
+  const key = team + ':' + ftId;
+  if (!squadBoard[key]) {
+    squadBoard[key] = {
+      team,
+      id: ftId,
+      laneSign: (ftId % 3) - 1,
+      boundParity: 0,
+      phaseTimer: 4.8 + (ftId % 3) * 0.6,
+      contact: null,
+      suppressingCount: 0,
+      memberCount: 0
+    };
+  }
+  return squadBoard[key];
+}
+
+function resetSquadBoard() {
+  for (const k of Object.keys(squadBoard)) delete squadBoard[k];
+}
+
+function reportFireteamContact(team, ftId, x, z, y = 1.2, entity = null, now = (typeof gameTime === 'number' ? gameTime : 0)) {
+  const ft = getFireteam(team, ftId);
+  const contact = { x, y, z, entity, time: now, expiresAt: now + 6.0 };
+  ft.contact = contact;
+  /* Relay contact to nearby sibling fireteams that currently lack an active threat */
+  for (const key of Object.keys(squadBoard)) {
+    const other = squadBoard[key];
+    if (!other || other.team !== team || other === ft) continue;
+    if (!other.contact || other.contact.expiresAt <= now) {
+      other.contact = { ...contact, relayed: true };
+    }
+  }
+  return ft.contact;
+}
+
+function assignFireteamRole(actor, ft = null) {
+  if (!actor) return 'base_of_fire';
+  if (actor.hp < (actor.maxHp || 100) * 0.45 || actor.aiState === 'reloading' || (actor.magAmmo ?? 12) <= 1) {
+    return 'cover_retreat';
+  }
+  if (actor.tacticalRole === 'marksman' || actor.tacticalRole === 'defender') return 'base_of_fire';
+  if (actor.tacticalRole === 'flanker' || actor.tacticalRole === 'runner') return 'maneuver';
+  const parity = ft ? (ft.boundParity || 0) : 0;
+  return (Math.abs(actor.squadId || 0) + parity) % 2 === 0 ? 'base_of_fire' : 'maneuver';
+}
+
+function updateSquadTactics(dt, now = (typeof gameTime === 'number' ? gameTime : 0)) {
+  for (const key of Object.keys(squadBoard)) {
+    const ft = squadBoard[key];
+    ft.memberCount = 0;
+    ft.suppressingCount = 0;
+    if (ft.contact && ft.contact.expiresAt <= now) ft.contact = null;
+    ft.phaseTimer -= dt;
+    if (ft.phaseTimer <= 0) {
+      ft.boundParity ^= 1;
+      ft.phaseTimer = 4.8 + Math.random() * 1.6;
+    }
+  }
+  if (typeof allies !== 'undefined') {
+    for (let i = 0; i < allies.length; i++) {
+      const a = allies[i];
+      if (!a || !a.alive) continue;
+      const ft = getFireteam('player', getFireteamId(a));
+      ft.memberCount++;
+      if (a.aiState === 'firing' || a.aiState === 'suppressing') ft.suppressingCount++;
+    }
+  }
+  if (typeof thugs !== 'undefined') {
+    for (let i = 0; i < thugs.length; i++) {
+      const t = thugs[i];
+      if (!t || !t.alive || !t.military) continue;
+      const ft = getFireteam('enemy', getFireteamId(t));
+      ft.memberCount++;
+      if (t.aiState === 'firing' || t.aiState === 'suppressing') ft.suppressingCount++;
+    }
+  }
 }
 const bfZones = [];
 let bfZoneLayout = null;
@@ -1090,13 +1188,13 @@ function resetControlBindings() {
 }
 
 const pointer = { locked: false, firing: false, aiming: false, sensitivity: 1.0 };
-const DEFAULT_CAMERA_FOV = 75;
+const DEFAULT_CAMERA_FOV = 60;
 const storedCameraFov = Number.parseFloat(readStore('polygone_fov', String(DEFAULT_CAMERA_FOV)));
 let cameraFov = clamp(Number.isFinite(storedCameraFov) ? storedCameraFov : DEFAULT_CAMERA_FOV, 55, 110);
 const raycaster = new THREE.Raycaster();
 
-function getCameraFov(reference = DEFAULT_CAMERA_FOV) {
-  return clamp(cameraFov + reference - DEFAULT_CAMERA_FOV, 55, 110);
+function getCameraFov(reference = 75) {
+  return clamp(cameraFov + reference - 75, 55, 110);
 }
 
 function syncCameraFovControls() {
@@ -1305,6 +1403,9 @@ const player = {
   carLookPitch: 0,
   attachments: [],
   aimAssistEnabled: true,
+  aimAssistPreset: 'standard',
+  aimResponseCurve: 'standard',
+  stickDeadzone: 0.05,
   /* New Shooter, Camera & 3P Animation state */
   cameraMode: '1p', // '1p' or '3p'
   crouching: false,
@@ -1508,7 +1609,10 @@ function updateDayNightCycle(dt) {
   /* Fog color & density */
   scene.background.copy(workColorB);
   scene.fog.color.copy(workColorB);
-  const baseFog = isFog ? 0.012 : isStorm ? 0.0068 : isRain ? 0.0052 : isSnow ? 0.0058 : lerp(0.0034, 0.0020, dayFactor);
+  let baseFog = isFog ? 0.012 : isStorm ? 0.0068 : isRain ? 0.0052 : isSnow ? 0.0058 : lerp(0.0034, 0.0020, dayFactor);
+  /* The real Downtown KC map is roughly 3.5x larger than the legacy grid, so the
+     same exponential density would swallow the skyline. Scale it to the map. */
+  if (city && city.mapData && city.mapData.real) baseFog *= 0.42;
   scene.fog.density = lerp(scene.fog.density, baseFog, Math.min(1, dt * 3));
 
   /* Sun & Moon positions */
@@ -5692,12 +5796,66 @@ function animateTacticalNPC(actor, dt, moving, speedRatio = 1) {
   m.group.position.y = groundHeightAt(m.group.position.x, m.group.position.z) + 0.14 - cb * 0.34 + Math.abs(Math.sin(actor.phase || 0)) * 0.032 * moveAmt + limpBob;
 }
 
-/* Find nearest tactical cover spot tucked behind a collider or parked vehicle away from threat */
-function findCoverPosition(actor, threatX, threatZ) {
+/* Find tactical cover tucked behind corners/barriers/vehicles with anti-stack reservation & advance/flank modes */
+function findCoverPosition(actor, threatX, threatZ, opts = {}) {
   if (!city) return null;
-  const pos = actor.group.position;
-  const nearby = city.getNearbyColliders(pos.x, pos.z, 24);
+  const pos = actor.group ? actor.group.position : actor;
+  const mode = opts.mode || 'defend';
+  const flankSign = opts.flankSign || actor.flankSign || 1;
+  const maxSearch = opts.maxSearch || 28;
+  const mates = opts.teammates || (actor.type === 'ally' ? (typeof allies !== 'undefined' ? allies : []) : (typeof thugs !== 'undefined' ? thugs : []));
+  const nearby = city.getNearbyColliders(pos.x, pos.z, maxSearch);
+  const curThreatDist = Math.hypot(pos.x - threatX, pos.z - threatZ);
+  const toThreatX = (threatX - pos.x) / Math.max(0.01, curThreatDist);
+  const toThreatZ = (threatZ - pos.z) / Math.max(0.01, curThreatDist);
+  const worldLim = (typeof KC !== 'undefined' && KC.WORLD_LIMIT) ? KC.WORLD_LIMIT : 260;
+
   let best = null, bestScore = 1e9;
+
+  const isReserved = (cx, cz) => {
+    for (let m = 0; m < mates.length; m++) {
+      const other = mates[m];
+      if (!other || other === actor || other.alive === false) continue;
+      if (other.coverPos && Math.hypot(other.coverPos.x - cx, other.coverPos.z - cz) < 2.4) return true;
+      const op = other.group ? other.group.position : other;
+      if (Math.hypot(op.x - cx, op.z - cz) < 2.0) return true;
+    }
+    return false;
+  };
+
+  const evaluateCandidate = (cx, cz, extraPenalty = 0) => {
+    if (Math.abs(cx) > worldLim - 10 || Math.abs(cz) > worldLim - 10) return;
+    if (G && G.gameMode === 'bf' && cx < -134) return;
+    if (collidesCircle(cx, cz, 0.45, false)) return;
+    const distFromActor = dist2(pos.x, pos.z, cx, cz);
+    if (distFromActor > maxSearch + 2) return;
+    const candThreatDist = Math.hypot(cx - threatX, cz - threatZ);
+    const blocked = typeof hasLineOfSight === 'function'
+      ? !hasLineOfSight(new THREE.Vector3(cx, 1.05, cz), new THREE.Vector3(threatX, 1.45, threatZ))
+      : true;
+    const reservedPenalty = isReserved(cx, cz) ? 35 : 0;
+
+    let score;
+    if (mode === 'advance') {
+      const gained = curThreatDist - candThreatDist;
+      const forwardTerm = gained >= 1.5 ? -Math.min(18, gained) * 1.15 : 22;
+      const tooClosePenalty = candThreatDist < 8 ? 30 : 0;
+      score = distFromActor * 0.45 + forwardTerm + tooClosePenalty + (blocked ? 0 : 12) + reservedPenalty + extraPenalty;
+    } else if (mode === 'flank') {
+      const stepX = cx - pos.x, stepZ = cz - pos.z;
+      const lateral = stepX * (-toThreatZ) + stepZ * toThreatX;
+      const flankMatch = lateral * flankSign > 2.5 ? -Math.min(16, Math.abs(lateral)) : 18;
+      const rangePenalty = (candThreatDist < 9 || candThreatDist > 42) ? 20 : 0;
+      score = distFromActor * 0.4 + flankMatch + rangePenalty + (blocked ? 0 : 12) + reservedPenalty + extraPenalty;
+    } else {
+      score = distFromActor + (blocked ? 0 : 22) + reservedPenalty + extraPenalty;
+    }
+
+    if (score < bestScore) {
+      bestScore = score;
+      best = { x: cx, z: cz, blocked };
+    }
+  };
 
   for (let i = 0; i < nearby.length; i++) {
     const c = nearby[i];
@@ -5706,56 +5864,51 @@ function findCoverPosition(actor, threatX, threatZ) {
     const dLen = Math.hypot(dx, dz);
     if (dLen < 3.5) continue;
     const nx = dx / dLen, nz = dz / dLen;
-    const cx = c.x + nx * (c.w * 0.5 + 1.05);
-    const cz = c.z + nz * (c.d * 0.5 + 1.05);
-    if (Math.abs(cx) > KC.WORLD_LIMIT - 10 || Math.abs(cz) > KC.WORLD_LIMIT - 10) continue;
-    if (G.gameMode === 'bf' && cx < -134) continue;
-    if (collidesCircle(cx, cz, 0.5, false)) continue;
-    const distFromActor = dist2(pos.x, pos.z, cx, cz);
-    if (distFromActor > 26) continue;
-    /* Prefer spots that genuinely break line-of-sight from the threat */
-    const blocked = !hasLineOfSight(new THREE.Vector3(cx, 1.05, cz), new THREE.Vector3(threatX, 1.45, threatZ));
-    const score = distFromActor + (blocked ? 0 : 18);
-    if (score < bestScore) {
-      bestScore = score;
-      best = { x: cx, z: cz, blocked };
+    const sideX = -nz, sideZ = nx;
+    const halfSpan = Math.min(c.w, c.d) * 0.36;
+    const baseX = c.x + nx * (c.w * 0.5 + 1.0);
+    const baseZ = c.z + nz * (c.d * 0.5 + 1.0);
+    evaluateCandidate(baseX, baseZ, 0);
+    if (halfSpan >= 0.45) {
+      evaluateCandidate(baseX + sideX * halfSpan, baseZ + sideZ * halfSpan, 1.5);
+      evaluateCandidate(baseX - sideX * halfSpan, baseZ - sideZ * halfSpan, 1.5);
     }
   }
-  /* Also consider nearby parked vehicles as tactical hard cover */
-  for (let i = 0; i < cars.length; i++) {
-    const car = cars[i];
-    if (car.controlled || Math.abs(car.speed) > 1.5) continue;
-    const dActor = dist2(pos.x, pos.z, car.x, car.z);
-    if (dActor > 22) continue;
-    const dx = car.x - threatX, dz = car.z - threatZ;
-    const dLen = Math.max(1, Math.hypot(dx, dz));
-    const cx = car.x + (dx / dLen) * 2.5;
-    const cz = car.z + (dz / dLen) * 2.5;
-    if (collidesCircle(cx, cz, 0.5, false)) continue;
-    if (dActor + 4 < bestScore) {
-      bestScore = dActor + 4;
-      best = { x: cx, z: cz, blocked: true };
+
+  /* Parked vehicles also serve as hard cover */
+  if (typeof cars !== 'undefined') {
+    for (let i = 0; i < cars.length; i++) {
+      const car = cars[i];
+      if (car.controlled || Math.abs(car.speed) > 1.5) continue;
+      if (dist2(pos.x, pos.z, car.x, car.z) > maxSearch) continue;
+      const dx = car.x - threatX, dz = car.z - threatZ;
+      const dLen = Math.max(1, Math.hypot(dx, dz));
+      evaluateCandidate(car.x + (dx / dLen) * 2.5, car.z + (dz / dLen) * 2.5, 4);
     }
   }
   return best;
 }
 
-/* Suppress nearby NPCs when bullets impact/pass close so they duck & seek cover */
-function suppressNearbyHostiles(ix, iz, threatX, threatZ, radius = 9.5) {
-  for (const list of [thugs, cops, allies]) {
+/* Suppress targeted team near impact so exposed troops duck & sprint to hard cover without friendly fire */
+function suppressTeamNear(targetTeam, ix, iz, threatX, threatZ, radius = 8.5) {
+  const lists = targetTeam === 'player'
+    ? [typeof allies !== 'undefined' ? allies : []]
+    : [typeof thugs !== 'undefined' ? thugs : [], (G && G.gameMode !== 'bf' && typeof cops !== 'undefined') ? cops : []];
+  for (const list of lists) {
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
-      if (!a.alive) continue;
-      const d = dist2(a.group.position.x, a.group.position.z, ix, iz);
+      if (!a || !a.alive) continue;
+      const pos = a.group ? a.group.position : a;
+      const d = dist2(pos.x, pos.z, ix, iz);
       if (d < radius) {
-        a.suppressedTimer = Math.max(a.suppressedTimer || 0, 2.2);
+        a.suppressedTimer = Math.max(a.suppressedTimer || 0, 2.4);
         a.flinchTimer = Math.max(a.flinchTimer || 0, 0.35);
         if (a.aiState !== 'seeking_cover' && a.aiState !== 'in_cover' && a.aiState !== 'reloading') {
-          const cov = findCoverPosition(a, threatX, threatZ);
+          const cov = findCoverPosition(a, threatX, threatZ, { mode: 'defend', teammates: list });
           if (cov) {
             a.coverPos = cov;
             a.aiState = 'seeking_cover';
-            a.stateTimer = 3.5;
+            a.stateTimer = 3.2;
           } else {
             a.crouching = true;
           }
@@ -5763,6 +5916,15 @@ function suppressNearbyHostiles(ix, iz, threatX, threatZ, radius = 9.5) {
       }
     }
   }
+  if (targetTeam === 'player' && typeof player !== 'undefined' && G && G.mode === 'playing' && !activeVehicle) {
+    if (dist2(player.pos.x, player.pos.z, ix, iz) < 5.5) {
+      player.shake = Math.max(player.shake || 0, 0.28);
+    }
+  }
+}
+
+function suppressNearbyHostiles(ix, iz, threatX, threatZ, radius = 9.5) {
+  suppressTeamNear('enemy', ix, iz, threatX, threatZ, radius);
 }
 
 /* ---------------- Pedestrians with Intersection Turns, Social Groups & Proximity Recycling ---------------- */
@@ -6241,13 +6403,29 @@ function spawnBattlefieldAllies(count = 8) {
   }
 }
 
+function fireSuppressiveBurstShot(shooter, fromPos, targetPos, oppTeam, tracerColor) {
+  const spread = 1.15;
+  const to = new THREE.Vector3(
+    targetPos.x + rand(-spread, spread),
+    (targetPos.y || 0) + 1.25 + rand(-0.35, 0.35),
+    targetPos.z + rand(-spread, spread)
+  );
+  addTracer(fromPos, to, tracerColor, 0.72);
+  addImpactFlash(fromPos, 0xffe49c, 0.32);
+  if (typeof G !== 'undefined' && G.sound && G.sound.shoot) G.sound.shoot('pistol');
+  if (typeof suppressTeamNear === 'function') {
+    suppressTeamNear(oppTeam, to.x, to.z, fromPos.x, fromPos.z, 8.5);
+  }
+}
+
 function updateAllies(dt) {
   if (G.gameMode !== 'bf' || !allies.length) return;
   for (let i = allies.length - 1; i >= 0; i--) {
     const a = allies[i];
     if (!a.alive) {
       if (a.mountedVehicle) dismountAllyFromVehicle(a);
-      if (mpMatch.mode === 'ctf' && a.carryingFlag) dropFlagAt(a.carryingFlag, pos.x, pos.z);
+      if (mpMatch.mode === 'ctf' && a.carryingFlag) dropFlagAt(a.carryingFlag, a.group.position.x, a.group.position.z);
+      removeEntityTag(a);
       scene.remove(a.group);
       allies.splice(i, 1);
       continue;
@@ -6281,6 +6459,8 @@ function updateAllies(dt) {
     }
     a.suppressedTimer = Math.max(0, (a.suppressedTimer || 0) - dt);
     const effSpeed = a.speed * (a.crippled ? 0.55 : 1.0);
+    const ft = getFireteam('player', getFireteamId(a));
+    const ftRole = assignFireteamRole(a, ft);
 
     /* Find nearest living enemy soldier (prioritize Base Defense Core breachers or CTF carriers!) */
     let targetEnemy = null, bestD = a.engageRange ? a.engageRange + 14 : 72;
@@ -6293,6 +6473,12 @@ function updateAllies(dt) {
       else if (core && dist2(t.group.position.x, t.group.position.z, core.x, core.z) < 22) scoreDist *= 0.55;
       if (scoreDist < bestD) { bestD = dist2(pos.x, pos.z, t.group.position.x, t.group.position.z); targetEnemy = t; }
     }
+
+    const sharedContact = (!targetEnemy && ft.contact && dist2(pos.x, pos.z, ft.contact.x, ft.contact.z) < 72)
+      ? ft.contact
+      : null;
+    const contactPos = targetEnemy ? targetEnemy.group.position : sharedContact;
+    const contactDist = targetEnemy ? bestD : (sharedContact ? dist2(pos.x, pos.z, sharedContact.x, sharedContact.z) : 999);
 
     let moving = false;
     let speedRatio = 1.0;
@@ -6309,23 +6495,23 @@ function updateAllies(dt) {
       const cd = dist2(pos.x, pos.z, a.coverPos.x, a.coverPos.z);
       if (cd < 1.3 || (a.stateTimer -= dt) <= 0) {
         a.aiState = 'in_cover';
-        a.stateTimer = rand(1.1, 2.0);
+        a.stateTimer = ftRole === 'maneuver' ? rand(0.65, 1.15) : rand(1.1, 2.0);
         a.crouching = true;
       } else {
         const dx = (a.coverPos.x - pos.x) / cd, dz = (a.coverPos.z - pos.z) / cd;
         const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.5, a, cd);
         a.heading = Math.atan2(-dir.x, -dir.z);
         a.group.rotation.y = a.heading;
-        pos.x += dir.x * effSpeed * 1.18 * dt;
-        pos.z += dir.z * effSpeed * 1.18 * dt;
+        pos.x += dir.x * effSpeed * 1.22 * dt;
+        pos.z += dir.z * effSpeed * 1.22 * dt;
         a.crouching = false;
         moving = true;
-        speedRatio = 1.15;
+        speedRatio = 1.2;
       }
     } else if (a.aiState === 'in_cover') {
       a.crouching = true;
-      if (targetEnemy) {
-        a.heading = headingToFace(pos, targetEnemy.group.position);
+      if (contactPos) {
+        a.heading = headingToFace(pos, contactPos);
         a.group.rotation.y = a.heading;
       }
       a.stateTimer -= dt;
@@ -6333,43 +6519,109 @@ function updateAllies(dt) {
         a.crouching = false;
         if (targetEnemy) {
           a.aiState = 'aiming';
-          a.aimTimer = rand(0.45, 0.7);
+          a.aimTimer = rand(0.42, 0.68);
+        } else if (sharedContact && ftRole === 'base_of_fire' && contactDist < 65) {
+          a.aiState = 'suppressing';
+          a.burstLeft = 4 + Math.floor(Math.random() * 2);
+          a.fireTimer = 0.08;
         } else {
           a.aiState = 'patrol';
         }
       }
-    } else if (targetEnemy) {
-      const tp = targetEnemy.group.position;
+    } else if (ftRole === 'cover_retreat' && contactPos) {
+      const cov = findCoverPosition(a, contactPos.x, contactPos.z, { mode: 'defend', teammates: allies });
+      if (cov) {
+        a.coverPos = cov;
+        a.aiState = 'seeking_cover';
+        a.stateTimer = 3.2;
+      } else {
+        a.crouching = true;
+      }
+    } else if (targetEnemy || sharedContact) {
+      const tp = contactPos;
       const eRange = a.engageRange || 58;
       const idealStand = a.tacticalRole === 'marksman' ? 44 : a.tacticalRole === 'flanker' ? 28 : 38;
-      const los = bestD < eRange && hasLineOfSight(new THREE.Vector3(pos.x, (pos.y || 0) + 1.5, pos.z), new THREE.Vector3(tp.x, (tp.y || 0) + 1.35, tp.z));
+      const los = !!targetEnemy && bestD < eRange && hasLineOfSight(new THREE.Vector3(pos.x, (pos.y || 0) + 1.5, pos.z), new THREE.Vector3(tp.x, (tp.y || 0) + 1.35, tp.z));
+      if (los) reportFireteamContact('player', ft.id, tp.x, tp.z, tp.y || 1.2, targetEnemy);
       a.heading = headingToFace(pos, tp);
       a.group.rotation.y = a.heading;
 
-      if (!los || bestD > idealStand) {
-        a.aiState = 'patrol';
-        a.crouching = false;
-        let dx = (tp.x - pos.x) / Math.max(0.01, bestD), dz = (tp.z - pos.z) / Math.max(0.01, bestD);
-        if (a.tacticalRole === 'flanker' && bestD > 14 && bestD < 44) {
-          const ang = Math.atan2(dz, dx) + (a.flankSign || 1) * 0.62;
-          dx = Math.cos(ang); dz = Math.sin(ang);
+      if (a.aiState === 'suppressing') {
+        a.crouching = true;
+        a.fireTimer -= dt;
+        if (a.fireTimer <= 0) {
+          a.fireTimer = a.shootCooldown * 1.1;
+          a.burstLeft--;
+          a.magAmmo--;
+          a.recoilKick = 0.85;
+          const from = new THREE.Vector3(pos.x, (pos.y || 0) + 1.15, pos.z);
+          fireSuppressiveBurstShot(a, from, tp, 'enemy', 0x7fd4ff);
+          if (a.magAmmo <= 0) {
+            a.aiState = 'reloading';
+            a.reloadTimer = 1.75;
+          } else if (a.burstLeft <= 0) {
+            a.aiState = targetEnemy && los ? 'aiming' : 'in_cover';
+            a.aimTimer = rand(0.45, 0.75);
+            a.stateTimer = rand(0.8, 1.4);
+          }
         }
-        const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.65, a, bestD);
-        pos.x += dir.x * effSpeed * dt;
-        pos.z += dir.z * effSpeed * dt;
-        moving = true;
+      } else if (!los || contactDist > idealStand || (ftRole === 'maneuver' && ft.suppressingCount > 0 && contactDist > 16 && a.aiState === 'patrol')) {
+        /* Base-of-Fire without direct LOS lays covering fire onto last known fireteam contact! */
+        if (ftRole === 'base_of_fire' && contactDist < 65 && contactDist > 12 && ft.contact) {
+          a.aiState = 'suppressing';
+          a.burstLeft = 4 + Math.floor(Math.random() * 2);
+          a.fireTimer = 0.08;
+        } else if (a.suppressedTimer > 0.45) {
+          const cov = findCoverPosition(a, tp.x, tp.z, { mode: 'defend', teammates: allies });
+          if (cov) { a.coverPos = cov; a.aiState = 'seeking_cover'; a.stateTimer = 3.0; }
+        } else {
+          /* Maneuver element bounds from cover to cover along flanking/advance lanes */
+          const boundMode = (a.tacticalRole === 'flanker' || ft.laneSign !== 0) ? 'flank' : 'advance';
+          const nextCov = findCoverPosition(a, tp.x, tp.z, {
+            mode: ftRole === 'base_of_fire' ? 'defend' : boundMode,
+            flankSign: a.flankSign || ft.laneSign || 1,
+            teammates: allies
+          });
+          if (nextCov && dist2(pos.x, pos.z, nextCov.x, nextCov.z) > 2.4 && Math.random() < 0.85) {
+            a.coverPos = nextCov;
+            a.aiState = 'seeking_cover';
+            a.stateTimer = 3.4;
+          } else {
+            a.aiState = 'patrol';
+            a.crouching = false;
+            let dx = (tp.x - pos.x) / Math.max(0.01, contactDist), dz = (tp.z - pos.z) / Math.max(0.01, contactDist);
+            const flankBias = (a.tacticalRole === 'flanker' || ftRole === 'maneuver') ? (a.flankSign || ft.laneSign || 1) * 0.62 : 0;
+            if (flankBias && contactDist > 14 && contactDist < 48) {
+              const ang = Math.atan2(dz, dx) + flankBias;
+              dx = Math.cos(ang); dz = Math.sin(ang);
+            }
+            const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.65, a, contactDist);
+            pos.x += dir.x * effSpeed * dt;
+            pos.z += dir.z * effSpeed * dt;
+            moving = true;
+          }
+        }
       } else {
+        /* Base-of-Fire prefers shooting from cover first if exposed */
+        if (ftRole === 'base_of_fire' && a.aiState !== 'aiming' && a.aiState !== 'firing' && bestD > 12 && (!a.coverPos || dist2(pos.x, pos.z, a.coverPos.x, a.coverPos.z) > 2.2) && Math.random() < 0.55) {
+          const cov = findCoverPosition(a, tp.x, tp.z, { mode: 'defend', teammates: allies });
+          if (cov) {
+            a.coverPos = cov;
+            a.aiState = 'seeking_cover';
+            a.stateTimer = 2.8;
+          }
+        }
         /* Deliberate Take-Aim BEFORE Firing! */
-        if (a.aiState !== 'aiming' && a.aiState !== 'firing') {
+        if (a.aiState !== 'seeking_cover' && a.aiState !== 'aiming' && a.aiState !== 'firing') {
           a.aiState = 'aiming';
-          a.aimTimer = rand(0.45, 0.72);
-          a.crouching = (a.tacticalRole === 'marksman' || bestD < 26) && Math.random() < 0.55;
+          a.aimTimer = rand(0.42, 0.68);
+          a.crouching = (a.tacticalRole === 'marksman' || ftRole === 'base_of_fire' || bestD < 26) && Math.random() < 0.6;
         }
         if (a.aiState === 'aiming') {
           a.aimTimer -= dt;
           if (a.aimTimer <= 0) {
             a.aiState = 'firing';
-            a.burstLeft = 2 + Math.floor(Math.random() * 2) + (a.burstBonus || 0);
+            a.burstLeft = (ftRole === 'base_of_fire' ? 3 : 2) + Math.floor(Math.random() * 2) + (a.burstBonus || 0);
             a.fireTimer = 0.05;
           }
         } else if (a.aiState === 'firing') {
@@ -6383,7 +6635,9 @@ function updateAllies(dt) {
             const to = new THREE.Vector3(tp.x + rand(-0.35, 0.35), (tp.y || 0) + 1.35 + rand(-0.25, 0.25), tp.z + rand(-0.35, 0.35));
             addTracer(from, to, 0x7fd4ff, 0.75);
             addImpactFlash(from, 0xffe49c, 0.38);
-            if (Math.random() < (a.accuracy || 0.56)) {
+            suppressTeamNear('enemy', to.x, to.z, pos.x, pos.z, 8.0);
+            const effAcc = (a.accuracy || 0.56) * (a.suppressedTimer > 0 ? 0.62 : 1.0);
+            if (Math.random() < effAcc) {
               const r = Math.random();
               const zone = r < 0.12 ? 'head' : r < 0.54 ? 'upperTorso' : r < 0.82 ? 'lowerTorso' : 'limb';
               const shotDmg = (G.gameMode === 'bf' && typeof computeWeaponDamage === 'function')
@@ -6397,18 +6651,18 @@ function updateAllies(dt) {
             if (a.magAmmo <= 0) {
               a.aiState = 'reloading';
               a.reloadTimer = 1.75;
-              const cov = findCoverPosition(a, tp.x, tp.z);
+              const cov = findCoverPosition(a, tp.x, tp.z, { mode: 'defend', teammates: allies });
               if (cov) { a.coverPos = cov; }
             } else if (a.burstLeft <= 0) {
-              /* Duck into cover or re-aim between bursts */
-              const cov = Math.random() < 0.55 ? findCoverPosition(a, tp.x, tp.z) : null;
+              /* Duck into cover or transition to next flanking bound */
+              const cov = Math.random() < 0.68 ? findCoverPosition(a, tp.x, tp.z, { mode: ftRole === 'maneuver' ? 'advance' : 'defend', flankSign: a.flankSign || ft.laneSign || 1, teammates: allies }) : null;
               if (cov) {
                 a.coverPos = cov;
                 a.aiState = 'seeking_cover';
                 a.stateTimer = 3.0;
               } else {
                 a.aiState = 'aiming';
-                a.aimTimer = rand(0.55, 0.95);
+                a.aimTimer = rand(0.50, 0.90);
               }
             }
           }
@@ -6566,8 +6820,10 @@ function updateHostile(actor, dt, peersList) {
   let target = activeVehicle ? activeVehicle.group.position : player.pos;
   let engagingHostile = false;
   actor.currentTarget = null;
+  const ft = actor.military ? getFireteam('enemy', getFireteamId(actor)) : null;
+  const ftRole = actor.military ? assignFireteamRole(actor, ft) : 'base_of_fire';
   if (actor.military) {
-    /* Military OPFOR: coordinate squad objectives, prioritize flag carriers,
+    /* Military OPFOR: coordinate squad objectives, share fireteam contacts, prioritize flag carriers,
        and assault the BLUEFOR Command Core in Base Defense! */
     const playerDist = dist2(pos.x, pos.z, player.pos.x, player.pos.z);
     let nearestAlly = null, allyDist = 56;
@@ -6580,9 +6836,16 @@ function updateHostile(actor, dt, peersList) {
     if (G.mode === 'playing' && playerDist < detectRange && hasLineOfSight(new THREE.Vector3(pos.x, (pos.y || 0) + 1.45, pos.z), new THREE.Vector3(player.pos.x, player.pos.y + playerHitHeight(), player.pos.z))) {
       target = (activeVehicle ? activeVehicle.group.position : player.pos);
       engagingHostile = true;
+      reportFireteamContact('enemy', ft.id, target.x, target.z, target.y || 1.2);
     } else if (nearestAlly) {
       target = { x: nearestAlly.group.position.x, z: nearestAlly.group.position.z };
       actor.currentTarget = { x: nearestAlly.group.position.x, z: nearestAlly.group.position.z, actor: nearestAlly };
+      engagingHostile = true;
+      if (allyDist < detectRange && hasLineOfSight(new THREE.Vector3(pos.x, (pos.y || 0) + 1.45, pos.z), new THREE.Vector3(target.x, 1.3, target.z))) {
+        reportFireteamContact('enemy', ft.id, target.x, target.z, 1.2, nearestAlly);
+      }
+    } else if (ft && ft.contact && dist2(pos.x, pos.z, ft.contact.x, ft.contact.z) < 72 && mpMatch.mode !== 'base_defense') {
+      target = { x: ft.contact.x, z: ft.contact.z };
       engagingHostile = true;
     } else if (mpMatch.mode === 'base_defense') {
       const cp = mpMatch.defense.corePos || { x: 0, z: 0 };
@@ -6694,20 +6957,53 @@ function updateHostile(actor, dt, peersList) {
     actor.stateTimer -= dt;
     if (actor.stateTimer <= 0 && actor.suppressedTimer <= 0.25) {
       actor.crouching = false;
-      if (engagingHostile && dist < engageRange) {
+      if (engagingHostile && actor.hasLos && dist < engageRange) {
         /* Step slightly sideways to peek out of cover & take deliberate aim */
         actor.aiState = 'aiming';
-        actor.aimTimer = rand(0.52, 0.82);
+        actor.aimTimer = rand(0.45, 0.72);
+      } else if (actor.military && engagingHostile && ft && ft.contact && ftRole === 'base_of_fire' && dist < 64) {
+        actor.aiState = 'suppressing';
+        actor.burstLeft = 3 + Math.floor(Math.random() * 2);
+        actor.fireTimer = 0.08;
       } else {
         actor.aiState = 'patrol';
+      }
+    }
+  } else if (actor.military && ftRole === 'cover_retreat' && engagingHostile) {
+    const cov = findCoverPosition(actor, tx, tz, { mode: 'defend', teammates: peersList });
+    if (cov) {
+      actor.coverPos = cov;
+      actor.aiState = 'seeking_cover';
+      actor.stateTimer = 3.2;
+    } else {
+      actor.crouching = true;
+    }
+  } else if (actor.military && actor.aiState === 'suppressing' && engagingHostile) {
+    actor.crouching = true;
+    actor.fireTimer -= dt;
+    if (actor.fireTimer <= 0) {
+      actor.fireTimer = actor.shootCooldown * 1.15;
+      actor.burstLeft--;
+      actor.magAmmo = (actor.magAmmo ?? 12) - 1;
+      actor.recoilKick = 0.85;
+      const from = new THREE.Vector3(pos.x, (pos.y || 0) + 1.12, pos.z);
+      fireSuppressiveBurstShot(actor, from, { x: tx, y: 0, z: tz }, 'player', 0xffb46b);
+      if (actor.magAmmo <= 0) {
+        actor.aiState = 'reloading';
+        actor.reloadTimer = 1.85;
+      } else if (actor.burstLeft <= 0) {
+        actor.aiState = actor.hasLos ? 'aiming' : 'in_cover';
+        actor.aimTimer = rand(0.5, 0.8);
+        actor.stateTimer = rand(0.8, 1.3);
       }
     }
   } else if (engagingHostile && !actor.gangster && actor.hasLos && dist < engageRange) {
     /* Deliberate Take-Aim Sequence BEFORE Firing! */
     if (actor.aiState !== 'aiming' && actor.aiState !== 'firing') {
-      /* Sometimes sprint to nearby hard cover first before engaging */
-      if (dist > 14 && Math.random() < 0.32) {
-        const cov = findCoverPosition(actor, tx, tz);
+      /* Base-of-Fire or exposed troops snap into nearby cover before engaging */
+      const wantCoverChance = actor.military && ftRole === 'base_of_fire' ? 0.62 : 0.34;
+      if (dist > 13 && Math.random() < wantCoverChance) {
+        const cov = findCoverPosition(actor, tx, tz, { mode: 'defend', teammates: peersList });
         if (cov) {
           actor.coverPos = cov;
           actor.aiState = 'seeking_cover';
@@ -6716,8 +7012,8 @@ function updateHostile(actor, dt, peersList) {
       }
       if (actor.aiState !== 'seeking_cover') {
         actor.aiState = 'aiming';
-        actor.aimTimer = rand(0.50, 0.80);
-        actor.crouching = dist < 24 && Math.random() < 0.48;
+        actor.aimTimer = rand(0.45, 0.74);
+        actor.crouching = (dist < 24 || (actor.military && ftRole === 'base_of_fire')) && Math.random() < 0.56;
       }
     }
     if (actor.aiState === 'aiming') {
@@ -6730,7 +7026,7 @@ function updateHostile(actor, dt, peersList) {
       actor.aimTimer -= dt;
       if (actor.aimTimer <= 0) {
         actor.aiState = 'firing';
-        actor.burstLeft = actor.military ? (2 + Math.floor(Math.random() * 2) + (actor.burstBonus || 0)) : 2;
+        actor.burstLeft = actor.military ? ((ftRole === 'base_of_fire' ? 3 : 2) + Math.floor(Math.random() * 2) + (actor.burstBonus || 0)) : 2;
         actor.fireTimer = 0.04;
       }
     } else if (actor.aiState === 'firing') {
@@ -6744,18 +7040,19 @@ function updateHostile(actor, dt, peersList) {
         if (actor.magAmmo <= 0) {
           actor.aiState = 'reloading';
           actor.reloadTimer = 1.85;
-          const cov = findCoverPosition(actor, tx, tz);
+          const cov = findCoverPosition(actor, tx, tz, { mode: 'defend', teammates: peersList });
           if (cov) actor.coverPos = cov;
         } else if (actor.burstLeft <= 0) {
-          /* Seek cover or pause to re-aim between bursts */
-          const cov = Math.random() < 0.58 ? findCoverPosition(actor, tx, tz) : null;
+          /* Seek cover or bound forward/flank between bursts */
+          const covMode = (actor.military && ftRole === 'maneuver') ? 'advance' : 'defend';
+          const cov = Math.random() < 0.65 ? findCoverPosition(actor, tx, tz, { mode: covMode, flankSign: actor.flankSign || (ft ? ft.laneSign : 1), teammates: peersList }) : null;
           if (cov) {
             actor.coverPos = cov;
             actor.aiState = 'seeking_cover';
             actor.stateTimer = 3.2;
           } else {
             actor.aiState = 'aiming';
-            actor.aimTimer = rand(0.60, 1.05);
+            actor.aimTimer = rand(0.55, 0.95);
           }
         }
       }
@@ -6763,20 +7060,35 @@ function updateHostile(actor, dt, peersList) {
   } else {
     actor.aiState = 'patrol';
     actor.crouching = false;
-    const desired = actor.type === 'cop' ? 16 : actor.tacticalRole === 'marksman' ? 28 : 12;
-    let dirX = dx / Math.max(0.001, dist), dirZ = dz / Math.max(0.001, dist);
-    if (actor.military && actor.tacticalRole === 'flanker' && engagingHostile && dist > 14 && dist < 44) {
-      const ang = Math.atan2(dirZ, dirX) + (actor.flankSign || 1) * 0.62;
-      dirX = Math.cos(ang);
-      dirZ = Math.sin(ang);
+    const desired = actor.type === 'cop' ? 16 : actor.tacticalRole === 'marksman' ? 28 : 14;
+    if (actor.military && engagingHostile && ftRole === 'base_of_fire' && ft && ft.contact && dist < 62 && dist > 14) {
+      actor.aiState = 'suppressing';
+      actor.burstLeft = 3 + Math.floor(Math.random() * 2);
+      actor.fireTimer = 0.1;
+    } else if (actor.military && engagingHostile && ftRole === 'maneuver' && (!actor.hasLos || dist > desired + 3)) {
+      const boundMode = (actor.tacticalRole === 'flanker' || (ft && ft.laneSign !== 0)) ? 'flank' : 'advance';
+      const cov = findCoverPosition(actor, tx, tz, { mode: boundMode, flankSign: actor.flankSign || (ft ? ft.laneSign : 1), teammates: peersList });
+      if (cov && dist2(pos.x, pos.z, cov.x, cov.z) > 2.4 && Math.random() < 0.8) {
+        actor.coverPos = cov;
+        actor.aiState = 'seeking_cover';
+        actor.stateTimer = 3.4;
+      }
     }
-    if (!actor.hasLos || dist > desired + 3) {
-      const steered = steerDirectionWhiskers(pos.x, pos.z, dirX, dirZ, 1.7, actor, dist);
-      moveX = steered.x * effSpeed;
-      moveZ = steered.z * effSpeed;
-    } else if (dist < desired - 4) {
-      moveX = -dirX * effSpeed * 0.6;
-      moveZ = -dirZ * effSpeed * 0.6;
+    if (actor.aiState === 'patrol') {
+      let dirX = dx / Math.max(0.001, dist), dirZ = dz / Math.max(0.001, dist);
+      if (actor.military && (actor.tacticalRole === 'flanker' || ftRole === 'maneuver') && engagingHostile && dist > 14 && dist < 48) {
+        const ang = Math.atan2(dirZ, dirX) + (actor.flankSign || (ft ? ft.laneSign : 1) || 1) * 0.62;
+        dirX = Math.cos(ang);
+        dirZ = Math.sin(ang);
+      }
+      if (!actor.hasLos || dist > desired + 3) {
+        const steered = steerDirectionWhiskers(pos.x, pos.z, dirX, dirZ, 1.7, actor, dist);
+        moveX = steered.x * effSpeed;
+        moveZ = steered.z * effSpeed;
+      } else if (dist < desired - 4) {
+        moveX = -dirX * effSpeed * 0.6;
+        moveZ = -dirZ * effSpeed * 0.6;
+      }
     }
   }
 
@@ -6867,7 +7179,8 @@ function hostileShoot(actor, dist) {
   if (!hasLineOfSight(from, to)) return;
   /* Crouching or sliding makes player harder to hit */
   const evasionPenalty = (player.prone ? 0.22 : (player.crouching ? 0.1 : 0)) + (player.slideTimer > 0 ? 0.16 : 0);
-  const hitChance = clamp(actor.accuracy - dist * 0.009 - evasionPenalty, 0.16, 0.7);
+  const supMult = (actor.suppressedTimer || 0) > 0 ? 0.62 : 1.0;
+  const hitChance = clamp((actor.accuracy - dist * 0.009 - evasionPenalty) * supMult, 0.12, 0.7);
   const hit = Math.random() < hitChance;
   if (!hit) {
     to.x += rand(-1.4, 1.4);
@@ -6878,6 +7191,7 @@ function hostileShoot(actor, dist) {
   addImpactFlash(to, actor.type === 'cop' ? 0xaed4ff : 0xffb46b, 0.45);
   spawnParticles(from.x, from.y, from.z, 0xffcf7a, 3, 2.4, 0.15, 4);
   if (actor.type === 'cop') G.sound.policeShot(); else G.sound.shoot('pistol');
+  if (actor.military && G.gameMode === 'bf') suppressTeamNear('player', to.x, to.z, from.x, from.z, 7.5);
   if (hit) {
     const r = Math.random();
     const targetCrouched = ct && ct.actor ? !!ct.actor.crouching : (player.crouching || player.prone);
@@ -7435,6 +7749,7 @@ function tryShoot() {
 
   /* Tactical suppression: bullets landing near NPCs make them flinch, duck & seek cover */
   suppressNearbyHostiles(lastEnd.x, lastEnd.z, player.pos.x, player.pos.z, 9.5);
+  if (G.gameMode === 'bf') reportFireteamContact('player', 0, lastEnd.x, lastEnd.z, lastEnd.y);
 
   if (!hasSilencer) {
     scarePeds(player.pos.x, player.pos.z, 24);
@@ -7588,8 +7903,11 @@ function damageActor(actor, amount, point, headshot = false, part = 'torso') {
     if (headshot) notify('BALLISTICS', 'HEADSHOT — INSTANT KILL', 'money');
     killActor(actor, headshot ? 'headshot' : 'shot');
   } else if (actor.type === 'thug' || actor.type === 'cop') {
+    if (G.gameMode === 'bf' && actor.military) {
+      reportFireteamContact('enemy', getFireteamId(actor), player.pos.x, player.pos.z, player.pos.y + 1.2);
+    }
     /* Wounded combatant immediately breaks off & sprints for nearest hard cover */
-    const cov = findCoverPosition(actor, player.pos.x, player.pos.z);
+    const cov = findCoverPosition(actor, player.pos.x, player.pos.z, { mode: 'defend' });
     if (cov) {
       actor.coverPos = cov;
       actor.aiState = 'seeking_cover';
@@ -11436,6 +11754,7 @@ function updateBattlefield(dt) {
   const pz = activeVehicle ? activeVehicle.z : player.pos.z;
 
   updateElectronicWarfare(dt);
+  updateSquadTactics(dt);
 
   /* Combined-arms NPC Vehicle War (crossroads & heartland) */
   if (mpMatch.mode !== 'base_defense') {
@@ -12188,6 +12507,12 @@ function triggerGamepadRumble(strength = 0.4, durationMs = 100) {
   } catch (e) {}
 }
 
+function getStickDeadzone() {
+  return (typeof player !== 'undefined' && Number.isFinite(player.stickDeadzone))
+    ? clamp(player.stickDeadzone, 0.01, 0.2)
+    : 0.05;
+}
+
 function getGamepadInputValue(gp, binding) {
   if (!binding || !gp) return 0;
   if (binding.kind === 'button') {
@@ -12196,7 +12521,7 @@ function getGamepadInputValue(gp, binding) {
   }
   const axis = gp.axes[binding.index];
   if (typeof axis !== 'number') return 0;
-  return clamp(applyDeadzone(axis, 0.16) * binding.direction, 0, 1);
+  return clamp(applyDeadzone(axis, getStickDeadzone()) * binding.direction, 0, 1);
 }
 
 function gamepadActionValue(action, gp) {
@@ -12532,12 +12857,17 @@ function pollGamepad(dt) {
 
   const menuScreen = activeMenuScreen();
   const menuVisible = !!menuScreen;
-  const lookX = gamepadState.lookX + (isControlDown('lookRight') ? 1 : 0) - (isControlDown('lookLeft') ? 1 : 0);
-  const lookY = gamepadState.lookY + (isControlDown('lookDown') ? 1 : 0) - (isControlDown('lookUp') ? 1 : 0);
-  /* Right stick camera look */
+  const curvedPadX = typeof applyAimResponseCurve === 'function' ? applyAimResponseCurve(gamepadState.lookX, player.aimResponseCurve) : gamepadState.lookX;
+  const curvedPadY = typeof applyAimResponseCurve === 'function' ? applyAimResponseCurve(gamepadState.lookY, player.aimResponseCurve) : gamepadState.lookY;
+  const lookX = curvedPadX + (isControlDown('lookRight') ? 1 : 0) - (isControlDown('lookLeft') ? 1 : 0);
+  const lookY = curvedPadY + (isControlDown('lookDown') ? 1 : 0) - (isControlDown('lookUp') ? 1 : 0);
+  /* Right stick camera look with CoD Response Curve & Aim Slowdown friction inside target bubble */
   if (G.mode === 'playing' && !menuVisible && (Math.abs(lookX) > 0.001 || Math.abs(lookY) > 0.001)) {
     const isAiming = player.aiming || gamepadState.vehAim || isControlDown(activeVehicle ? 'vehicleAim' : 'aim');
-    const lookSpeed = pointer.sensitivity * 2.55 * (isAiming ? 0.58 : 1.0);
+    const slowdown = (!activeVehicle && typeof getCurrentLookSlowdown === 'function')
+      ? getCurrentLookSlowdown(curvedPadX, curvedPadY)
+      : 1.0;
+    const lookSpeed = pointer.sensitivity * 2.55 * (isAiming ? 0.58 : 1.0) * slowdown;
     if (activeVehicle) {
       player.carLookYaw = clamp(player.carLookYaw - lookX * lookSpeed * dt, -2.5, 2.5);
       player.carLookPitch = clamp(player.carLookPitch - lookY * lookSpeed * dt, -0.55, 0.65);
@@ -12619,41 +12949,215 @@ function pollGamepad(dt) {
 /* ============================================================
    Player Movement, Shooter Mechanics & 1P/3P Camera
    ============================================================ */
-function applyAimAssist(dt) {
-  if (G.mode !== 'playing' || activeVehicle) return;
-  if (!player.aimAssistEnabled) return;
-  /* Subtle aim assist: gentle pull when already near target, easy to disengage */
-  const usingPad = gamepadState.lookX !== 0 || gamepadState.lookY !== 0 || gamepadState.fire || gamepadState.aim;
-  const origin = camera.position.clone();
+const AIM_ASSIST_PRESETS = {
+  standard: { id: 'standard', name: 'STANDARD', bubbleRadius: 1.45, innerRadius: 0.42, maxSlowdown: 0.52, raaStrength: 1.0, maxRaaDeg: 18, maxRange: 200 },
+  precision: { id: 'precision', name: 'PRECISION', bubbleRadius: 0.72, innerRadius: 0.34, maxSlowdown: 0.70, raaStrength: 0.12, maxRaaDeg: 4, maxRange: 200 },
+  focusing: { id: 'focusing', name: 'FOCUSING', bubbleRadius: 1.08, innerRadius: 0.38, maxSlowdown: 0.80, raaStrength: 0.15, maxRaaDeg: 5, maxRange: 200 },
+  off: { id: 'off', name: 'OFF', bubbleRadius: 0, innerRadius: 0, maxSlowdown: 0, raaStrength: 0, maxRaaDeg: 0, maxRange: 0 }
+};
+
+const AIM_RESPONSE_CURVES = {
+  standard: { id: 'standard', name: 'STANDARD' },
+  linear: { id: 'linear', name: 'LINEAR' },
+  dynamic: { id: 'dynamic', name: 'DYNAMIC' }
+};
+
+const activeSmokeClouds = [];
+
+function applyAimResponseCurve(val, curveId = 'standard') {
+  const m = clamp(Math.abs(val || 0), 0, 1);
+  if (m === 0) return 0;
+  let curved = m;
+  if (curveId === 'standard') {
+    curved = Math.pow(m, 2.15);
+  } else if (curveId === 'dynamic') {
+    /* Reverse S-curve: crisp initial micro-corrections, flat steady mid-range, full outer ramp */
+    curved = clamp(m + 0.13 * Math.sin(2 * Math.PI * m), 0, 1);
+  }
+  return Math.sign(val) * curved;
+}
+
+function getAimAssistPreset(id = null) {
+  if (player && player.aimAssistEnabled === false && !id) return AIM_ASSIST_PRESETS.off;
+  const key = id || (player && player.aimAssistPreset) || 'standard';
+  return AIM_ASSIST_PRESETS[key] || AIM_ASSIST_PRESETS.standard;
+}
+
+function isRayObscuredBySmoke(origin, targetPos, clouds = activeSmokeClouds) {
+  if (!clouds || !clouds.length) return false;
+  const vx = targetPos.x - origin.x;
+  const vy = targetPos.y - origin.y;
+  const vz = targetPos.z - origin.z;
+  const segLenSq = vx * vx + vy * vy + vz * vz;
+  if (segLenSq < 0.001) return false;
+  for (let i = 0; i < clouds.length; i++) {
+    const c = clouds[i];
+    if (!c || (c.ttl !== undefined && c.ttl <= 0)) continue;
+    const t = clamp(((c.x - origin.x) * vx + ((c.y ?? 1.2) - origin.y) * vy + (c.z - origin.z) * vz) / segLenSq, 0, 1);
+    const px = origin.x + vx * t;
+    const py = origin.y + vy * t;
+    const pz = origin.z + vz * t;
+    const r = c.radius || 4.2;
+    const dSq = (px - c.x) * (px - c.x) + (py - (c.y ?? 1.2)) * (py - (c.y ?? 1.2)) + (pz - c.z) * (pz - c.z);
+    if (dSq <= r * r) return true;
+  }
+  return false;
+}
+
+function evaluateAimAssist({ origin, forward, targets, preset, hasLosFn = null, smokeClouds = activeSmokeClouds }) {
+  if (!preset || preset.id === 'off' || preset.bubbleRadius <= 0 || !targets || !targets.length) {
+    return { target: null, weight: 0, slowdownMult: 1, dist: 0, perpDist: Infinity, targetYaw: 0, targetPitch: 0 };
+  }
+  let best = null;
+  let bestWeight = -1;
+  let bestPerp = Infinity;
+  let bestDist = 0;
+  let bestYaw = 0;
+  let bestPitch = 0;
+
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (!t || t.alive === false) continue;
+    const tp = t.group ? t.group.position : t;
+    const ty = (tp.y || 0) + (t.crouching ? 0.85 : 1.22);
+    const dx = tp.x - origin.x;
+    const dy = ty - origin.y;
+    const dz = tp.z - origin.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1.0 || d > (preset.maxRange || 200)) continue;
+    const ndx = dx / d, ndy = dy / d, ndz = dz / d;
+    const dot = clamp(forward.x * ndx + forward.y * ndy + forward.z * ndz, -1, 1);
+    if (dot <= 0.25) continue;
+    const angle = Math.acos(dot);
+    const perpDist = d * Math.sin(angle);
+    if (perpDist > preset.bubbleRadius) continue;
+
+    const targetPos = { x: tp.x, y: ty, z: tp.z };
+    if (isRayObscuredBySmoke(origin, targetPos, smokeClouds)) continue;
+    if (hasLosFn && !hasLosFn(origin, targetPos)) continue;
+
+    const edgeT = clamp((perpDist - preset.innerRadius) / Math.max(0.01, preset.bubbleRadius - preset.innerRadius), 0, 1);
+    const weight = 1 - edgeT * edgeT * (3 - 2 * edgeT);
+    if (weight > bestWeight || (Math.abs(weight - bestWeight) < 1e-4 && perpDist < bestPerp)) {
+      best = t;
+      bestWeight = weight;
+      bestPerp = perpDist;
+      bestDist = d;
+      bestYaw = Math.atan2(-ndx, -ndz);
+      bestPitch = Math.asin(clamp(ndy, -1, 1));
+    }
+  }
+
+  if (!best) return { target: null, weight: 0, slowdownMult: 1, dist: 0, perpDist: Infinity, targetYaw: 0, targetPitch: 0 };
+  const slowdownMult = clamp(1 - preset.maxSlowdown * bestWeight, 0.15, 1.0);
+  return {
+    target: best,
+    weight: bestWeight,
+    slowdownMult,
+    dist: bestDist,
+    perpDist: bestPerp,
+    targetYaw: bestYaw,
+    targetPitch: bestPitch
+  };
+}
+
+function getAimAssistTargets() {
+  const list = thugs.concat(cops.filter((c) => G.gameMode !== 'bf'));
+  if (G.gameMode === 'bf' && KC.multiplayer && KC.multiplayer.peers) {
+    for (const peer of KC.multiplayer.peers.values()) {
+      if (peer && peer.team !== PLAYER_TEAM) {
+        list.push({ alive: true, crouching: !!peer.crouching, group: { position: { x: peer.x, y: peer.y || 0, z: peer.z } } });
+      }
+    }
+  }
+  return list;
+}
+
+function getCurrentLookSlowdown(stickX, stickY) {
+  if (G.mode !== 'playing' || activeVehicle) return 1.0;
+  if (Math.hypot(stickX || 0, stickY || 0) <= 0.001) return 1.0;
+  const preset = getAimAssistPreset();
+  if (preset.id === 'off' || typeof camera === 'undefined' || !camera) return 1.0;
   const fwd = new THREE.Vector3();
   camera.getWorldDirection(fwd);
-  let best = null, bestAngle = 0.06; /* ~3.4 degrees - only assist when already close */
-  const candidates = thugs.concat(cops.filter((c) => G.gameMode !== 'bf'));
-  for (const t of candidates) {
-    if (!t.alive) continue;
-    const toT = new THREE.Vector3(t.group.position.x - origin.x, 1.1 - origin.y, t.group.position.z - origin.z);
-    const d = toT.length();
-    if (d > 50 || d < 1) continue;
-    const nd = toT.clone().normalize();
-    const ang = Math.acos(clamp(fwd.dot(nd), -1, 1));
-    if (ang < bestAngle) { bestAngle = ang; best = t; }
-  }
-  if (!best) return;
-  const toT = new THREE.Vector3(best.group.position.x - origin.x, 1.1 - origin.y, best.group.position.z - origin.z).normalize();
-  const targetYaw = Math.atan2(-toT.x, -toT.z);
-  const targetPitch = Math.asin(clamp(toT.y, -1, 1));
-  /* Gentle pull: weaker when player is pushing stick away from target */
-  const stickX = gamepadState.lookX;
-  const stickY = gamepadState.lookY;
-  const yawDiff = targetYaw - player.yaw;
-  const pitchDiff = targetPitch - player.pitch;
-  /* If player pushing away from target, reduce assist (allow disengagement) */
-  const pushingAway = (stickX * yawDiff < -0.01) || (stickY * (-pitchDiff) < -0.01);
-  const baseStrength = usingPad ? 0.6 : 0.2;
-  const strength = pushingAway ? baseStrength * 0.15 : baseStrength;
-  const factor = (1 - bestAngle / 0.06) * strength * dt;
-  player.yaw = lerp(player.yaw, targetYaw, clamp(factor, 0, 0.08));
-  player.pitch = lerp(player.pitch, targetPitch, clamp(factor, 0, 0.08));
+  const losCheck = typeof hasLineOfSight === 'function'
+    ? (o, tp) => hasLineOfSight(o, new THREE.Vector3(tp.x, tp.y, tp.z))
+    : null;
+  const ev = evaluateAimAssist({
+    origin: camera.position,
+    forward: fwd,
+    targets: getAimAssistTargets(),
+    preset,
+    hasLosFn: losCheck
+  });
+  return ev.slowdownMult;
+}
+
+function applyAimAssist(dt) {
+  if (G.mode !== 'playing' || activeVehicle) return;
+  const preset = getAimAssistPreset();
+  if (preset.id === 'off' || preset.raaStrength <= 0) return;
+
+  /* CoD Rotational Aim Assist triggers ONLY when left stick movement is active past deadzone */
+  const leftMag = clamp(Math.hypot(gamepadState.moveX || 0, gamepadState.moveY || 0), 0, 1);
+  if (leftMag <= 0.01) return;
+
+  const fwd = new THREE.Vector3();
+  camera.getWorldDirection(fwd);
+  const ev = evaluateAimAssist({
+    origin: camera.position,
+    forward: fwd,
+    targets: getAimAssistTargets(),
+    preset,
+    hasLosFn: (o, tp) => hasLineOfSight(o, new THREE.Vector3(tp.x, tp.y, tp.z))
+  });
+  if (!ev.target) return;
+
+  const rangeScale = ev.dist <= 80 ? 1.0 : clamp(1 - (ev.dist - 80) / 150, 0.25, 1.0);
+  const maxStepRad = (preset.maxRaaDeg * Math.PI / 180) * rangeScale * preset.raaStrength * ev.weight;
+  let yawDiff = Math.atan2(Math.sin(ev.targetYaw - player.yaw), Math.cos(ev.targetYaw - player.yaw));
+  let pitchDiff = ev.targetPitch - player.pitch;
+
+  const stickX = gamepadState.lookX || 0;
+  const stickY = gamepadState.lookY || 0;
+  const pushingAway = (stickX * yawDiff < -0.02) || (stickY * (-pitchDiff) < -0.02);
+  const followAlpha = clamp(1 - Math.exp(-dt * 9.5 * preset.raaStrength * ev.weight * leftMag), 0, 0.28) * (pushingAway ? 0.15 : 1.0);
+
+  const yawStep = clamp(yawDiff * followAlpha, -maxStepRad * dt * 6, maxStepRad * dt * 6);
+  const pitchStep = clamp(pitchDiff * followAlpha, -maxStepRad * dt * 4.5, maxStepRad * dt * 4.5);
+  player.yaw += yawStep;
+  player.pitch = clamp(player.pitch + pitchStep, -1.38, 1.38);
+}
+
+function setAimAssistPreset(id) {
+  const next = AIM_ASSIST_PRESETS[id] ? id : 'standard';
+  player.aimAssistPreset = next;
+  player.aimAssistEnabled = next !== 'off';
+  writeStore('polygone_aim_preset', next);
+  writeStore('poly_aimAssist', player.aimAssistEnabled ? '1' : '0');
+  const sel = $('aim-assist-preset');
+  if (sel) sel.value = next;
+  const btn = $('pause-aimassist-btn');
+  if (btn) btn.textContent = 'AIM ASSIST: ' + AIM_ASSIST_PRESETS[next].name;
+}
+
+function setAimResponseCurve(id) {
+  const next = AIM_RESPONSE_CURVES[id] ? id : 'standard';
+  player.aimResponseCurve = next;
+  writeStore('polygone_aim_curve', next);
+  const sel = $('aim-response-curve');
+  if (sel) sel.value = next;
+}
+
+function setStickDeadzone(value) {
+  const parsed = Number.parseFloat(value);
+  if (!Number.isFinite(parsed)) return;
+  player.stickDeadzone = clamp(parsed, 0.01, 0.2);
+  writeStore('polygone_stick_deadzone', player.stickDeadzone.toFixed(2));
+  const slider = $('stick-deadzone-slider');
+  const output = $('stick-deadzone-value');
+  if (slider) slider.value = player.stickDeadzone.toFixed(2);
+  if (output) output.textContent = player.stickDeadzone.toFixed(2);
 }
 
 function updatePlayer(dt) {
@@ -13166,8 +13670,27 @@ function updateCameraCar(dt) {
   carLight.intensity = VEHICLE_HEADLIGHT_INTENSITY;
 }
 
+/* Real downtown centre the menu camera orbits; falls back to the origin. */
+const POLY_CITY_HUB = { x: 0, z: -30 };
+
 function updateMenuCamera(dt) {
   menuTime += dt;
+  if (city && city.mapData && city.mapData.real) {
+    /* Orbit the real downtown skyline: slow drift over the Power & Light core,
+       with the Missouri riverfront on the far side. */
+    const a = 1.9 + Math.sin(menuTime * 0.032) * 0.22;
+    const r = 190;
+    const cx = POLY_CITY_HUB.x, cz = POLY_CITY_HUB.z;
+    camera.position.set(cx + Math.cos(a) * r, 74 + Math.sin(menuTime * 0.09) * 3.4, cz + Math.sin(a) * r);
+    camera.lookAt(cx, 22, cz);
+    camera.rotation.order = 'YXZ';
+    if (camera.fov !== 64) {
+      camera.fov = 64;
+      camera.updateProjectionMatrix();
+    }
+    carLight.intensity = 0;
+    return;
+  }
   const a = 0.86 + Math.sin(menuTime * 0.035) * 0.14;
   const r = 112;
   camera.position.set(Math.cos(a) * r, 36 + Math.sin(menuTime * 0.11) * 1.6, Math.sin(a) * r);
@@ -13296,6 +13819,48 @@ function buildMinimap() {
     for (const st of (city.mapData.structures || [])) {
       ctx.fillRect((st.x - st.w / 2 + MM_EXTENT) * s, (st.z - st.d / 2 + MM_EXTENT) * s, st.w * s, st.d * s);
     }
+    minimapBase = c;
+    return;
+  }
+
+  if (city.mapData.real) {
+    /* Real Downtown Kansas City minimap: streets, parks, blocks and land. */
+    ctx.fillStyle = '#0a0b10';
+    ctx.fillRect(0, 0, size, size);
+
+    for (const park of (city.mapData.parks || [])) {
+      if (!park.points || park.points.length < 3) continue;
+      ctx.beginPath();
+      park.points.forEach(([x, z], i) => {
+        const px = (x + MM_EXTENT) * s, pz = (z + MM_EXTENT) * s;
+        i === 0 ? ctx.moveTo(px, pz) : ctx.lineTo(px, pz);
+      });
+      ctx.closePath();
+      ctx.fillStyle = park.kind === 'pitch' ? '#1d2f26' : '#16281a';
+      ctx.fill();
+    }
+
+    ctx.lineCap = 'butt';
+    for (const r of (city.mapData.roads || [])) {
+      if (!r.p || r.p.length < 2) continue;
+      ctx.strokeStyle = r.w >= 2.6 ? '#3c4049' : '#2a2d35';
+      ctx.lineWidth = Math.max(1.6, r.w * s);
+      ctx.beginPath();
+      r.p.forEach(([x, z], i) => {
+        const px = (x + MM_EXTENT) * s, pz = (z + MM_EXTENT) * s;
+        i === 0 ? ctx.moveTo(px, pz) : ctx.lineTo(px, pz);
+      });
+      ctx.stroke();
+    }
+
+    for (const b of (city.mapData.buildings || [])) {
+      if (Math.abs(b.x) > MM_EXTENT || Math.abs(b.z) > MM_EXTENT) continue;
+      const w = Math.max(1.2, b.w * s), d = Math.max(1.2, b.d * s);
+      const alpha = Math.min(1, 0.28 + b.h / 40);
+      ctx.fillStyle = b.name ? 'rgba(150,168,190,' + alpha.toFixed(2) + ')' : 'rgba(84,92,106,' + alpha.toFixed(2) + ')';
+      ctx.fillRect((b.x - b.w / 2 + MM_EXTENT) * s, (b.z - b.d / 2 + MM_EXTENT) * s, w, d);
+    }
+
     minimapBase = c;
     return;
   }
@@ -14048,6 +14613,7 @@ function startGame() {
     state.stoppingPowerCooldown = 0;
     clearThugs();
     clearAllies();
+    resetSquadBoard();
     prepareBattlefieldTeams();
     initMultiplayerModeState();
     if (mpMatch.mode !== 'base_defense') spawnBattlefieldEnemies();
@@ -14554,6 +15120,7 @@ function toMenu() {
   clearThugs();
   clearAllies();
   clearMultiplayerModeObjects();
+  resetSquadBoard();
   activeBullets.length = 0;
   state.stoppingPowerAmmo = 0;
   state.stoppingPowerCooldown = 0;
@@ -14680,7 +15247,7 @@ function wireCharacterModal() {
     renderPreview();
   };
   const syncAppearance = () => {
-    if ($('char-callsign')) $('char-callsign').value = cfg.callsign || 'OUTLAW_26';
+    if ($('char-callsign')) $('char-callsign').value = cfg.callsign || 'Rookie';
     if ($('char-skin-val')) $('char-skin-val').textContent = (O.skins[cfg.skinIdx] || O.skins[0]).name;
     if ($('char-hair-val')) $('char-hair-val').textContent = (O.hairStyles.find((h) => h.id === cfg.hairStyle) || O.hairStyles[0]).label;
     if ($('char-haircol-val')) $('char-haircol-val').textContent = (O.hairColors[cfg.hairColorIdx] || O.hairColors[0]).name;
@@ -14691,7 +15258,7 @@ function wireCharacterModal() {
     if ($('char-acc-val')) $('char-acc-val').textContent = (O.accessories.find((a) => a.id === cfg.accessory) || O.accessories[0]).label;
     $('char-camo-val').textContent = (O.militaryPatterns.find(item => item.id === cfg.militaryPattern) || O.militaryPatterns[0]).label;
     $('military-pattern-row').classList.toggle('hidden', G.gameMode !== 'bf');
-    $('char-preview-tag').textContent = cfg.callsign || 'OUTLAW_26';
+    $('char-preview-tag').textContent = cfg.callsign || 'Rookie';
   };
   const syncWeapon = () => {
     const index = selectedWeapon();
@@ -14845,7 +15412,7 @@ function wireCharacterModal() {
   if ($('char-callsign')) {
     $('char-callsign').addEventListener('input', (e) => {
       e.target.value = e.target.value.toUpperCase().slice(0, 14);
-      cfg.callsign = e.target.value.trim() || 'OUTLAW_26';
+      cfg.callsign = e.target.value.trim() || 'Rookie';
       $('char-preview-tag').textContent = cfg.callsign;
       KC.saveCharConfig(cfg);
     });
@@ -15557,16 +16124,38 @@ function wireUI() {
       }
     });
   }
-  /* Aim assist toggle */
+  /* Aim assist preset, response curve & deadzone controls */
+  const aimOrder = ['standard', 'precision', 'focusing', 'off'];
+  const savedLegacyAim = readStore('poly_aimAssist', '1') === '1';
+  const savedPreset = readStore('polygone_aim_preset', savedLegacyAim ? 'standard' : 'off');
+  setAimAssistPreset(savedPreset);
+  setAimResponseCurve(readStore('polygone_aim_curve', 'standard'));
+  setStickDeadzone(readStore('polygone_stick_deadzone', '0.05'));
+
+  const aimPresetSelect = $('aim-assist-preset');
+  if (aimPresetSelect) {
+    aimPresetSelect.addEventListener('change', (e) => {
+      setAimAssistPreset(e.target.value);
+      G.sound.ui();
+    });
+  }
+  const aimCurveSelect = $('aim-response-curve');
+  if (aimCurveSelect) {
+    aimCurveSelect.addEventListener('change', (e) => {
+      setAimResponseCurve(e.target.value);
+      G.sound.ui();
+    });
+  }
+  const deadzoneSlider = $('stick-deadzone-slider');
+  if (deadzoneSlider) {
+    deadzoneSlider.addEventListener('input', (e) => setStickDeadzone(e.target.value));
+  }
   const aimBtn = $('pause-aimassist-btn');
   if (aimBtn) {
-    const saved = readStore('poly_aimAssist', '1') === '1';
-    player.aimAssistEnabled = saved;
-    aimBtn.textContent = 'AIM ASSIST: ' + (saved ? 'ON' : 'OFF');
     aimBtn.addEventListener('click', () => {
-      player.aimAssistEnabled = !player.aimAssistEnabled;
-      writeStore('poly_aimAssist', player.aimAssistEnabled ? '1' : '0');
-      aimBtn.textContent = 'AIM ASSIST: ' + (player.aimAssistEnabled ? 'ON' : 'OFF');
+      const idx = aimOrder.indexOf(player.aimAssistPreset);
+      const next = aimOrder[(idx + 1) % aimOrder.length];
+      setAimAssistPreset(next);
       G.sound.ui();
     });
   }
@@ -16148,6 +16737,7 @@ function teardownWorld() {
   clearThugs();
   clearAllies();
   clearMultiplayerModeObjects();
+  resetSquadBoard();
   activeBullets.length = 0;
   state.stoppingPowerAmmo = 0;
   state.stoppingPowerCooldown = 0;
@@ -16359,7 +16949,12 @@ function init() {
   writeStore('poly_mpMap', mpMapId);
   G.mpMode = (KC.getMpMode ? KC.getMpMode(readStore('poly_mpMode', KC.DEFAULT_MP_MODE || 'conquest')).id : 'conquest');
   rpRole = readStore('poly_rpRole', 'runner');
-  player.aimAssistEnabled = readStore('poly_aimAssist', '1') === '1';
+  const legacyAim = readStore('poly_aimAssist', '1') === '1';
+  player.aimAssistPreset = readStore('polygone_aim_preset', legacyAim ? 'standard' : 'off');
+  player.aimAssistEnabled = player.aimAssistPreset !== 'off';
+  player.aimResponseCurve = readStore('polygone_aim_curve', 'standard');
+  const storedDz = Number.parseFloat(readStore('polygone_stick_deadzone', '0.05'));
+  player.stickDeadzone = Number.isFinite(storedDz) ? clamp(storedDz, 0.01, 0.2) : 0.05;
   const storedBest = parseInt(readStore('polygone_best', '0'), 10);
   state.bestCash = Number.isFinite(storedBest) ? storedBest : 0;
   const storedMuted = readStore('polygone_muted', '0') === '1';
@@ -16535,6 +17130,20 @@ window.POLYGONE = {
   activateStoppingPower,
   applyRemoteHit,
   activeBullets,
+  AIM_ASSIST_PRESETS,
+  AIM_RESPONSE_CURVES,
+  applyAimResponseCurve,
+  evaluateAimAssist,
+  setAimAssistPreset,
+  setAimResponseCurve,
+  setStickDeadzone,
+  activeSmokeClouds,
+  squadBoard,
+  getFireteam,
+  assignFireteamRole,
+  reportFireteamContact,
+  suppressTeamNear,
+  findCoverPosition,
   loadCampaignSave,
   saveCampaignProgress,
   clearCampaignSave,
