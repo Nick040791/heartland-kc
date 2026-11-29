@@ -2945,16 +2945,15 @@ function rebuildPlayerRig() {
 function makePerson(opts = {}) {
   const type = opts.type || 'ped';
   const role = opts.role || (type === 'ped' ? KC.pick(['citizen', 'office', 'fan', 'bbq', 'worker', 'hipster', 'shopper']) : type);
-  const group = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: opts.skin ?? KC.pick(SKIN_TONES), roughness: 0.9, flatShading: true });
-
   const isMilitary = !!opts.military || type === 'ally';
   /* Roleplay city NPCs are built on the articulated Battlefield character rig,
      dressed casually (hoodies, bombers, suits, jerseys, street tees). Soldiers
-     keep the cheaper military proxy. */
+     keep the cheaper military proxy. Bail out before allocating the proxy parts. */
   if (!isMilitary && KC.buildCivilianMesh) {
     return KC.buildCivilianMesh({ ...opts, type, role });
   }
+  const group = new THREE.Group();
+  const skin = new THREE.MeshStandardMaterial({ color: opts.skin ?? KC.pick(SKIN_TONES), roughness: 0.9, flatShading: true });
   const isFriendly = type === 'ally' || opts.team === 'player' || opts.team === PLAYER_TEAM;
   const isBlueFaction = opts.team === 'player' || opts.team === 'blue' || (type === 'ally' && PLAYER_TEAM === 'blue');
 
@@ -4882,17 +4881,36 @@ function updateCars(dt) {
 
       const probeDist = 3.0 + Math.abs(car.speed) * 0.55;
       let targetSpeed = car.trafficSpeed;
-      if (carProbeBlocked(car, car.heading, probeDist)) {
+      /* Probe at ~7Hz per car (staggered) instead of every frame: 11 whisker
+         casts x every traffic car x 60fps is the expensive part. */
+      car.probeTimer = (car.probeTimer || 0) - dt;
+      if (car.probeTimer <= 0) {
+        car.probeTimer = 0.12 + (i % 6) * 0.02;
         let detour = null;
-        for (const off of [0.45, -0.45, 0.85, -0.85, 1.3, -1.3, 1.85, -1.85, 2.5, -2.5]) {
-          if (!carProbeBlocked(car, wrapAngleRad(car.heading + off), probeDist * 0.7)) { detour = off; break; }
+        if (carProbeBlocked(car, car.heading, probeDist)) {
+          for (const off of [0.45, -0.45, 0.85, -0.85, 1.3, -1.3, 1.85, -1.85, 2.5, -2.5]) {
+            if (!carProbeBlocked(car, wrapAngleRad(car.heading + off), probeDist * 0.7)) { detour = off; break; }
+          }
+          if (detour === null) detour = 'stop';
         }
-        if (detour !== null) {
-          car.heading = wrapAngleRad(car.heading + clamp(detour, -1, 1) * dt * 1.8);
-          targetSpeed *= 0.45;
-        } else {
-          targetSpeed = 0;
+        if (detour === null) {
+          /* Civilians stepping into the road: brake instead of driving through them */
+          const ax = car.x - Math.sin(car.heading) * probeDist * 0.8;
+          const az = car.z - Math.cos(car.heading) * probeDist * 0.8;
+          for (const ped of peds) {
+            if (!ped.alive) continue;
+            const dx = ped.group.position.x - ax;
+            const dz = ped.group.position.z - az;
+            if (dx * dx + dz * dz < 3.2 * 3.2) { detour = 'stop'; break; }
+          }
         }
+        car.probeDetour = detour;
+      }
+      if (car.probeDetour === 'stop') {
+        targetSpeed = 0;
+      } else if (car.probeDetour != null) {
+        car.heading = wrapAngleRad(car.heading + clamp(car.probeDetour, -1, 1) * dt * 1.8);
+        targetSpeed *= 0.45;
       } else if (blocked) {
         targetSpeed = 0;
       } else {
@@ -14260,6 +14278,7 @@ function teardownWorld() {
   boats.length = 0;
   carHitMeshes.length = 0;
   disposeWorldRoot();
+  if (KC.clearCivilianMaterialCache) KC.clearCivilianMaterialCache();
   const disposed = new Set();
   for (const group of bodies) {
     scene.remove(group);

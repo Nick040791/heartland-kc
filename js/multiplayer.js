@@ -1183,18 +1183,49 @@
   function nearestColorIndex(list, hex) {
     if (hex == null) return -1;
     const target = new THREE.Color(hex);
+    const targetL = target.getHSL({ h: 0, s: 0, l: 0 }).l;
     let best = 0;
     let bestD = Infinity;
     for (let i = 0; i < list.length; i++) {
-      const d = new THREE.Color(list[i].hex).getHSL({}).l - target.getHSL({}).l;
-      const dr = new THREE.Color(list[i].hex).r - target.r;
-      const dg = new THREE.Color(list[i].hex).g - target.g;
-      const db = new THREE.Color(list[i].hex).b - target.b;
-      const dist = dr * dr + dg * dg + db * db + d * d;
+      const c = new THREE.Color(list[i].hex);
+      const dr = c.r - target.r;
+      const dg = c.g - target.g;
+      const db = c.b - target.b;
+      const dl = c.getHSL({ h: 0, s: 0, l: 0 }).l - targetL;
+      const dist = dr * dr + dg * dg + db * db + dl * dl;
       if (dist < bestD) { bestD = dist; best = i; }
     }
     return best;
   }
+
+  /* One shared material per unique finish across every city NPC: a crowd of 90
+     otherwise allocates thousands of identical MeshStandardMaterials. */
+  const civilianMaterialCache = new Map();
+  function shareCivilianMaterial(material) {
+    if (!material || !material.isMeshStandardMaterial) return material;
+    const key = [
+      material.color ? material.color.getHex() : 0,
+      material.emissive ? material.emissive.getHex() : 0,
+      (material.emissiveIntensity || 0).toFixed(2),
+      (material.roughness || 0).toFixed(2),
+      (material.metalness || 0).toFixed(2),
+      material.flatShading ? 1 : 0,
+      material.map ? material.map.uuid : '-',
+      material.bumpMap ? material.bumpMap.uuid : '-'
+    ].join('|');
+    const cached = civilianMaterialCache.get(key);
+    if (cached) {
+      material.dispose();
+      return cached;
+    }
+    civilianMaterialCache.set(key, material);
+    return material;
+  }
+
+  /* World teardown disposes every NPC material, so drop the shared cache too */
+  KC.clearCivilianMaterialCache = function () {
+    civilianMaterialCache.clear();
+  };
 
   KC.buildCivilianMesh = function (opts = {}) {
     const O = KC.CHAR_OPTIONS;
@@ -1228,9 +1259,11 @@
 
     const cfg = {
       callsign: '',
-      skinIdx: opts.skinIdx != null ? opts.skinIdx : KC.randInt(0, O.skins.length - 1),
+      skinIdx: opts.skinIdx != null ? opts.skinIdx
+        : (opts.skin != null ? Math.max(0, nearestColorIndex(O.skins, opts.skin)) : KC.randInt(0, O.skins.length - 1)),
       hairStyle: opts.hairStyle || (isLaw ? 'cap' : KC.pick(CIVILIAN_HEADWEAR)),
-      hairColorIdx: opts.hairColorIdx != null ? opts.hairColorIdx : KC.randInt(0, O.hairColors.length - 1),
+      hairColorIdx: opts.hairColorIdx != null ? opts.hairColorIdx
+        : (opts.hair != null ? Math.max(0, nearestColorIndex(O.hairColors, opts.hair)) : KC.randInt(0, O.hairColors.length - 1)),
       outfit,
       shirtColorIdx: Math.max(0, nearestColorIndex(O.shirtColors, shirtHex)),
       accentColorIdx: KC.randInt(0, O.accentColors.length - 1),
@@ -1293,6 +1326,13 @@
       rig.group.add(lp);
       limbProxies.push(lp);
     }
+
+    /* Share finishes across the crowd before collecting the material list */
+    rig.group.traverse((o) => {
+      if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+      if (o === bodyProxy || o === headProxy || limbProxies.includes(o)) return;
+      o.material = shareCivilianMaterial(o.material);
+    });
 
     const mats = [];
     rig.group.traverse((o) => {
