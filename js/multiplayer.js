@@ -1866,10 +1866,13 @@
       const name = String(session.name || '').trim().slice(0, 32);
       if (!room || !name || (session.mode !== 'bf' && session.mode !== 'gtb')) return;
       const teams = session.teams || {};
+      const validMpModes = ['tdm', 'ctf', 'conquest', 'base_defense'];
+      const mpMode = validMpModes.includes(session.mpMode) ? session.mpMode : 'conquest';
       this.peerSessions.set(room, {
         room,
         name,
         mode: session.mode,
+        mpMode,
         map: session.map || null,
         host: String(session.host || 'PLAYER').slice(0, 14),
         ownerId: String(session.ownerId || ''),
@@ -2267,7 +2270,7 @@
       return (prefix + '-' + Math.random().toString(36).slice(2, 6).toUpperCase()).slice(0, 12);
     }
 
-    hostSession(name, mode, team = 'blue', mapId = null) {
+    hostSession(name, mode, team = 'blue', mapId = null, mpMode = 'conquest') {
       this.leaveSession();
       const sessionName = String(name || '').trim().slice(0, 32);
       if (!sessionName) throw new Error('Enter a session name before starting.');
@@ -2277,7 +2280,8 @@
       this.session = {
         name: sessionName,
         mode,
-        map: mode === 'bf' ? (mapId || (window.KC && KC.DEFAULT_BF_MAP) || 'heartland') : null,
+        mpMode: mpMode || 'conquest',
+        map: mapId || (mode === 'bf' ? ((window.KC && KC.DEFAULT_BF_MAP) || 'heartland') : 'gtb'),
         room,
         ownerId: this.clientId,
         host: KC.charConfig.callsign || 'PLAYER',
@@ -2299,9 +2303,15 @@
       this.sessionTeam = team === 'red' ? 'red' : 'blue';
       this.session = { ...session };
       this.sessionHost = false;
-      /* Match the host's theatre before the match starts */
-      if (session.mode === 'bf' && session.map && window.POLYGONE && window.POLYGONE.applyBfMap) {
+      /* Match the host's map & multiplayer game mode before the match starts */
+      const targetMap = session.map || (session.mode === 'gtb' ? 'gtb' : 'heartland');
+      if (window.POLYGONE && window.POLYGONE.selectMultiplayerMap) {
+        window.POLYGONE.selectMultiplayerMap(targetMap);
+      } else if (session.mode === 'bf' && session.map && window.POLYGONE && window.POLYGONE.applyBfMap) {
         window.POLYGONE.applyBfMap(session.map);
+      }
+      if (session.mpMode && window.POLYGONE && window.POLYGONE.setMpMode) {
+        window.POLYGONE.setMpMode(session.mpMode);
       }
       this.joinRoom(session.room, { preserveSession: true });
       this._send({
@@ -2309,6 +2319,7 @@
         char: KC.charConfig,
         team: this.sessionTeam,
         gameMode: session.mode,
+        mpMode: session.mpMode || 'conquest',
         map: session.map || null,
         sessionName: session.name
       });

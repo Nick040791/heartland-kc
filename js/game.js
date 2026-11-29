@@ -691,9 +691,53 @@ function formatControlKey(code) {
   return code.toUpperCase();
 }
 
-function formatControlPad(binding) {
+let controllerLayoutPref = 'auto';
+try {
+  const savedPadLayout = localStorage.getItem('polygone_pad_prompts');
+  if (savedPadLayout === 'auto' || savedPadLayout === 'xinput' || savedPadLayout === 'playstation') {
+    controllerLayoutPref = savedPadLayout;
+  }
+} catch (err) {}
+
+function getActiveControllerLayout() {
+  if (controllerLayoutPref === 'xinput' || controllerLayoutPref === 'playstation') return controllerLayoutPref;
+  return state && state.gamepadProfile === 'playstation' ? 'playstation' : 'xinput';
+}
+
+function setControllerLayoutPref(pref) {
+  controllerLayoutPref = (pref === 'xinput' || pref === 'playstation') ? pref : 'auto';
+  try { localStorage.setItem('polygone_pad_prompts', controllerLayoutPref); } catch (err) {}
+  syncControllerPromptUI();
+  if ($('controls-modal') && !$('controls-modal').classList.contains('hidden')) renderControlSettings();
+  updateHUD();
+}
+
+function syncControllerPromptUI() {
+  const layout = getActiveControllerLayout();
+  const isPS = layout === 'playstation';
+  const select = $('controller-layout');
+  if (select && select.value !== controllerLayoutPref) select.value = controllerLayoutPref;
+  const padEl = $('hud-gamepad');
+  if (padEl) padEl.textContent = isPS ? '🎮 PLAYSTATION' : '🎮 XINPUT';
+  const modeHint = $('mode-control-hint');
+  if (modeHint) {
+    modeHint.textContent = isPS
+      ? 'NAVIGATE WITH MOUSE, ARROWS + ENTER, OR PLAYSTATION D-PAD / STICK + ✕ CONFIRM · ○ BACK'
+      : 'NAVIGATE WITH MOUSE, ARROWS + ENTER, OR D-PAD / STICK + CONFIRM (A / ✕ · B / ○)';
+  }
+  const campHint = $('campaign-control-hint');
+  if (campHint) {
+    campHint.textContent = isPS
+      ? 'MOUSE + KEYBOARD · PLAYSTATION (✕ CONFIRM · ○ BACK)'
+      : 'MOUSE + KEYBOARD · XINPUT (A/B) · PLAYSTATION (✕/○)';
+  }
+}
+
+function formatControlPad(binding, layout = getActiveControllerLayout()) {
   if (!binding) return 'UNBOUND';
-  const buttons = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D-PAD ↑', 'D-PAD ↓', 'D-PAD ←', 'D-PAD →'];
+  const buttons = layout === 'playstation'
+    ? ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'SHARE', 'OPTIONS', 'L3', 'R3', 'D-PAD ↑', 'D-PAD ↓', 'D-PAD ←', 'D-PAD →']
+    : ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'L3', 'R3', 'D-PAD ↑', 'D-PAD ↓', 'D-PAD ←', 'D-PAD →'];
   const modifier = binding.modifier === undefined ? '' : `${buttons[binding.modifier] || `BUTTON ${binding.modifier + 1}`} + `;
   if (binding.kind === 'axis') {
     const axis = ['LS X', 'LS Y', 'RS X', 'RS Y', 'AXIS 5', 'AXIS 6', 'AXIS 7', 'AXIS 8'][binding.index] || `AXIS ${binding.index + 1}`;
@@ -750,6 +794,7 @@ function openControlsModal() {
   pendingControlCapture = null;
   modal.classList.remove('hidden');
   menuFocusScreen = null;
+  syncControllerPromptUI();
   renderControlSettings();
   focusMenuDefault(modal);
   G.sound.ui();
@@ -760,7 +805,7 @@ function closeControlsModal() {
   if (!modal) return;
   modal.classList.add('hidden');
   pendingControlCapture = null;
-  if (controlsReturnFocus && controlsReturnFocus.isConnected) controlsReturnFocus.focus({ preventScroll: true });
+  if (controlsReturnFocus && controlsReturnFocus.isConnected) focusMenuElement(controlsReturnFocus);
   controlsReturnFocus = null;
   menuFocusScreen = activeMenuScreen();
   G.sound.ui();
@@ -806,6 +851,7 @@ function setCameraFov(value) {
 
 const G = {
   gameMode: 'gtb',
+  mpMode: 'conquest',
   mode: 'menu',
   sound: new SoundEngine(),
   city: null,
@@ -1034,7 +1080,8 @@ const state = {
   bestCash: 0,
   firing: false,
   gamepadConnected: false,
-   gamepadName: '',
+  gamepadName: '',
+  gamepadProfile: 'xinput',
   contract: {
     number: 1,
     reward: 1200,
@@ -1435,6 +1482,11 @@ function syncWorldSettingsUI() {
   setTxt('world-weather-mode-val', wmObj.label);
   setTxt('world-start-time-val', formatClock(worldSettings.startTimeMinutes));
   if ($('world-start-time-slider')) $('world-start-time-slider').value = String(Math.round(worldSettings.startTimeMinutes));
+
+  setTxt('mp-dn-mode-val', dnObj.label);
+  setTxt('mp-weather-mode-val', wmObj.label);
+  setTxt('mp-start-time-val', formatClock(worldSettings.startTimeMinutes));
+  if ($('mp-start-time-slider')) $('mp-start-time-slider').value = String(Math.round(worldSettings.startTimeMinutes));
 
   setTxt('pause-dn-mode-val', dnObj.label);
   setTxt('pause-weather-mode-val', wmObj.label);
@@ -9973,6 +10025,11 @@ function nextContract() {
 function updateBattlefieldHUD() {
   const bar = $('bf-hud-bar');
   if (bar) bar.classList.toggle('hidden', G.gameMode !== 'bf' || G.mode === 'menu');
+  const modeBadge = $('bf-mode-badge');
+  if (modeBadge) {
+    const modeInfo = KC.getMpMode ? KC.getMpMode(G.mpMode) : { shortName: 'CONQUEST' };
+    modeBadge.textContent = modeInfo.shortName || 'CONQUEST';
+  }
   if (G.gameMode !== 'bf') return;
   const bNum = $('bf-blue-tickets'), rNum = $('bf-red-tickets');
   const bBar = $('bf-blue-bar'), rBar = $('bf-red-bar');
@@ -10751,7 +10808,7 @@ function updateWanted(dt) {
 }
 
 /* ============================================================
-   XInput Controller (Gamepad API) Polling & Haptic Rumble
+   XInput & PlayStation Controller (Gamepad API) Polling & Haptics
    ============================================================ */
 const gamepadState = {
   moveX: 0,
@@ -10771,12 +10828,69 @@ const gamepadState = {
   vehAim: false,
   vehFire: false,
   prevButtons: new Array(32).fill(false),
+  prevTouchpad: false,
   previousActions: Object.create(null)
 };
 let pendingControlCapture = null;
 let controlsReturnFocus = null;
 let menuFocusScreen = null;
 let menuNavigationRepeat = 0;
+
+function detectGamepadProfile(gp) {
+  if (!gp || !gp.id) return 'xinput';
+  return /playstation|dualshock|dualsense|sony|054c|wireless controller/i.test(gp.id) ? 'playstation' : 'xinput';
+}
+
+/* Normalize raw non-standard Linux/Firefox DualShock 4 & DualSense reports into
+   standard 16-button, 4-axis layout so XInput & PlayStation work identically. */
+function normalizeGamepad(gp) {
+  if (!gp || gp.mapping === 'standard' || detectGamepadProfile(gp) !== 'playstation') return gp;
+  if (!gp.axes || gp.axes.length < 6) return gp;
+  const rawBtns = gp.buttons || [];
+  const rawAxes = gp.axes;
+  const btn = (idx) => {
+    const b = rawBtns[idx];
+    return b ? { value: typeof b.value === 'number' ? b.value : (b.pressed ? 1 : 0), pressed: !!b.pressed } : { value: 0, pressed: false };
+  };
+  const triggerAxis = (axisIdx, btnIdx) => {
+    const b = btn(btnIdx);
+    const a = typeof rawAxes[axisIdx] === 'number' ? clamp((rawAxes[axisIdx] + 1) * 0.5, 0, 1) : 0;
+    const val = Math.max(b.value, a);
+    return { value: val, pressed: val > 0.55 || b.pressed };
+  };
+  const dpadX = typeof rawAxes[6] === 'number' ? rawAxes[6] : 0;
+  const dpadY = typeof rawAxes[7] === 'number' ? rawAxes[7] : 0;
+  const dpadBtn = (cond) => ({ value: cond ? 1 : 0, pressed: !!cond });
+  const buttons = [
+    btn(0), // Cross -> 0 (A)
+    btn(1), // Circle -> 1 (B)
+    btn(3), // Square -> 2 (X)
+    btn(2), // Triangle -> 3 (Y)
+    btn(4), // L1 -> 4 (LB)
+    btn(5), // R1 -> 5 (RB)
+    triggerAxis(2, 6), // L2 -> 6 (LT)
+    triggerAxis(5, 7), // R2 -> 7 (RT)
+    btn(8), // Share -> 8 (Back)
+    btn(9), // Options -> 9 (Start)
+    btn(11), // L3 -> 10
+    btn(12), // R3 -> 11
+    dpadBtn(dpadY < -0.5 || btn(14).pressed), // D-Pad Up -> 12
+    dpadBtn(dpadY > 0.5 || btn(15).pressed),  // D-Pad Down -> 13
+    dpadBtn(dpadX < -0.5 || btn(16).pressed), // D-Pad Left -> 14
+    dpadBtn(dpadX > 0.5 || btn(17).pressed)   // D-Pad Right -> 15
+  ];
+  for (let i = 16; i < rawBtns.length; i++) buttons.push(btn(i));
+  return {
+    id: gp.id,
+    index: gp.index,
+    connected: gp.connected,
+    mapping: 'standard',
+    axes: [rawAxes[0] || 0, rawAxes[1] || 0, rawAxes[3] || 0, rawAxes[4] || 0],
+    buttons,
+    vibrationActuator: gp.vibrationActuator,
+    hapticActuators: gp.hapticActuators
+  };
+}
 
 function applyDeadzone(val, dz = 0.16) {
   if (Math.abs(val) < dz) return 0;
@@ -10789,13 +10903,18 @@ function triggerGamepadRumble(strength = 0.4, durationMs = 100) {
     const pads = navigator.getGamepads();
     for (let i = 0; i < pads.length; i++) {
       const gp = pads[i];
-      if (gp && gp.vibrationActuator && gp.vibrationActuator.playEffect) {
+      if (!gp) continue;
+      if (gp.vibrationActuator && gp.vibrationActuator.playEffect) {
         gp.vibrationActuator.playEffect('dual-rumble', {
           startDelay: 0,
           duration: durationMs,
           weakMagnitude: clamp(strength, 0, 1),
           strongMagnitude: clamp(strength * 0.85, 0, 1)
         }).catch(() => {});
+        break;
+      }
+      if (gp.hapticActuators && gp.hapticActuators[0] && gp.hapticActuators[0].pulse) {
+        gp.hapticActuators[0].pulse(clamp(strength, 0, 1), durationMs);
         break;
       }
     }
@@ -10901,12 +11020,16 @@ function focusMenuElement(element) {
 
 function focusMenuDefault(screen) {
   const preferredIds = {
-    'mode-screen': 'mode-pick-gtb',
+    'mode-screen': (typeof lastTopMenuCardId === 'string' && lastTopMenuCardId) ? lastTopMenuCardId : 'menu-pick-campaign',
+    'campaign-screen': 'campaign-continue-btn',
     'start-screen': 'start-btn',
     'pause-screen': 'resume-btn',
     'death-screen': 'respawn-btn'
   };
-  const preferred = preferredIds[screen.id] ? $(preferredIds[screen.id]) : null;
+  let preferred = preferredIds[screen.id] ? $(preferredIds[screen.id]) : null;
+  if (preferred && preferred.disabled && screen.id === 'campaign-screen') {
+    preferred = $('campaign-new-btn');
+  }
   const controls = menuFocusables(screen);
   focusMenuElement(preferred && controls.includes(preferred) ? preferred : controls[0]);
 }
@@ -10934,6 +11057,19 @@ function adjustMenuControl(direction) {
     element.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
+  if (element && element.closest) {
+    const row = element.closest('.char-selector');
+    if (row) {
+      const btns = row.querySelectorAll('.mini-btn');
+      if (btns.length >= 2) {
+        const targetBtn = direction < 0 ? btns[0] : btns[btns.length - 1];
+        if (targetBtn && typeof targetBtn.click === 'function') {
+          targetBtn.click();
+          return true;
+        }
+      }
+    }
+  }
   return false;
 }
 
@@ -10958,12 +11094,12 @@ function backOutOfMenu() {
     toggleRPMenu();
   } else if (screen.id === 'pause-screen') {
     resumeGame();
+  } else if (screen.id === 'campaign-screen') {
+    if (typeof showModeSelectScreen === 'function') showModeSelectScreen(true, 'campaign');
   } else if (screen.id === 'start-screen') {
-    /* Back out of the menu to the GTB / Battlefield landing screen. */
-    showModeSelectScreen(true);
+    if (typeof showModeSelectScreen === 'function') showModeSelectScreen(true, 'multiplayer');
   } else if (screen.id === 'mode-screen') {
-    /* The landing screen is a hard gate: a mode must be picked before the
-       game menu (and therefore a session) can be reached. */
+    /* Top-level main menu */
     return false;
   } else if (screen.id === 'death-screen' || screen.id === 'spawn-select') {
     toMenu();
@@ -11022,22 +11158,41 @@ function updateGamepadMenu(dt, gp, screen = activeMenuScreen()) {
     focusMenuDefault(screen);
   }
 
+  /* Customizer extras: LB/L1 & RB/R1 switch tabs, Right Stick rotates 3D character preview */
+  if (screen.id === 'char-modal' && gp && gp.buttons) {
+    if (typeof screen._cycleTab === 'function') {
+      const lbNow = !!(gp.buttons[4] && gp.buttons[4].pressed);
+      const rbNow = !!(gp.buttons[5] && gp.buttons[5].pressed);
+      const lbPrev = !!(gamepadState.prevButtons && gamepadState.prevButtons[4]);
+      const rbPrev = !!(gamepadState.prevButtons && gamepadState.prevButtons[5]);
+      if (lbNow && !lbPrev) screen._cycleTab(-1);
+      else if (rbNow && !rbPrev) screen._cycleTab(1);
+    }
+    if (typeof screen._rotatePreview === 'function' && Math.abs(gamepadState.lookX) > 0.05) {
+      screen._rotatePreview(gamepadState.lookX * 2.6 * dt);
+    }
+  }
+
   const up = gamepadActionPressed('uiUp', gp) || gamepadState.moveY > 0.65;
   const down = gamepadActionPressed('uiDown', gp) || gamepadState.moveY < -0.65;
   const left = gamepadActionPressed('uiLeft', gp) || gamepadState.moveX < -0.65;
   const right = gamepadActionPressed('uiRight', gp) || gamepadState.moveX > 0.65;
-  menuNavigationRepeat = Math.max(0, menuNavigationRepeat - dt);
-  if (menuNavigationRepeat === 0) {
-    if (up) {
-      moveMenuFocus(-1, screen);
-      menuNavigationRepeat = 0.22;
-    } else if (down) {
-      moveMenuFocus(1, screen);
-      menuNavigationRepeat = 0.22;
-    } else if (left || right) {
-      const direction = left ? -1 : 1;
-      if (!adjustMenuControl(direction)) moveMenuFocus(direction, screen);
-      menuNavigationRepeat = 0.22;
+  if (!up && !down && !left && !right) {
+    menuNavigationRepeat = 0;
+  } else {
+    menuNavigationRepeat = Math.max(0, menuNavigationRepeat - dt);
+    if (menuNavigationRepeat === 0) {
+      if (up) {
+        moveMenuFocus(-1, screen);
+        menuNavigationRepeat = 0.22;
+      } else if (down) {
+        moveMenuFocus(1, screen);
+        menuNavigationRepeat = 0.22;
+      } else if (left || right) {
+        const direction = left ? -1 : 1;
+        if (!adjustMenuControl(direction)) moveMenuFocus(direction, screen);
+        menuNavigationRepeat = 0.22;
+      }
     }
   }
 
@@ -11052,19 +11207,25 @@ function updateGamepadMenu(dt, gp, screen = activeMenuScreen()) {
 
 function pollGamepad(dt) {
   if (!navigator.getGamepads) return;
-  let gp = null;
+  let rawGp = null;
   try {
     const pads = navigator.getGamepads();
     for (let i = 0; i < pads.length; i++) {
-      if (pads[i] && pads[i].connected) { gp = pads[i]; break; }
+      if (pads[i] && pads[i].connected) { rawGp = pads[i]; break; }
     }
   } catch (e) { return; }
 
+  const profile = detectGamepadProfile(rawGp);
+  let gp = normalizeGamepad(rawGp);
+
   const wasConnected = state.gamepadConnected;
+  const prevProfile = state.gamepadProfile;
   state.gamepadConnected = !!gp;
-  if (gp && !wasConnected) {
-    state.gamepadName = gp.id || 'XINPUT CONTROLLER';
-    notify('XINPUT', 'CONTROLLER ONLINE');
+  if (gp) state.gamepadProfile = profile;
+  if (gp && (!wasConnected || prevProfile !== profile)) {
+    state.gamepadName = gp.id || (profile === 'playstation' ? 'PLAYSTATION CONTROLLER' : 'XINPUT CONTROLLER');
+    notify(profile === 'playstation' ? 'PLAYSTATION' : 'XINPUT', 'CONTROLLER ONLINE');
+    if (typeof syncControllerPromptUI === 'function') syncControllerPromptUI();
     updateHUD();
   } else if (!gp && wasConnected) {
     gamepadState.moveX = gamepadState.moveY = gamepadState.lookX = gamepadState.lookY = 0;
@@ -11073,8 +11234,10 @@ function pollGamepad(dt) {
     gamepadState.vehAim = gamepadState.vehFire = gamepadState.horn = false;
     gamepadState.lean = 0;
     gamepadState.prevButtons.fill(false);
+    gamepadState.prevTouchpad = false;
     gamepadState.previousActions = Object.create(null);
     if (KC.multiplayer) KC.multiplayer.setPushToTalk(false);
+    if (typeof syncControllerPromptUI === 'function') syncControllerPromptUI();
     updateHUD();
     return;
   }
@@ -11167,7 +11330,10 @@ function pollGamepad(dt) {
     if (justPressed('liveEvent')) triggerRandomEvent();
     if (justPressed('roleplayMenu')) toggleRPMenu();
     if (justPressed('callCrew') && activeVehicle) callAllyCrewToVehicle(activeVehicle);
-    if (justPressed('mapOrMute')) {
+    const touchpadPressed = !!(rawGp && rawGp.buttons && rawGp.buttons[17] && (rawGp.buttons[17].pressed || rawGp.buttons[17].value > 0.55));
+    const touchpadJust = touchpadPressed && !gamepadState.prevTouchpad;
+    gamepadState.prevTouchpad = touchpadPressed;
+    if (justPressed('mapOrMute') || touchpadJust) {
       if (G.gameMode === 'bf') showSpawnSelect((base) => spawnAtBase(base));
       else toggleMute();
     }
@@ -12255,6 +12421,7 @@ function updateHUD() {
   const padEl = $('hud-gamepad');
   if (padEl) {
     padEl.classList.toggle('hidden', !state.gamepadConnected);
+    padEl.textContent = getActiveControllerLayout() === 'playstation' ? '🎮 PLAYSTATION' : '🎮 XINPUT';
   }
 
   const weaponHud = $('weapon-hud');
@@ -12498,6 +12665,8 @@ function startGame() {
   };
 
   $('start-screen').classList.add('hidden');
+  if ($('campaign-screen')) $('campaign-screen').classList.add('hidden');
+  if ($('mode-screen')) $('mode-screen').classList.add('hidden');
   $('pause-screen').classList.add('hidden');
   $('death-screen').classList.add('hidden');
   if ($('rp-menu')) $('rp-menu').classList.add('hidden');
@@ -12510,6 +12679,9 @@ function startGame() {
 
   /* A joining client waits for the host's match settings. */
   applyWorldSettings(null, !KC.multiplayer || KC.multiplayer.sessionHost);
+
+  const mpModeInfo = KC.getMpMode ? KC.getMpMode(G.mpMode) : { name: 'CONQUEST', shortName: 'CONQUEST' };
+  const mpMapInfo = KC.getMpMap ? KC.getMpMap(G.gameMode === 'bf' ? (bfMapId || storedBfMapId()) : 'gtb') : { name: 'GTB — URBAN GRID' };
 
   camera.fov = getCameraFov();
   camera.updateProjectionMatrix();
@@ -12527,7 +12699,7 @@ function startGame() {
     updateWeaponView(0);
     updateBattlefieldHUD();
     if (KC.multiplayer) KC.multiplayer.updateSessionUI();
-    showBanner('POLYGONE RP', RP_ROLES[rpRole]?.name || 'STREET RUNNER');
+    showBanner(mpModeInfo.name, mpMapInfo.name + ' // ' + (RP_ROLES[rpRole]?.name || 'STREET RUNNER'));
     notify('ROLEPLAY', 'PRESS [H] FOR EMOTES, SUPPLIES & RP ROLES', 'money');
     G.sound.ui();
   } else {
@@ -12553,7 +12725,7 @@ function startGame() {
     updateWeaponView(0);
     if (KC.multiplayer) KC.multiplayer.updateSessionUI();
     showSpawnSelect((base) => spawnAtBase(base));
-    showBanner('OPERATION POLYGONE', 'CHOOSE CLASS & DEPLOY SECTOR');
+    showBanner(mpModeInfo.name, bfMap.name + ' // CHOOSE CLASS & SECTOR');
   }
 }
 
@@ -13036,7 +13208,9 @@ function toMenu() {
   $('pause-screen').classList.add('hidden');
   $('death-screen').classList.add('hidden');
   if ($('mode-screen')) $('mode-screen').classList.add('hidden');
+  if ($('campaign-screen')) $('campaign-screen').classList.add('hidden');
   $('start-screen').classList.remove('hidden');
+  focusMenuDefault($('start-screen'));
   $('pointer-hint').classList.add('hidden');
   menuTime = 0;
   G.sound.ui();
@@ -13252,7 +13426,7 @@ function wireCharacterModal() {
     previewScene = null;
     previewCamera = null;
     dragX = null;
-    if (returnFocus && returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+    if (returnFocus && returnFocus.isConnected) focusMenuElement(returnFocus);
     returnFocus = null;
     menuFocusScreen = null;
   };
@@ -13288,6 +13462,13 @@ function wireCharacterModal() {
     previewAngle += amount;
     if (previewRig) previewRig.group.rotation.y = previewAngle;
     renderPreview();
+  };
+  modal._rotatePreview = rotatePreview;
+  modal._cycleTab = (dir) => {
+    const order = ['appearance', 'weapons', 'tag'];
+    const idx = (Math.max(0, order.indexOf(tab)) + dir + order.length) % order.length;
+    setTab(order[idx]);
+    G.sound.ui();
   };
   bindBtn('char-rotate-left', () => rotatePreview(-0.3));
   bindBtn('char-rotate-right', () => rotatePreview(0.3));
@@ -13388,7 +13569,7 @@ function wireSessionModal() {
   const renderSessions = (sessions, error = '') => {
     if (!sessionList) return;
     sessionList.innerHTML = '';
-    const active = (sessions || []).filter((session) => session.mode === G.gameMode);
+    const active = (sessions || []).slice();
     selectedSession = active.find((session) => session.room === (selectedSession && selectedSession.room)) || null;
     const joinButton = $('join-listed-session-btn');
     if (joinButton) joinButton.disabled = !selectedSession || G.mode !== 'menu';
@@ -13398,12 +13579,12 @@ function wireSessionModal() {
       empty.className = 'session-list-empty';
       empty.textContent = error
         ? 'SESSION DIRECTORY UNAVAILABLE · JOIN WITH A ROOM CODE OR TRY REFRESHING'
-        : 'NO ACTIVE ' + (G.gameMode === 'bf' ? 'BATTLEFIELD' : 'ROLEPLAY') + ' GAMES FOUND';
+        : 'NO ACTIVE MULTIPLAYER SESSIONS FOUND';
       sessionList.appendChild(empty);
       if (status) status.textContent = error ? 'PEER-TO-PEER DISCOVERY MAY STILL BE CONNECTING' : 'CHECK BACK AFTER A HOST CREATES A SESSION';
       return;
     }
-    if (status) status.textContent = active.length + ' ACTIVE ' + (G.gameMode === 'bf' ? 'BATTLEFIELD' : 'ROLEPLAY') + ' SESSION' + (active.length === 1 ? '' : 'S');
+    if (status) status.textContent = active.length + ' ACTIVE MULTIPLAYER SESSION' + (active.length === 1 ? '' : 'S');
     for (const session of active) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -13414,9 +13595,9 @@ function wireSessionModal() {
       const details = document.createElement('span');
       details.className = 'session-list-meta';
       const teams = session.teams || { blue: 0, red: 0 };
-      const mapName = session.mode === 'bf' ? KC.getBfMap(session.map).name : '';
-      details.textContent = (session.host || 'PLAYER') + ' · ' + (session.players || 1) + ' PLAYERS · BLUE ' + (teams.blue || 0) + ' / RED ' + (teams.red || 0)
-        + (mapName ? ' · ' + mapName : '');
+      const modeLabel = KC.getMpMode ? KC.getMpMode(session.mpMode).shortName : 'CONQUEST';
+      const mapInfo = KC.getMpMap ? KC.getMpMap(session.map || (session.mode === 'gtb' ? 'gtb' : 'heartland')) : { name: session.map || 'MAP' };
+      details.textContent = modeLabel + ' · ' + mapInfo.name + ' · ' + (session.host || 'PLAYER') + ' · ' + (session.players || 1) + ' PLAYERS · BLUE ' + (teams.blue || 0) + ' / RED ' + (teams.red || 0);
       button.append(name, details);
       button.addEventListener('click', () => {
         selectedSession = session;
@@ -13430,7 +13611,7 @@ function wireSessionModal() {
   mp.onSessionsUpdated = renderSessions;
 
   const refreshSessions = () => {
-    return mp.refreshSessions(G.gameMode);
+    return mp.refreshSessions(null);
   };
 
   const openModal = (flow = 'browse') => {
@@ -13445,10 +13626,23 @@ function wireSessionModal() {
       $('join-listed-session-btn')
     ];
     if (createField) createField.classList.toggle('hidden', !isMenu);
+    const modeField = $('session-mode-field');
+    const modeSelect = $('session-mp-mode-select');
+    if (modeField && modeSelect) {
+      modeField.classList.toggle('hidden', !isMenu);
+      if (!modeSelect.options.length && KC.MP_MODES) {
+        for (const m of KC.MP_MODES) modeSelect.add(new Option(m.name, m.id));
+        modeSelect.addEventListener('change', () => {
+          if (typeof setMpMode === 'function') setMpMode(modeSelect.value);
+          G.sound.ui();
+        });
+      }
+      modeSelect.value = G.mpMode || 'conquest';
+    }
     const mapField = $('session-map-field');
     if (mapField) {
       wireSessionMapPicker();
-      mapField.classList.toggle('hidden', !isMenu || G.gameMode !== 'bf');
+      mapField.classList.toggle('hidden', !isMenu);
     }
     for (const element of browsing) {
       if (element) element.classList.toggle('hidden', !isMenu);
@@ -13465,6 +13659,8 @@ function wireSessionModal() {
     if (flow === 'create' && G.mode === 'menu' && $('session-name-input')) {
       $('session-name-input').value = '';
       setTimeout(() => $('session-name-input').focus({ preventScroll: true }), 0);
+    } else {
+      focusMenuDefault(modal);
     }
     G.sound.ui();
   };
@@ -13486,6 +13682,13 @@ function wireSessionModal() {
     }
     openModal('create');
   });
+  if ($('mp-quickplay-btn')) $('mp-quickplay-btn').addEventListener('click', () => {
+    if (G.mode !== 'menu') return;
+    G.sound.init();
+    G.sound.setMuted(G.muted);
+    startGame();
+    if (G.gameMode !== 'bf') requestLock();
+  });
   if ($('join-game-btn')) $('join-game-btn').addEventListener('click', () => openModal('browse'));
   if ($('open-session-btn')) $('open-session-btn').addEventListener('click', () => openModal('browse'));
   if ($('pause-session-btn')) $('pause-session-btn').addEventListener('click', () => openModal('browse'));
@@ -13503,9 +13706,8 @@ function wireSessionModal() {
       }
       applyTeamSelection();
       try {
-        const mapId = G.gameMode === 'bf' ? (bfMapId || storedBfMapId()) : null;
-        if (mapId) selectBfMap(mapId);
-        mp.hostSession(name, G.gameMode, PLAYER_TEAM, mapId);
+        const mapId = G.gameMode === 'bf' ? (bfMapId || storedBfMapId()) : 'gtb';
+        mp.hostSession(name, G.gameMode, PLAYER_TEAM, mapId, G.mpMode || 'conquest');
         closeModal();
         startGame();
         if (G.gameMode !== 'bf') requestLock();
@@ -13521,7 +13723,6 @@ function wireSessionModal() {
       if (G.mode !== 'menu' || !selectedSession) return;
       applyTeamSelection();
       try {
-        if (G.gameMode === 'bf' && selectedSession.map) selectBfMap(selectedSession.map);
         mp.joinSession(selectedSession, PLAYER_TEAM);
         closeModal();
         startGame();
@@ -13603,102 +13804,234 @@ function wireWorldSettingsModal() {
   bindBtn('world-weather-prev', () => cycleSetting('weatherMode', O.weatherModes, -1));
   bindBtn('world-weather-next', () => cycleSetting('weatherMode', O.weatherModes, 1));
 
+  /* Multiplayer Setup inline selectors */
+  bindBtn('mp-dn-prev', () => cycleSetting('dayNightMode', O.dayNightModes, -1));
+  bindBtn('mp-dn-next', () => cycleSetting('dayNightMode', O.dayNightModes, 1));
+  bindBtn('mp-weather-prev', () => cycleSetting('weatherMode', O.weatherModes, -1));
+  bindBtn('mp-weather-next', () => cycleSetting('weatherMode', O.weatherModes, 1));
+
   /* Pause Screen inline selectors */
   bindBtn('pause-dn-prev', () => cycleSetting('dayNightMode', O.dayNightModes, -1));
   bindBtn('pause-dn-next', () => cycleSetting('dayNightMode', O.dayNightModes, 1));
   bindBtn('pause-weather-prev', () => cycleSetting('weatherMode', O.weatherModes, -1));
   bindBtn('pause-weather-next', () => cycleSetting('weatherMode', O.weatherModes, 1));
 
-  const startSlider = $('world-start-time-slider');
-  if (startSlider) {
-    startSlider.addEventListener('input', () => {
-      const mins = parseFloat(startSlider.value) || 0;
-      worldSettings.startTimeMinutes = mins;
-      worldSettings.dayNightMode = 'CUSTOM_LOCKED';
-      applyWorldSettings();
-    });
+  for (const sliderId of ['world-start-time-slider', 'mp-start-time-slider']) {
+    const startSlider = $(sliderId);
+    if (startSlider) {
+      startSlider.addEventListener('input', () => {
+        const mins = parseFloat(startSlider.value) || 0;
+        worldSettings.startTimeMinutes = mins;
+        worldSettings.dayNightMode = 'CUSTOM_LOCKED';
+        applyWorldSettings();
+      });
+    }
   }
 
   syncWorldSettingsUI();
 }
 
-const MODE_PICK_SESSION_KEY = 'polygone_modePicked';
+const CAMPAIGN_SAVE_KEY = 'polygone_campaign_save';
+let lastTopMenuCardId = 'menu-pick-campaign';
 
 function storedGameMode() {
   return readStore('poly_gameMode', 'gtb') === 'bf' ? 'bf' : 'gtb';
 }
 
-/* Open the GTB / Battlefield landing screen. Used at boot and whenever the
-   player backs out of the start menu, so the tab flag is cleared again: no mode
-   has been confirmed in this tab, and a refresh should land back on the gate. */
-function showModeSelectScreen(focus) {
+function loadCampaignSave() {
+  try {
+    const raw = localStorage.getItem(CAMPAIGN_SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && Number.isFinite(parsed.act)) return parsed;
+  } catch (err) {
+    console.warn('Could not load campaign progress:', err);
+  }
+  return null;
+}
+
+function saveCampaignProgress(data = {}) {
+  const existing = loadCampaignSave();
+  const next = {
+    act: Number.isFinite(data.act) ? data.act : (existing && existing.act) || 1,
+    actLabel: typeof data.actLabel === 'string' ? data.actLabel : ((existing && existing.actLabel) || 'ACT I — SCRIPT PENDING'),
+    startedAt: (existing && existing.startedAt) || Date.now(),
+    updatedAt: Date.now()
+  };
+  writeStore(CAMPAIGN_SAVE_KEY, JSON.stringify(next));
+  return next;
+}
+
+function clearCampaignSave() {
+  try { localStorage.removeItem(CAMPAIGN_SAVE_KEY); } catch (err) {}
+}
+
+function syncCampaignScreen() {
+  const save = loadCampaignSave();
+  const continueBtn = $('campaign-continue-btn');
+  const saveTitle = $('campaign-save-title');
+  const saveMeta = $('campaign-save-meta');
+  if (continueBtn) continueBtn.disabled = !save;
+  if (saveTitle) {
+    saveTitle.textContent = save ? (save.actLabel || 'ACT I — READY') : 'NO ACTIVE CAMPAIGN SAVE';
+  }
+  if (saveMeta) {
+    saveMeta.textContent = save
+      ? 'LAST UPDATED ' + new Date(save.updatedAt || save.startedAt || Date.now()).toLocaleDateString() + ' · SINGLE PLAYER SAVE READY'
+      : 'Start a New Campaign to initialize your save file. Story acts will load once scripted.';
+  }
+}
+
+function showModeSelectScreen(focus, preferKey = null) {
   const modeScreen = $('mode-screen');
   const startScreen = $('start-screen');
-  if (!modeScreen || !startScreen) return false;
-  try { sessionStorage.removeItem(MODE_PICK_SESSION_KEY); } catch (err) {}
-  const currentMode = storedGameMode();
+  const campaignScreen = $('campaign-screen');
+  if (!modeScreen) return false;
+  if (preferKey === 'campaign') lastTopMenuCardId = 'menu-pick-campaign';
+  else if (preferKey === 'multiplayer') lastTopMenuCardId = 'menu-pick-multiplayer';
+  else if (preferKey === 'settings') lastTopMenuCardId = 'menu-pick-settings';
   modeScreen.querySelectorAll('.mode-card').forEach((card) => {
-    const mode = card.dataset.mode === 'bf' ? 'bf' : 'gtb';
-    card.classList.toggle('active', mode === currentMode);
+    card.classList.toggle('active', card.id === lastTopMenuCardId);
   });
   modeScreen.classList.remove('hidden');
-  startScreen.classList.add('hidden');
+  if (startScreen) startScreen.classList.add('hidden');
+  if (campaignScreen) campaignScreen.classList.add('hidden');
+  syncControllerPromptUI();
   if (focus) focusMenuDefault(modeScreen);
   return true;
 }
 
-/* Landing screen shown once per browser tab: pick GTB or Battlefield before
-   the start menu unlocks. Switching modes reloads because init() builds a
-   different world (KC.buildCity vs KC.buildBattlefield), so the choice is
-   persisted to localStorage and the tab flag keeps the landing screen from
-   reappearing after the reload. */
+function showCampaignScreen(focus = true) {
+  const modeScreen = $('mode-screen');
+  const startScreen = $('start-screen');
+  const campaignScreen = $('campaign-screen');
+  if (!campaignScreen) return false;
+  lastTopMenuCardId = 'menu-pick-campaign';
+  if (modeScreen) modeScreen.classList.add('hidden');
+  if (startScreen) startScreen.classList.add('hidden');
+  campaignScreen.classList.remove('hidden');
+  syncCampaignScreen();
+  syncControllerPromptUI();
+  if (focus) focusMenuDefault(campaignScreen);
+  return true;
+}
+
+function showMultiplayerScreen(focus = true) {
+  const modeScreen = $('mode-screen');
+  const startScreen = $('start-screen');
+  const campaignScreen = $('campaign-screen');
+  if (!startScreen) return false;
+  lastTopMenuCardId = 'menu-pick-multiplayer';
+  if (modeScreen) modeScreen.classList.add('hidden');
+  if (campaignScreen) campaignScreen.classList.add('hidden');
+  startScreen.classList.remove('hidden');
+  syncMultiplayerSetupUI();
+  syncWorldSettingsUI();
+  syncControllerPromptUI();
+  if (focus) focusMenuDefault(startScreen);
+  return true;
+}
+
+function wireCampaignScreen() {
+  if (G.campaignScreenWired) return;
+  const campaignScreen = $('campaign-screen');
+  if (!campaignScreen) return;
+  G.campaignScreenWired = true;
+
+  const setNotice = (msg) => {
+    const el = $('campaign-notice');
+    if (el) el.textContent = msg;
+  };
+
+  if ($('campaign-back-btn')) {
+    $('campaign-back-btn').addEventListener('click', () => {
+      G.sound.ui();
+      showModeSelectScreen(true, 'campaign');
+    });
+  }
+  if ($('campaign-new-btn')) {
+    $('campaign-new-btn').addEventListener('click', () => {
+      G.sound.init();
+      G.sound.setMuted(G.muted);
+      G.sound.ui();
+      saveCampaignProgress({ act: 1, actLabel: 'ACT I — SCRIPT PENDING' });
+      syncCampaignScreen();
+      setNotice('NEW CAMPAIGN INITIALIZED IN SAVE SLOT 01. STORY ACTS WILL LAUNCH HERE ONCE YOUR SCRIPT IS ADDED.');
+      notify('CAMPAIGN', 'NEW SAVE CREATED · READY FOR ACT SCRIPT', 'money');
+    });
+  }
+  if ($('campaign-continue-btn')) {
+    $('campaign-continue-btn').addEventListener('click', () => {
+      const save = loadCampaignSave();
+      if (!save) return;
+      G.sound.init();
+      G.sound.setMuted(G.muted);
+      G.sound.ui();
+      saveCampaignProgress(save);
+      syncCampaignScreen();
+      setNotice('LOADED ' + (save.actLabel || 'ACT I') + '. CAMPAIGN ACTS ARE STAGED AND AWAITING YOUR STORY SCRIPT.');
+      notify('CAMPAIGN', 'SAVE LOADED · AWAITING ACT SCRIPT');
+    });
+  }
+  if ($('campaign-char-btn')) {
+    $('campaign-char-btn').addEventListener('click', () => {
+      const openCharBtn = $('open-char-btn');
+      if (openCharBtn) openCharBtn.click();
+    });
+  }
+  if ($('campaign-settings-btn')) {
+    $('campaign-settings-btn').addEventListener('click', openControlsModal);
+  }
+  syncCampaignScreen();
+}
+
 function wireModeScreen() {
   if (G.modeScreenWired) return;
   const modeScreen = $('mode-screen');
-  const startScreen = $('start-screen');
-  if (!modeScreen || !startScreen) return;
+  if (!modeScreen) return;
   G.modeScreenWired = true;
 
-  modeScreen.querySelectorAll('.mode-card').forEach((card) => {
-    const mode = card.dataset.mode === 'bf' ? 'bf' : 'gtb';
-    card.addEventListener('click', () => {
-      try { sessionStorage.setItem(MODE_PICK_SESSION_KEY, '1'); } catch (err) {}
+  wireCampaignScreen();
+
+  const campaignCard = $('menu-pick-campaign');
+  if (campaignCard) {
+    campaignCard.addEventListener('click', () => {
       G.sound.init();
       G.sound.setMuted(G.muted);
-      if (mode === storedGameMode()) {
-        modeScreen.classList.add('hidden');
-        startScreen.classList.remove('hidden');
-        focusMenuDefault(startScreen);
-        G.sound.ui();
-        return;
-      }
-      writeStore('poly_gameMode', mode);
-      location.reload();
+      G.sound.ui();
+      showCampaignScreen(true);
     });
-  });
+  }
 
-  /* Start menu "back" control (header button, Esc, or gamepad B) returns to
-     the landing screen so the other mode can be picked. */
+  const mpCard = $('menu-pick-multiplayer');
+  if (mpCard) {
+    mpCard.addEventListener('click', () => {
+      G.sound.init();
+      G.sound.setMuted(G.muted);
+      G.sound.ui();
+      showMultiplayerScreen(true);
+    });
+  }
+
+  const settingsCard = $('menu-pick-settings');
+  if (settingsCard) {
+    settingsCard.addEventListener('click', () => {
+      G.sound.init();
+      G.sound.setMuted(G.muted);
+      lastTopMenuCardId = 'menu-pick-settings';
+      openControlsModal();
+    });
+  }
+
   const backBtn = $('mode-back-btn');
   if (backBtn) {
     backBtn.addEventListener('click', () => {
       G.sound.ui();
-      showModeSelectScreen(true);
+      showModeSelectScreen(true, 'multiplayer');
     });
   }
 
-  let alreadyPicked = false;
-  try {
-    alreadyPicked = sessionStorage.getItem(MODE_PICK_SESSION_KEY) === '1';
-  } catch (err) {}
-
-  if (alreadyPicked) {
-    modeScreen.classList.add('hidden');
-    startScreen.classList.remove('hidden');
-    return;
-  }
-
-  showModeSelectScreen(false);
+  showModeSelectScreen(false, 'campaign');
 }
 
 function resizeGraphics() {
@@ -13751,6 +14084,32 @@ function wireUI() {
     graphicsSelect.value = graphicsQuality;
     graphicsSelect.addEventListener('change', () => setGraphicsQuality(graphicsSelect.value));
   }
+  const padLayoutSelect = $('controller-layout');
+  if (padLayoutSelect) {
+    padLayoutSelect.value = controllerLayoutPref;
+    padLayoutSelect.addEventListener('change', () => {
+      setControllerLayoutPref(padLayoutSelect.value);
+      G.sound.ui();
+    });
+  }
+  window.addEventListener('gamepadconnected', (event) => {
+    const gp = event && event.gamepad;
+    if (!gp) return;
+    state.gamepadConnected = true;
+    state.gamepadProfile = detectGamepadProfile(gp);
+    state.gamepadName = gp.id || (state.gamepadProfile === 'playstation' ? 'PLAYSTATION CONTROLLER' : 'XINPUT CONTROLLER');
+    syncControllerPromptUI();
+    updateHUD();
+  });
+  window.addEventListener('gamepaddisconnected', () => {
+    syncControllerPromptUI();
+    updateHUD();
+  });
+  document.addEventListener('pointerdown', () => {
+    document.querySelectorAll('.gamepad-focus').forEach((focused) => focused.classList.remove('gamepad-focus'));
+  });
+  syncControllerPromptUI();
+
   ['open-controls-btn', 'pause-controls-btn'].forEach((id) => {
     const button = $(id);
     if (button) button.addEventListener('click', openControlsModal);
@@ -13758,21 +14117,34 @@ function wireUI() {
   if ($('close-controls-btn')) $('close-controls-btn').addEventListener('click', closeControlsModal);
   if ($('reset-controls-btn')) $('reset-controls-btn').addEventListener('click', resetControlBindings);
 
-  const rpBar = $('menu-rp-role-bar');
-  /* Mode is picked on the mode-select landing screen; this start menu only
-     mirrors the active mode into its labels, RP role bar and weapon slots. */
-  function setMode(mode) {
-    G.gameMode = mode;
-    writeStore('poly_gameMode', mode);
-    const weaponKeys = $('weapon-keys');
-    if (weaponKeys) weaponKeys.textContent = mode === 'bf' ? '1-5' : '1-4';
-    if (rpBar) rpBar.classList.toggle('hidden', mode === 'bf');
-    const startLabel = document.querySelector('#start-btn .btn-label');
-    if (startLabel) startLabel.textContent = mode === 'bf' ? 'HOST BATTLEFIELD' : 'HOST ROLEPLAY';
-    const joinLabel = document.querySelector('#join-game-btn span:last-child');
-    if (joinLabel) joinLabel.textContent = mode === 'bf' ? 'JOIN BATTLEFIELD' : 'JOIN ROLEPLAY GAME';
-  }
-  setMode(readStore('poly_gameMode', 'gtb'));
+  document.querySelectorAll('#mp-mode-grid .mp-opt-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      G.sound.init();
+      G.sound.setMuted(G.muted);
+      setMpMode(btn.dataset.mpMode || 'conquest');
+      G.sound.ui();
+    });
+  });
+
+  document.querySelectorAll('#mp-map-grid .mp-opt-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      G.sound.init();
+      G.sound.setMuted(G.muted);
+      selectMultiplayerMap(btn.dataset.mpMap || 'heartland', { announce: false });
+      G.sound.ui();
+    });
+  });
+
+  document.querySelectorAll('.mp-team-opt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setPlayerTeam(btn.dataset.team === 'red' ? 'red' : 'blue');
+      syncMultiplayerSetupUI();
+      G.sound.ui();
+    });
+  });
+
+  setMpMode(readStore('poly_mpMode', KC.DEFAULT_MP_MODE || 'conquest'));
+  syncMultiplayerSetupUI();
 
   /* Roleplay Identity Buttons on Start Screen */
   rpRole = readStore('poly_rpRole', 'runner');
@@ -13876,8 +14248,18 @@ function wireUI() {
 
   document.addEventListener('keydown', (e) => {
     if (captureKeyboardBinding(e)) return;
-    /* Don't hijack typing inside input fields */
-    if (e.target && (e.target.tagName === 'INPUT' && e.target.type === 'text' || e.target.tagName === 'TEXTAREA')) return;
+    /* Handle Escape / Enter inside text inputs cleanly without blocking typing */
+    if (e.target && (e.target.tagName === 'INPUT' && e.target.type === 'text' || e.target.tagName === 'TEXTAREA')) {
+      if (e.code === 'Escape') {
+        e.target.blur();
+        backOutOfMenu();
+        e.preventDefault();
+      } else if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) {
+        if (e.target.id === 'session-name-input' && $('create-session-btn')) $('create-session-btn').click();
+        else if (e.target.id === 'session-code-input' && $('join-session-btn')) $('join-session-btn').click();
+      }
+      return;
+    }
 
     const screen = activeMenuScreen();
     if (screen) {
@@ -13890,12 +14272,16 @@ function wireUI() {
         e.preventDefault();
         return;
       }
-      const menuDirection = hasControlKey(e.code, 'uiUp') || hasControlKey(e.code, 'uiLeft')
-        ? -1
-        : hasControlKey(e.code, 'uiDown') || hasControlKey(e.code, 'uiRight') ? 1 : 0;
-      if (menuDirection) {
+      const vertDir = hasControlKey(e.code, 'uiUp') ? -1 : hasControlKey(e.code, 'uiDown') ? 1 : 0;
+      if (vertDir) {
         e.preventDefault();
-        if (!adjustMenuControl(menuDirection)) moveMenuFocus(menuDirection, screen);
+        moveMenuFocus(vertDir, screen);
+        return;
+      }
+      const horizDir = hasControlKey(e.code, 'uiLeft') ? -1 : hasControlKey(e.code, 'uiRight') ? 1 : 0;
+      if (horizDir) {
+        e.preventDefault();
+        if (!adjustMenuControl(horizDir)) moveMenuFocus(horizDir, screen);
         return;
       }
       if (hasControlKey(e.code, 'uiConfirm') || e.code === 'NumpadEnter' || e.code === 'Space') {
@@ -14304,13 +14690,39 @@ function currentBfMap() {
   return KC.getBfMap(bfMapId || storedBfMapId());
 }
 
+let mpMapId = null;
+
+function storedMpMapId() {
+  const known = (id) => !!id && (KC.MP_MAPS || []).some((m) => m.id === id);
+  let urlMap = '';
+  try { urlMap = new URLSearchParams(location.search).get('map') || ''; } catch (err) {}
+  if (known(urlMap)) return urlMap;
+  const savedMp = readStore('poly_mpMap', '');
+  if (known(savedMp)) return savedMp;
+  const legacyMode = readStore('poly_gameMode', 'gtb');
+  return legacyMode === 'bf' ? storedBfMapId() : 'gtb';
+}
+
+function currentMpMap() {
+  return KC.getMpMap ? KC.getMpMap(mpMapId || storedMpMapId()) : currentBfMap();
+}
+
 function buildWorldCity(map) {
   /* World builders call scene.add(); route those through the swappable group */
   const proxy = { add(...objects) { for (const o of objects) worldRoot.add(o); } };
   KC.WORLD_LIMIT = map.limit;
   MM_EXTENT = map.mmExtent;
   bfMapId = map.id;
+  mpMapId = map.id;
   return map.build(proxy);
+}
+
+function buildGtbCity() {
+  const proxy = { add(...objects) { for (const o of objects) worldRoot.add(o); } };
+  KC.WORLD_LIMIT = 260;
+  MM_EXTENT = 262;
+  mpMapId = 'gtb';
+  return KC.buildCity(proxy);
 }
 
 function disposeObject3D(root, disposed = new Set()) {
@@ -14348,8 +14760,8 @@ function teardownWorld() {
   }
   carLight.intensity = 0;
   flashLight.intensity = 0;
-  /* Grab every actor/vehicle body before the arrays are cleared so their GPU
-     buffers are released too — otherwise each swap leaks a theatre's worth. */
+  /* Grab every actor/vehicle/interior/bubble before arrays are cleared so GPU
+     buffers are released cleanly when switching between GTB & Battlefield maps. */
   const bodies = [];
   for (const arr of [peds, cops, thugs, allies]) {
     for (const a of arr) if (a.group) bodies.push(a.group);
@@ -14358,16 +14770,28 @@ function teardownWorld() {
   for (const arr of [cars, helis, planes, boats]) {
     for (const v of arr) if (v.group) bodies.push(v.group);
   }
+  for (const inter of interiors) {
+    if (inter.group) bodies.push(inter.group);
+  }
+  clearWorldPickups();
+  clearRandomEvent(true);
+  removeContractMarker();
+  removePoliceCars();
+  removeCops();
   removeCorpses();
   clearThugs();
   clearAllies();
-  for (const arr of [peds, cops]) {
-    for (const a of arr) {
-      if (a.model) removeCharacterTargets(a);
-      scene.remove(a.group);
-    }
-    arr.length = 0;
+  for (const a of peds) {
+    if (a.model) removeCharacterTargets(a);
+    scene.remove(a.group);
   }
+  peds.length = 0;
+  for (const b of pedBubbles) {
+    scene.remove(b.sprite);
+    if (b.mat) b.mat.dispose();
+    if (b.tex) b.tex.dispose();
+  }
+  pedBubbles.length = 0;
   for (const car of cars) scene.remove(car.group);
   for (const heli of helis) scene.remove(heli.group);
   for (const plane of planes) scene.remove(plane.group);
@@ -14377,6 +14801,10 @@ function teardownWorld() {
   planes.length = 0;
   boats.length = 0;
   carHitMeshes.length = 0;
+  interiors.length = 0;
+  interiorDoors.length = 0;
+  activeInterior = null;
+  entityTags.length = 0;
   disposeWorldRoot();
   if (KC.clearCivilianMaterialCache) KC.clearCivilianMaterialCache();
   const disposed = new Set();
@@ -14394,7 +14822,7 @@ function teardownWorld() {
 /* Swap theatres. Returns true when a rebuild actually happened. */
 function applyBfMap(mapId, opts = {}) {
   const map = KC.getBfMap(mapId);
-  if (!opts.force && city && bfMapId === map.id) return false;
+  if (!opts.force && city && city.gameMode === 'bf' && bfMapId === map.id) return false;
   if (G.mode === 'playing' && !opts.force) {
     /* Never pull the floor out from under a live match */
     notify('THEATRE', map.name + ' APPLIES NEXT MATCH', 'danger');
@@ -14419,25 +14847,109 @@ function applyBfMap(mapId, opts = {}) {
   return true;
 }
 
-function selectBfMap(mapId, opts = {}) {
-  if (G.gameMode !== 'bf') return false;
-  const map = KC.getBfMap(mapId);
-  const changed = applyBfMap(map.id, opts);
+function setMpMode(modeId) {
+  const info = KC.getMpMode ? KC.getMpMode(modeId) : { id: 'conquest', name: 'CONQUEST' };
+  G.mpMode = info.id;
+  writeStore('poly_mpMode', info.id);
+  const modeSelect = $('session-mp-mode-select');
+  if (modeSelect && modeSelect.value !== info.id) modeSelect.value = info.id;
+  syncMultiplayerSetupUI();
+  updateBattlefieldHUD();
+  return info;
+}
+
+function syncMultiplayerSetupUI() {
+  const activeMode = KC.getMpMode ? KC.getMpMode(G.mpMode || readStore('poly_mpMode', 'conquest')) : { id: 'conquest', name: 'CONQUEST' };
+  const activeMap = currentMpMap();
+  const isBf = activeMap.worldMode === 'bf';
+
+  document.querySelectorAll('#mp-mode-grid .mp-opt-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mpMode === activeMode.id);
+  });
+  document.querySelectorAll('#mp-map-grid .mp-opt-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mpMap === activeMap.id);
+  });
+
+  const weaponKeys = $('weapon-keys');
+  if (weaponKeys) weaponKeys.textContent = isBf ? '1-5' : '1-4';
+  const rpBar = $('menu-rp-role-bar');
+  if (rpBar) rpBar.classList.toggle('hidden', isBf);
+  const teamBar = $('mp-team-bar');
+  if (teamBar) {
+    teamBar.classList.toggle('hidden', !isBf);
+    teamBar.querySelectorAll('.mp-team-opt').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.team === PLAYER_TEAM);
+    });
+  }
+
+  const startLabel = document.querySelector('#start-btn .btn-label');
+  if (startLabel) startLabel.textContent = 'HOST MATCH';
+  const joinLabel = document.querySelector('#join-game-btn span:last-child');
+  if (joinLabel) joinLabel.textContent = 'JOIN LOBBY';
+
+  const badge = $('mp-selected-badge');
+  if (badge) badge.textContent = activeMode.name + ' · ' + activeMap.name;
+  const summary = $('mp-match-summary');
+  if (summary) summary.textContent = 'MODE: ' + activeMode.name + ' // MAP: ' + activeMap.name;
+}
+
+function selectMultiplayerMap(mapId, opts = {}) {
+  const map = KC.getMpMap ? KC.getMpMap(mapId) : { id: 'heartland', worldMode: 'bf', name: 'MISSOURI RIVERFRONT' };
+  const prevWorldMode = G.gameMode;
+  const targetWorldMode = map.worldMode === 'bf' ? 'bf' : 'gtb';
+  mpMapId = map.id;
+  writeStore('poly_mpMap', map.id);
+  G.gameMode = targetWorldMode;
+  writeStore('poly_gameMode', targetWorldMode);
+
+  let changed = false;
+  if (targetWorldMode === 'bf') {
+    changed = applyBfMap(map.id, { ...opts, force: opts.force || prevWorldMode !== 'bf' || !city || city.gameMode !== 'bf' });
+  } else if (opts.force || prevWorldMode !== 'gtb' || !city || city.gameMode === 'bf') {
+    if (G.mode === 'playing' && !opts.force) {
+      notify('MAP', map.name + ' APPLIES NEXT MATCH', 'danger');
+    } else {
+      teardownWorld();
+      city = buildGtbCity();
+      G.city = city;
+      spawnCars();
+      spawnVehicles();
+      spawnPeds(82);
+      spawnGangsters(8);
+      spawnCityPickups();
+      spawnInteriors();
+      buildMinimap();
+      updateBattlefieldHUD();
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    rebuildPlayerRig();
+    applyWeaponViewCustomization();
+    const spawn = targetWorldMode === 'bf' && city && city.spawnPoints ? city.spawnPoints.player[0] : findSafeSpawn();
+    resetPlayer(spawn);
+    if (G.mode === 'menu') updateMenuCamera(0);
+  }
   syncSessionMapPicker();
-  if (changed && G.mode === 'menu') updateMenuCamera(0);
+  syncMultiplayerSetupUI();
   return changed;
+}
+
+function selectBfMap(mapId, opts = {}) {
+  return selectMultiplayerMap(mapId, opts);
 }
 
 function syncSessionMapPicker() {
   const list = $('session-map-list');
   if (!list) return;
-  const active = KC.getBfMap(bfMapId || storedBfMapId()).id;
+  const active = currentMpMap().id;
   list.querySelectorAll('.map-pick-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.map === active);
   });
   const note = $('session-map-status');
   if (note) {
-    const map = KC.getBfMap(active);
+    const map = currentMpMap();
     note.textContent = map.name + ' · ' + map.tag + ' · ' + map.blurb;
   }
 }
@@ -14447,7 +14959,7 @@ function wireSessionMapPicker() {
   if (!list || list.dataset.wired === '1') return;
   list.dataset.wired = '1';
   list.innerHTML = '';
-  for (const map of KC.BF_MAPS) {
+  for (const map of (KC.MP_MAPS || KC.BF_MAPS)) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-secondary map-pick-btn';
@@ -14459,7 +14971,7 @@ function wireSessionMapPicker() {
     btn.append(title, sub);
     btn.addEventListener('click', () => {
       G.sound.ui();
-      selectBfMap(map.id, { announce: false });
+      selectMultiplayerMap(map.id, { announce: false });
     });
     list.appendChild(btn);
   }
@@ -14467,7 +14979,12 @@ function wireSessionMapPicker() {
 }
 
 function init() {
-  G.gameMode = readStore('poly_gameMode', 'gtb');
+  const initialMap = KC.getMpMap ? KC.getMpMap(storedMpMapId()) : null;
+  mpMapId = initialMap ? initialMap.id : (storedGameMode() === 'bf' ? storedBfMapId() : 'gtb');
+  G.gameMode = initialMap ? initialMap.worldMode : readStore('poly_gameMode', 'gtb');
+  writeStore('poly_gameMode', G.gameMode);
+  writeStore('poly_mpMap', mpMapId);
+  G.mpMode = (KC.getMpMode ? KC.getMpMode(readStore('poly_mpMode', KC.DEFAULT_MP_MODE || 'conquest')).id : 'conquest');
   rpRole = readStore('poly_rpRole', 'runner');
   player.aimAssistEnabled = readStore('poly_aimAssist', '1') === '1';
   const storedBest = parseInt(readStore('polygone_best', '0'), 10);
@@ -14478,12 +14995,10 @@ function init() {
   G.sound.setMuted(storedMuted);
 
   if (G.gameMode === 'bf') {
-    bfMapId = storedBfMapId();
+    bfMapId = mpMapId === 'gtb' ? storedBfMapId() : mpMapId;
     city = buildWorldCity(KC.getBfMap(bfMapId));
   } else {
-    KC.WORLD_LIMIT = 260;
-    MM_EXTENT = 262;
-    city = KC.buildCity(scene);
+    city = buildGtbCity();
   }
   G.city = city;
   if (G.gameMode === 'bf') {
@@ -14537,7 +15052,7 @@ async function boot() {
   try {
     init();
     if (btn) btn.disabled = false;
-    if (label) label.textContent = G.gameMode === 'bf' ? 'HOST BATTLEFIELD' : 'HOST ROLEPLAY';
+    if (label) label.textContent = 'HOST MATCH';
   } catch (err) {
     G.loadError = err;
     console.error('polyGONE failed to initialize:', err);
@@ -14625,6 +15140,13 @@ window.POLYGONE = {
   applyWorldSettings,
   applyBfMap,
   selectBfMap,
+  selectMultiplayerMap,
+  setMpMode,
+  loadCampaignSave,
+  saveCampaignProgress,
+  clearCampaignSave,
+  get mpMode() { return G.mpMode || 'conquest'; },
+  get mpMapId() { return mpMapId || storedMpMapId(); },
   get bfMapId() { return bfMapId || storedBfMapId(); },
   get bfMap() { return currentBfMap(); },
   syncWorldSettingsUI,

@@ -45,6 +45,8 @@ const MIME_TYPES = {
 const clients = new Set();
 const sessions = new Map();
 
+const VALID_MP_MODES = new Set(['tdm', 'ctf', 'conquest', 'base_defense']);
+
 function cleanSession(session, room) {
   if (!session || typeof session !== 'object') return null;
   const mode = session.mode === 'bf' ? 'bf' : session.mode === 'gtb' ? 'gtb' : null;
@@ -53,10 +55,12 @@ function cleanSession(session, room) {
   const blue = Math.max(0, Number(session.teams && session.teams.blue) || 0);
   const red = Math.max(0, Number(session.teams && session.teams.red) || 0);
   const map = typeof session.map === 'string' ? session.map.slice(0, 24) : null;
+  const mpMode = VALID_MP_MODES.has(session.mpMode) ? session.mpMode : 'conquest';
   return {
     room,
     name,
     mode,
+    mpMode,
     map,
     ownerId: String(session.ownerId || '').slice(0, 48),
     host: String(session.host || 'PLAYER').slice(0, 14),
@@ -118,6 +122,7 @@ const server = http.createServer((req, res) => {
         room: session.room,
         name: session.name,
         mode: session.mode,
+        mpMode: session.mpMode || 'conquest',
         map: session.map || null,
         host: session.host,
         ownerId: session.ownerId,

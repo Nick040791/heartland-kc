@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0a0a0d">
   <title>polyGONE — Multiplayer Open-World Sandbox</title>
-  <link rel="stylesheet" href="css/style.css?v=20261129e">
+  <link rel="stylesheet" href="css/style.css?v=20261130a">
 </head>
 <body>
   <div id="app">
@@ -61,6 +61,7 @@
 
       <!-- Battlefield Conquest Top Bar -->
       <div id="bf-hud-bar" class="bf-hud-bar hidden">
+        <span id="bf-mode-badge" class="bf-mode-badge">CONQUEST</span>
         <div class="bf-team bf-blue">
           <span class="bf-team-tag">BLUEFOR</span>
           <div class="bf-ticket-track"><div id="bf-blue-bar" class="bf-ticket-fill blue" style="width:100%"></div></div>
@@ -199,140 +200,260 @@
       <div class="toast" id="toast"></div>
     </div>
 
-    <!-- Mode Select Landing Screen: GTB vs Battlefield -->
+    <!-- Main Landing Menu: Campaign / Multiplayer / Settings -->
     <section id="mode-screen" class="screen mode-screen">
       <div class="menu-shade"></div>
       <div class="menu-scanlines"></div>
       <header class="menu-header">
-        <div class="brand"><span class="brand-mark"></span>POLYGONE<span class="brand-slash">//</span><span class="brand-tag">MULTIPLAYER SANDBOX</span></div>
-        <div class="build">SELECT DEPLOYMENT</div>
+        <div class="brand"><span class="brand-mark"></span>POLYGONE<span class="brand-slash">//</span><span class="brand-tag">OPEN-WORLD SANDBOX</span></div>
+        <div class="build">MAIN MENU</div>
       </header>
 
       <div class="mode-content">
-        <div class="eyebrow"><span class="eyebrow-line"></span>PS1 TACTICAL ENGINE <span>//</span> CHOOSE GAME MODE</div>
+        <div class="eyebrow"><span class="eyebrow-line"></span>PS1 TACTICAL ENGINE <span>//</span> MAIN MENU</div>
         <h1 class="title mode-title">POLY<span>GONE</span></h1>
-        <p class="mode-prompt">EACH MODE LOADS ITS OWN WORLD — PICK ONE TO CONTINUE</p>
+        <p class="mode-prompt">SELECT AN OPTION TO CONTINUE — CAMPAIGN, MULTIPLAYER OR SETTINGS</p>
         <div class="mode-cards">
-          <button id="mode-pick-gtb" class="mode-card" data-mode="gtb">
+          <button id="menu-pick-campaign" class="mode-card" data-menu="campaign">
             <span class="mode-card-index">01</span>
-            <span class="mode-card-kicker">URBAN ROLEPLAY</span>
-            <span class="mode-card-title">GTB</span>
-            <span class="mode-card-sub">URBAN GRID // 81 BLOCKS</span>
-            <span class="mode-card-desc">Contracts, police wanted heat, businesses and 45m proximity voice. Play as Runner, Police Officer, Field Medic or Hitman.</span>
-            <span class="mode-card-stat"><i>RP ROLES 04</i><i>PROX VOICE 45M</i></span>
-            <span class="mode-card-foot">SELECT MODE →</span>
+            <span class="mode-card-kicker">SINGLE PLAYER</span>
+            <span class="mode-card-title">CAMPAIGN</span>
+            <span class="mode-card-sub">STORY ACTS // SOLO PLAY</span>
+            <span class="mode-card-desc">Start a new single-player campaign or continue your saved progress. Story acts are staged for your script.</span>
+            <span class="mode-card-stat"><i>SOLO PLAY</i><i>SAVE PROGRESS</i></span>
+            <span class="mode-card-foot">OPEN CAMPAIGN →</span>
           </button>
-          <button id="mode-pick-bf" class="mode-card" data-mode="bf">
+          <button id="menu-pick-multiplayer" class="mode-card" data-menu="multiplayer">
             <span class="mode-card-index">02</span>
-            <span class="mode-card-kicker">COMBINED ARMS</span>
-            <span class="mode-card-title">BATTLEFIELD</span>
-            <span class="mode-card-sub">THREE THEATRES</span>
-            <span class="mode-card-desc">Three selectable theatres — close-quarters quarry, mid-range crossroads and the full riverfront. Five combat classes, ticket bleed and reinforcement waves.</span>
-            <span class="mode-card-stat"><i>3 MAPS</i><i>TICKETS 90-200</i></span>
-            <span class="mode-card-foot">SELECT MODE →</span>
+            <span class="mode-card-kicker">ONLINE &amp; LAN</span>
+            <span class="mode-card-title">MULTIPLAYER</span>
+            <span class="mode-card-sub">4 MODES // 4 MAPS</span>
+            <span class="mode-card-desc">Team Deathmatch, Capture the Flag, Conquest, and Base Defense across GTB Urban Grid and all three Battlefield theatres.</span>
+            <span class="mode-card-stat"><i>4 MODES</i><i>4 MAPS · WEATHER</i></span>
+            <span class="mode-card-foot">CONFIGURE MATCH →</span>
+          </button>
+          <button id="menu-pick-settings" class="mode-card" data-menu="settings">
+            <span class="mode-card-index">03</span>
+            <span class="mode-card-kicker">SYSTEM &amp; INPUT</span>
+            <span class="mode-card-title">SETTINGS</span>
+            <span class="mode-card-sub">GRAPHICS · CONTROLS · PAD</span>
+            <span class="mode-card-desc">Adjust graphics presets, field of view, XInput &amp; PlayStation controller layouts, and custom bindings.</span>
+            <span class="mode-card-stat"><i>KB + MOUSE</i><i>XINPUT · DUALSENSE</i></span>
+            <span class="mode-card-foot">OPEN SETTINGS →</span>
           </button>
         </div>
-        <div class="mode-note">CHANGING MODE REBUILDS THE WORLD · XINPUT: D-PAD / STICK TO SELECT · A TO CONFIRM</div>
+        <div id="mode-control-hint" class="mode-note">NAVIGATE WITH MOUSE, ARROWS + ENTER, OR D-PAD / STICK + CONFIRM (A / ✕)</div>
       </div>
 
       <footer class="menu-footer">
-        <span>MOUSE + KEYBOARD OR XINPUT CONTROLLER</span>
+        <span>MOUSE + KEYBOARD · XINPUT · PLAYSTATION CONTROLLER</span>
         <span class="disclaimer">AN ORIGINAL LOW-POLY TRIBUTE</span>
       </footer>
     </section>
 
-    <section id="start-screen" class="screen start-screen hidden">
+    <!-- Single Player Campaign Submenu -->
+    <section id="campaign-screen" class="screen start-screen hidden" style="z-index: 33;">
       <div class="menu-shade"></div>
       <div class="menu-scanlines"></div>
       <header class="menu-header">
-        <div class="brand"><span class="brand-mark"></span>POLYGONE<span class="brand-slash">//</span><span class="brand-tag">MULTIPLAYER SANDBOX</span></div>
+        <div class="brand"><span class="brand-mark"></span>POLYGONE<span class="brand-slash">//</span><span class="brand-tag">SINGLE PLAYER CAMPAIGN</span></div>
         <div class="menu-header-right">
-          <div class="build">LOW-POLY GTA × ROBLOX</div>
-          <button id="mode-back-btn" class="mode-back" type="button" title="Back to mode select (Esc / B)" aria-label="Back to mode select">
-            <span class="mode-back-arrow" aria-hidden="true">←</span><span class="mode-back-label">MODE SELECT</span>
+          <div class="build">STORY DEPLOYMENT</div>
+          <button id="campaign-back-btn" class="mode-back" type="button" title="Back to main menu (Esc / B / ○)" aria-label="Back to main menu">
+            <span class="mode-back-arrow" aria-hidden="true">←</span><span class="mode-back-label">MAIN MENU</span>
           </button>
         </div>
       </header>
 
       <div class="menu-content">
-        <div class="eyebrow"><span class="eyebrow-line"></span>PS1 TACTICAL SHOOTER &amp; ROLEPLAY <span>//</span> 2026</div>
-        <h1 class="title">POLY<span>GONE</span></h1>
-        <div class="title-row">
-          <div class="year">26</div>
-          <div class="title-rule"></div>
-          <div class="title-note">PS1 15-BIT BAYER SHADER<br>REALISTIC BALLISTICS · ROLEPLAY</div>
-        </div>
-        <p class="tagline">TACTICAL. GRITTY. MIDWEST.</p>
+        <div class="eyebrow"><span class="eyebrow-line"></span>SINGLE PLAYER <span>//</span> STORY CAMPAIGN</div>
+        <h1 class="title campaign-title">CAMP<span>AIGN</span></h1>
+        <p class="tagline">START A NEW CAMPAIGN OR CONTINUE YOUR SAVED PROGRESS</p>
 
-        <div id="menu-rp-role-bar" class="menu-mode-select" style="margin: 22px 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
-          <span style="font-size:10px;letter-spacing:0.22em;color:var(--cream-dim);">RP ROLE:</span>
-          <button class="btn btn-secondary rp-role-opt active" data-role="runner" style="padding:5px 10px;font-size:11px;">RUNNER</button>
-          <button class="btn btn-secondary rp-role-opt" data-role="officer" style="padding:5px 10px;font-size:11px;">POLICE OFFICER</button>
-          <button class="btn btn-secondary rp-role-opt" data-role="medic" style="padding:5px 10px;font-size:11px;">MEDIC</button>
-          <button class="btn btn-secondary rp-role-opt" data-role="hitman" style="padding:5px 10px;font-size:11px;">HITMAN</button>
+        <div id="campaign-save-card" class="campaign-save-card">
+          <div class="campaign-save-label">CAMPAIGN SAVE SLOT</div>
+          <div id="campaign-save-title" class="campaign-save-title">NO ACTIVE CAMPAIGN SAVE</div>
+          <div id="campaign-save-meta" class="campaign-save-meta">Start a New Campaign to initialize your save file. Acts will load once scripted.</div>
         </div>
+
         <div class="menu-actions">
-          <button id="start-btn" class="btn btn-primary">
-            <span class="btn-index">01</span><span class="btn-label">HOST A SESSION</span><span class="btn-arrow">→</span>
+          <button id="campaign-continue-btn" class="btn btn-primary" disabled>
+            <span class="btn-index">01</span><span class="btn-label">CONTINUE CAMPAIGN</span><span class="btn-arrow">→</span>
           </button>
-          <button id="join-game-btn" class="btn btn-secondary">
-            <span class="btn-index">02</span><span>JOIN GAME</span>
+          <button id="campaign-new-btn" class="btn btn-secondary">
+            <span class="btn-index">02</span><span>NEW CAMPAIGN</span>
           </button>
-          <button id="open-char-btn" class="btn btn-secondary">
+          <button id="campaign-char-btn" class="btn btn-secondary">
             <span class="btn-index">03</span><span>CUSTOMIZE CHARACTER</span>
           </button>
-          <button id="open-session-btn" class="btn btn-secondary">
-            <span class="btn-index">04</span><span>SESSION OPTIONS / INVITES</span>
+          <button id="campaign-settings-btn" class="btn btn-secondary">
+            <span class="btn-index">04</span><span>SETTINGS</span>
           </button>
-          <button id="open-world-btn" class="btn btn-secondary">
-            <span class="btn-index">05</span><span>DAY/NIGHT &amp; WEATHER</span>
-          </button>
-          <button id="open-controls-btn" class="btn btn-secondary">
-            <span class="btn-index">06</span><span>SETTINGS / CONTROLS</span>
-          </button>
-        </div>
-        <div class="menu-meta" style="margin-top: 10px;">
-          SESSION: <strong id="menu-session-status">POLYGONE-26 // 4 PLAYERS (LOCAL MESH)</strong> · XINPUT CONTROLLER READY<br>
-          GAME RULES: <strong id="menu-world-status">TIME: 19:30 // WEATHER: CLEAR SKIES</strong>
         </div>
 
-        <div class="controls">
-          <div class="control"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span><span class="control-label">MOVE</span></div>
-          <div class="control"><span class="key key-wide">LMB/RMB</span><span class="control-label">FIRE / AIM</span></div>
-          <div class="control"><span class="key">Q</span><span class="key">E</span><span class="control-label">LEAN L/R</span></div>
-          <div class="control"><span class="key">C</span><span class="control-label">CROUCH/SLIDE</span></div>
-          <div class="control"><span class="key">L</span><span class="control-label">FLASHLIGHT</span></div>
-          <div class="control"><span class="key">V</span><span class="control-label">1P / 3P CAM</span></div>
-          <div class="control"><span class="key">B</span><span class="control-label">ZOOM 1x-3x</span></div>
-          <div class="control"><span class="key">I</span><span class="control-label">NIGHT VISION</span></div>
-          <div class="control"><span class="key">O</span><span class="control-label">THERMAL</span></div>
-          <div class="control"><span class="key">T</span><span class="control-label">VOICE (45m)</span></div>
-          <div class="control"><span class="key">F</span><span class="control-label">ENTER/EXIT VEH</span></div>
-          <div class="control"><span class="key">N</span><span class="control-label">WEATHER</span></div>
-          <div class="control"><span class="key">K</span><span class="control-label">TIME +4H</span></div>
-          <div class="control"><span class="key">J</span><span class="control-label">LIVE EVENT</span></div>
-          <div class="control"><span class="key">H</span><span class="control-label">RP / EMOTES</span></div>
-          <div class="control"><span class="key">G</span><span class="control-label">GRENADE</span></div>
-          <div class="control"><span class="key key-wide">X / R3</span><span class="control-label">MELEE</span></div>
-          <div class="control"><span class="key">U</span><span class="control-label">LOWER / RAISE WEAPON</span></div>
-          <div class="control"><span class="key key-wide" id="weapon-keys">1-4</span><span class="control-label">WEAPONS</span></div>
-          <div class="control"><span class="key key-wide">XINPUT</span><span class="control-label">GAMEPAD</span></div>
+        <div id="campaign-notice" class="campaign-notice">
+          CAMPAIGN ACTS ARE STAGED AND READY FOR YOUR SCRIPT. PROGRESS IS SAVED LOCALLY PER BROWSER PROFILE.
         </div>
       </div>
 
       <aside class="menu-side" aria-hidden="true">
-        <span class="side-label">EXTENDED CITY GRID</span>
-        <div class="side-line"><span>RIVERFRONT</span><b>LIVE</b></div>
-        <div class="side-line"><span>DOWNTOWN CORE</span><b>LIVE</b></div>
-        <div class="side-line"><span>CIVIC CENTER</span><b>LIVE</b></div>
-        <div class="side-line"><span>UPTOWN PLAZA</span><b>LIVE</b></div>
-        <div class="side-line"><span>PROXIMITY VOICE</span><b>45M</b></div>
+        <span class="side-label">CAMPAIGN CHAPTERS</span>
+        <div class="side-line"><span>ACT I // PROLOGUE</span><b>STAGED</b></div>
+        <div class="side-line"><span>ACT II // ESCALATION</span><b class="warn">LOCKED</b></div>
+        <div class="side-line"><span>ACT III // FINALE</span><b class="warn">LOCKED</b></div>
+        <div class="side-line"><span>MODE</span><b>SINGLE PLAYER</b></div>
         <div class="side-meter"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <span class="side-value">LOW-POLY 60FPS OPTIMIZED</span>
+        <span class="side-value">SCRIPT SLOTS READY</span>
       </aside>
 
       <footer class="menu-footer">
-        <span>MOUSE + KEYBOARD OR XINPUT CONTROLLER</span>
+        <span id="campaign-control-hint">MOUSE + KEYBOARD · XINPUT (A/B) · PLAYSTATION (✕/○)</span>
+        <span class="disclaimer">AN ORIGINAL LOW-POLY TRIBUTE</span>
+      </footer>
+    </section>
+
+    <!-- Multiplayer Match Setup & Lobby Screen -->
+    <section id="start-screen" class="screen start-screen hidden">
+      <div class="menu-shade"></div>
+      <div class="menu-scanlines"></div>
+      <header class="menu-header">
+        <div class="brand"><span class="brand-mark"></span>POLYGONE<span class="brand-slash">//</span><span class="brand-tag">MULTIPLAYER MATCH SETUP</span></div>
+        <div class="menu-header-right">
+          <div class="build">4 MODES · 4 MAPS</div>
+          <button id="mode-back-btn" class="mode-back" type="button" title="Back to main menu (Esc / B / ○)" aria-label="Back to main menu">
+            <span class="mode-back-arrow" aria-hidden="true">←</span><span class="mode-back-label">MAIN MENU</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="menu-content mp-setup-content">
+        <div class="eyebrow"><span class="eyebrow-line"></span>MULTIPLAYER <span>//</span> MODE, MAP &amp; WEATHER</div>
+        <div class="mp-title-bar">
+          <h1 class="title mp-title">MULTI<span>PLAYER</span></h1>
+          <div class="mp-title-meta">
+            <span id="mp-selected-badge" class="mp-selected-badge">CONQUEST · MISSOURI RIVERFRONT</span>
+            <span class="mp-weapon-keys-note">ARSENAL KEYS <strong id="weapon-keys">1-5</strong></span>
+          </div>
+        </div>
+
+        <div class="mp-setup-grid">
+          <div class="mp-setup-col">
+            <div class="mp-section-label">01 GAME MODE</div>
+            <div id="mp-mode-grid" class="mp-option-grid" role="group" aria-label="Multiplayer game mode">
+              <button type="button" class="btn btn-secondary mp-opt-btn" data-mp-mode="tdm">
+                <strong>TEAM DEATHMATCH</strong>
+                <small>Squad kills · Target 50</small>
+              </button>
+              <button type="button" class="btn btn-secondary mp-opt-btn" data-mp-mode="ctf">
+                <strong>CAPTURE THE FLAG</strong>
+                <small>Steal &amp; return flag · Target 3</small>
+              </button>
+              <button type="button" class="btn btn-secondary mp-opt-btn active" data-mp-mode="conquest">
+                <strong>CONQUEST</strong>
+                <small>Capture sectors · Ticket bleed</small>
+              </button>
+              <button type="button" class="btn btn-secondary mp-opt-btn" data-mp-mode="base_defense">
+                <strong>BASE DEFENSE</strong>
+                <small>Hold stronghold · Assault waves</small>
+              </button>
+            </div>
+
+            <div class="mp-section-label" style="margin-top: 14px;">02 MAP SELECTION</div>
+            <div id="mp-map-grid" class="mp-option-grid" role="group" aria-label="Multiplayer map">
+              <button type="button" class="btn btn-secondary mp-opt-btn" data-mp-map="gtb">
+                <strong>GTB — URBAN GRID</strong>
+                <small>CITY · 81 BLOCKS · CONTRACTS &amp; RP</small>
+              </button>
+              <button type="button" class="btn btn-secondary mp-opt-btn" data-mp-map="quarry">
+                <strong>CINDER QUARRY</strong>
+                <small>CLOSE QUARTERS · INFANTRY ONLY</small>
+              </button>
+              <button type="button" class="btn btn-secondary mp-opt-btn" data-mp-map="crossroads">
+                <strong>RIVERBEND CROSSROADS</strong>
+                <small>MID RANGE · LIGHT ARMOUR</small>
+              </button>
+              <button type="button" class="btn btn-secondary mp-opt-btn active" data-mp-map="heartland">
+                <strong>MISSOURI RIVERFRONT</strong>
+                <small>FULL SCALE · COMBINED ARMS</small>
+              </button>
+            </div>
+
+            <div class="menu-actions mp-actions">
+              <button id="start-btn" class="btn btn-primary">
+                <span class="btn-index">01</span><span class="btn-label">HOST MATCH</span><span class="btn-arrow">→</span>
+              </button>
+              <button id="mp-quickplay-btn" class="btn btn-secondary">
+                <span class="btn-index">02</span><span>START MATCH</span>
+              </button>
+              <button id="join-game-btn" class="btn btn-secondary">
+                <span class="btn-index">03</span><span>JOIN LOBBY</span>
+              </button>
+              <button id="open-char-btn" class="btn btn-secondary">
+                <span class="btn-index">04</span><span>CUSTOMIZE</span>
+              </button>
+              <button id="open-controls-btn" class="btn btn-secondary">
+                <span class="btn-index">05</span><span>SETTINGS</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="mp-rules-panel">
+            <div class="mp-section-label">03 WEATHER &amp; TIME RULES</div>
+            <div class="char-options-col">
+              <div class="char-selector">
+                <span>TIME PRESET</span>
+                <div>
+                  <button id="mp-dn-prev" type="button" class="mini-btn" aria-label="Previous time preset">‹</button>
+                  <b id="mp-dn-mode-val">CUSTOM TIME</b>
+                  <button id="mp-dn-next" type="button" class="mini-btn" aria-label="Next time preset">›</button>
+                </div>
+              </div>
+              <div class="settings" style="margin: 4px 0 6px;">
+                <label for="mp-start-time-slider">TIME OF DAY <output id="mp-start-time-val">19:30</output></label>
+                <input id="mp-start-time-slider" type="range" min="0" max="1439" step="5" value="1170">
+              </div>
+              <div class="char-selector">
+                <span>WEATHER</span>
+                <div>
+                  <button id="mp-weather-prev" type="button" class="mini-btn" aria-label="Previous weather">‹</button>
+                  <b id="mp-weather-mode-val">CLEAR SKIES</b>
+                  <button id="mp-weather-next" type="button" class="mini-btn" aria-label="Next weather">›</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="mp-section-label" style="margin-top: 14px;">04 DEPLOYMENT SIDE</div>
+            <div id="mp-team-bar" class="mp-team-bar">
+              <button type="button" class="btn btn-secondary mp-team-opt active" data-team="blue">BLUEFOR</button>
+              <button type="button" class="btn btn-secondary mp-team-opt" data-team="red">OPFOR</button>
+            </div>
+
+            <div id="menu-rp-role-bar" class="menu-mode-select hidden" style="margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+              <span style="font-size:10px;letter-spacing:0.22em;color:var(--cream-dim);">GTB ROLE:</span>
+              <button type="button" class="btn btn-secondary rp-role-opt active" data-role="runner" style="padding:5px 10px;font-size:11px;">RUNNER</button>
+              <button type="button" class="btn btn-secondary rp-role-opt" data-role="officer" style="padding:5px 10px;font-size:11px;">POLICE OFFICER</button>
+              <button type="button" class="btn btn-secondary rp-role-opt" data-role="medic" style="padding:5px 10px;font-size:11px;">MEDIC</button>
+              <button type="button" class="btn btn-secondary rp-role-opt" data-role="hitman" style="padding:5px 10px;font-size:11px;">HITMAN</button>
+            </div>
+
+            <div class="mp-summary-box">
+              <div id="mp-match-summary" class="mp-summary-line">MODE: CONQUEST // MAP: MISSOURI RIVERFRONT</div>
+              <div class="menu-meta" style="margin-top: 6px;">
+                SESSION: <strong id="menu-session-status">POLYGONE-26 // 4 PLAYERS (LOCAL MESH)</strong><br>
+                RULES: <strong id="menu-world-status">TIME: 19:30 // WEATHER: CLEAR SKIES</strong>
+              </div>
+            </div>
+
+            <div class="mp-quick-controls">
+              <button id="open-session-btn" type="button" class="btn btn-ghost">SESSION BROWSER &amp; INVITE LINK</button>
+              <button id="open-world-btn" type="button" class="btn btn-ghost hidden">WORLD RULES</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="menu-footer">
+        <span>MOUSE + KEYBOARD · XINPUT · PLAYSTATION CONTROLLER</span>
         <span class="disclaimer">AN ORIGINAL LOW-POLY TRIBUTE</span>
       </footer>
     </section>
@@ -415,8 +536,12 @@
             <button id="create-session-btn" class="btn btn-primary">CREATE &amp; START</button>
           </div>
         </div>
+        <div class="char-field session-map-field" id="session-mode-field" style="margin-bottom: 10px;">
+          <label for="session-mp-mode-select">GAME MODE</label>
+          <select id="session-mp-mode-select" class="text-input"></select>
+        </div>
         <div class="char-field session-map-field" id="session-map-field">
-          <label>BATTLEFIELD THEATRE</label>
+          <label>MULTIPLAYER MAP</label>
           <div class="map-pick-grid" id="session-map-list"></div>
           <div class="map-pick-status" id="session-map-status">MISSOURI RIVERFRONT · FULL SCALE</div>
         </div>
@@ -492,7 +617,7 @@
 
     <section id="controls-modal" class="screen overlay-screen hidden" style="z-index: 48;">
       <div class="overlay-panel modal-panel controls-panel">
-        <div class="overlay-kicker">GRAPHICS // KEYBOARD + XINPUT</div>
+        <div class="overlay-kicker">GRAPHICS // KEYBOARD + XINPUT + PLAYSTATION</div>
         <h2>SETTINGS</h2>
         <div class="panel-rule"></div>
         <div class="char-field" style="margin-bottom: 10px;">
@@ -503,8 +628,16 @@
             <option value="quality">QUALITY</option>
           </select>
         </div>
+        <div class="char-field" style="margin-bottom: 10px;">
+          <label for="controller-layout">CONTROLLER PROMPTS (XINPUT / PLAYSTATION)</label>
+          <select id="controller-layout" class="text-input">
+            <option value="auto">AUTO-DETECT (XINPUT / PLAYSTATION)</option>
+            <option value="xinput">XINPUT (XBOX — A / B / X / Y)</option>
+            <option value="playstation">PLAYSTATION (DUALSENSE / DS4 — ✕ / ○ / □ / △)</option>
+          </select>
+        </div>
         <p id="graphics-help" class="controls-help">PERFORMANCE REDUCES RESOLUTION, WEATHER EFFECTS AND DISABLES SHADOWS AND BLOOM. QUALITY RESTORES FULL DETAIL. CHANGES ARE SAVED LOCALLY. CONTROLLER: UP/DOWN MOVES, LEFT/RIGHT ADJUSTS.</p>
-        <p class="controls-help">Select a binding, then press a key or controller input. Hold BACK first to bind a combination. BACK + RIGHT STICK LEFT interacts, UP cycles optics; RIGHT STICK CLICK sounds the vehicle horn. B switches ground-vehicle seats; D-PAD LEFT / RIGHT selects vehicle weapons. All bindings are listed below.</p>
+        <p class="controls-help">Select a binding, then press a key or controller input (XInput or PlayStation DualSense/DS4). Hold BACK / SHARE first to bind a combination. BACK/SHARE + RIGHT STICK LEFT interacts, UP cycles optics; RIGHT STICK CLICK sounds the vehicle horn. B / ○ switches ground-vehicle seats; TOUCHPAD opens map/mute; D-PAD LEFT / RIGHT selects vehicle weapons.</p>
         <div class="settings" style="margin: 0 0 10px;">
           <label for="fov-slider">FIELD OF VIEW <output id="fov-value">75°</output></label>
           <input id="fov-slider" type="range" min="55" max="110" step="1" value="75">
@@ -663,10 +796,10 @@
   <script src="vendor/peerjs.min.js"></script>
   <script src="js/audio.js?v=20261129a"></script>
   <script src="js/world.js?v=20261128w"></script>
-  <script src="js/maps.js?v=20261129a"></script>
+  <script src="js/maps.js?v=20261130a"></script>
   <script src="js/landmarks.js?v=20261128q"></script>
   <script src="js/props.js?v=20261128q"></script>
-  <script src="js/multiplayer.js?v=20261130c"></script>
-  <script src="js/game.js?v=20261130e"></script>
+  <script src="js/multiplayer.js?v=20261130d"></script>
+  <script src="js/game.js?v=20261130f"></script>
 </body>
 </html>

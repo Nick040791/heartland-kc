@@ -726,4 +726,68 @@ KC.buildArenaMap = function (scene, def) {
       || KC.BF_MAPS.find((m) => m.id === KC.DEFAULT_BF_MAP)
       || KC.BF_MAPS[0];
   };
+
+  KC.MP_MODES = [
+    {
+      id: 'tdm',
+      name: 'TEAM DEATHMATCH',
+      shortName: 'TDM',
+      desc: 'Eliminate opposing squad members to reach the score limit.',
+      scoreLabel: 'KILLS',
+      targetScore: 50
+    },
+    {
+      id: 'ctf',
+      name: 'CAPTURE THE FLAG',
+      shortName: 'CTF',
+      desc: 'Infiltrate the enemy base, steal their flag, and return it home.',
+      scoreLabel: 'CAPTURES',
+      targetScore: 3
+    },
+    {
+      id: 'conquest',
+      name: 'CONQUEST',
+      shortName: 'CONQUEST',
+      desc: 'Capture and hold strategic sectors to bleed enemy tickets.',
+      scoreLabel: 'TICKETS',
+      targetScore: 200
+    },
+    {
+      id: 'base_defense',
+      name: 'BASE DEFENSE',
+      shortName: 'DEFENSE',
+      desc: 'Hold the fortified stronghold against escalating assault waves.',
+      scoreLabel: 'WAVES',
+      targetScore: 5
+    }
+  ];
+
+  KC.DEFAULT_MP_MODE = 'conquest';
+  KC.getMpMode = function (id) {
+    return KC.MP_MODES.find((m) => m.id === id)
+      || KC.MP_MODES.find((m) => m.id === KC.DEFAULT_MP_MODE)
+      || KC.MP_MODES[0];
+  };
+
+  KC.MP_MAPS = [
+    {
+      id: 'gtb',
+      name: 'GTB — URBAN GRID',
+      tag: 'CITY · 81 BLOCKS',
+      blurb: 'Downtown streets, contracts, interiors & vehicles',
+      worldMode: 'gtb',
+      vehicles: true,
+      tickets: 150,
+      limit: 260,
+      mmExtent: 262
+    },
+    ...KC.BF_MAPS.map((m) => ({ ...m, worldMode: 'bf' }))
+  ];
+
+  KC.DEFAULT_MP_MAP = 'heartland';
+  KC.getMpMap = function (id) {
+    return KC.MP_MAPS.find((m) => m.id === id)
+      || KC.MP_MAPS.find((m) => m.id === KC.DEFAULT_MP_MAP)
+      || KC.MP_MAPS[0];
+  };
 })();
