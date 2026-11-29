@@ -33,7 +33,7 @@ test('shadows refresh at most 30 times per second without stopping frame renderi
     player: { cameraMode: '3p' },
     state: { nightFactor: 0, visionMode: 'normal' },
     postUniforms: { uTime: {}, uNightFactor: {}, uVisionMode: {} },
-    GRAPHICS_PRESETS: { quality: { shadows: true, shadowRate: 30 } },
+    GRAPHICS_PRESETS: { quality: { shadows: true, shadowRate: 30 }, performance: { shadows: false, shadowRate: 0 } },
     graphicsQuality: 'quality',
     updaterTime: 0
   };
@@ -45,4 +45,9 @@ test('shadows refresh at most 30 times per second without stopping frame renderi
   }
   assert.deepEqual(updates, [true, false, true, false, true]);
   assert.equal(renders, 10);
+  ctx.graphicsQuality = 'performance';
+  time = 200;
+  ctx.renderFrame();
+  assert.equal(updates.at(-1), false);
+  assert.equal(renders, 12);
 });
