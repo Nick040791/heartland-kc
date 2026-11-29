@@ -1847,6 +1847,89 @@ function addMuzzleFlash(parent, position) {
   return sprite;
 }
 
+/* See-through low-poly red-dot / holo sight: hollow frame, transparent lens and an
+   in-world reticle dot, so aiming down the sights keeps the target visible. */
+function buildOpticSight(opts = {}) {
+  const group = new THREE.Group();
+  const radius = opts.radius || 0.078;
+  const tube = opts.tube || 0.013;
+  const frame = new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 0.5, metalness: 0.55, flatShading: true });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 4, 10), frame);
+  group.add(ring);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.3, 0.012, radius * 1.6), frame);
+  hood.position.set(0, radius + tube * 0.7, -radius * 0.25);
+  group.add(hood);
+  const mountHeight = Math.max(0.02, opts.mount || 0.05);
+  const mount = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.6, mountHeight, radius * 1.2), frame);
+  mount.position.set(0, -(radius + tube) - mountHeight / 2 + 0.004, -radius * 0.15);
+  group.add(mount);
+  const glass = new THREE.Mesh(
+    new THREE.CircleGeometry(Math.max(0.01, radius - tube * 0.5), 14),
+    new THREE.MeshBasicMaterial({
+      color: 0xa9dcf3, transparent: true, opacity: 0.11,
+      depthWrite: false, side: THREE.DoubleSide, toneMapped: false
+    })
+  );
+  group.add(glass);
+  const dot = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: FX_GLOW_TEX, color: opts.color || 0xff3326, transparent: true, opacity: 0.96,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+  }));
+  dot.scale.setScalar(opts.dotSize || 0.026);
+  dot.position.z = 0.001;
+  group.add(dot);
+  group.userData = { glass, dot, radius };
+  return group;
+}
+
+/* Weapon builders replace their whole userData object after adding meshes, so the sight lives
+   on the group itself and setupWeapons mirrors it onto userData for the rendering paths. */
+function getWeaponSight(group) {
+  return (group && (group.userData.sight || group.sight)) || null;
+}
+
+function addOpticSight(parent, y, z, opts = {}) {
+  const sight = buildOpticSight({ ...opts, z });
+  sight.position.set(0, y, z);
+  parent.add(sight);
+  parent.sight = sight;
+  return sight;
+}
+
+/* Hollow magnified scope for the "scope" attachment: open tube plus transparent
+   lenses and a reticle dot, so it never shows as a solid block down the barrel. */
+function buildOpticScope(opts = {}) {
+  const group = new THREE.Group();
+  const radius = opts.radius || 0.056;
+  const length = opts.length || 0.3;
+  const frame = new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 0.48, metalness: 0.6, flatShading: true });
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 10, 1, true), frame);
+  tube.rotation.x = Math.PI / 2;
+  group.add(tube);
+  for (const side of [-1, 1]) {
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.16, 4, 10), frame);
+    collar.position.z = side * (length / 2 - radius * 0.1);
+    group.add(collar);
+  }
+  const glassMat = new THREE.MeshBasicMaterial({
+    color: 0x9fd4f0, transparent: true, opacity: 0.1,
+    depthWrite: false, side: THREE.DoubleSide, toneMapped: false
+  });
+  for (const side of [-1, 1]) {
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(radius - 0.004, 14), glassMat);
+    lens.position.z = side * (length / 2 - 0.004);
+    group.add(lens);
+  }
+  const dot = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: FX_GLOW_TEX, color: 0xff3326, transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+  }));
+  dot.scale.setScalar(0.022);
+  group.add(dot);
+  group.userData = { dot, radius };
+  return group;
+}
+
 function buildPistolView() {
   const g = new THREE.Group();
   const dark = new THREE.MeshStandardMaterial({ color: 0x252a32, roughness: 0.4, metalness: 0.3, flatShading: true });
@@ -1861,15 +1944,8 @@ function buildPistolView() {
   gunBox(g, 0.035, 0.04, 0.035, dark, 0, 0.08, -0.485);
   gunBox(g, 0.025, 0.03, 0.025, steel, 0, 0.095, 0.08);
   gunBox(g, 0.12, 0.03, 0.03, dark, 0, 0.1, 0.04);
-  /* Red dot sight */
-  const redDotMat = new THREE.SpriteMaterial({ map: FX_GLOW_TEX, color: 0xff3b3b, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const redDot = new THREE.Sprite(redDotMat);
-  redDot.position.set(0, 0.13, -0.22);
-  redDot.scale.set(0.06, 0.06, 1);
-  redDot.userData.isSight = true;
-  g.add(redDot);
-  /* Holo sight housing */
-  gunBox(g, 0.18, 0.16, 0.22, dark, 0, 0.15, -0.18);
+  /* See-through red-dot sight: open frame + lens, target stays visible while aiming */
+  addOpticSight(g, 0.225, -0.2, { radius: 0.15, tube: 0.013, mount: 0.02, color: 0xff3326, dotSize: 0.04 });
   gunBox(g, 0.145, 0.3, 0.19, gripMat, 0, -0.17, 0.055, -0.17);
   gunBox(g, 0.055, 0.055, 0.14, dark, 0, -0.06, -0.13);
   gunBox(g, 0.15, 0.13, 0.18, skin, 0.015, -0.21, 0.065, -0.08);
@@ -1884,7 +1960,7 @@ function buildPistolView() {
   const flash = addMuzzleFlash(g, muzzle);
   g.userData = {
     basePos: new THREE.Vector3(0.34, -0.225, -1.0),
-    adsPos: new THREE.Vector3(0.0, -0.102, -0.78),
+    adsPos: new THREE.Vector3(0.0, -0.12375, -0.34),
     baseRot: new THREE.Euler(0.02, 0.2, 0.02),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
     flash, muzzle, finishMaterials: [steel, dark]
@@ -1910,8 +1986,8 @@ function buildRifleView() {
   gunBox(g, 0.15, 0.24, 0.3, dark, 0, -0.16, -0.3);
   gunBox(g, 0.13, 0.28, 0.18, gripMat, 0, -0.21, 0.04, -0.18);
   gunBox(g, 0.19, 0.12, 0.38, dark, 0, 0.12, -0.67);
-  gunBox(g, 0.07, 0.08, 0.07, steel, 0, 0.215, -0.55);
-  gunBox(g, 0.05, 0.08, 0.05, steel, 0, 0.215, -0.75);
+  /* See-through optic on the carbine rail */
+  addOpticSight(g, 0.275, -0.55, { radius: 0.19, tube: 0.016, mount: 0.02 });
   gunBox(g, 0.18, 0.18, 0.25, skin, 0.006, -0.21, 0.07, -0.1);
   gunBox(g, 0.15, 0.15, 0.24, skin, -0.05, -0.25, 0.18, -0.35, 0.2, -0.18);
   gunBox(g, 0.2, 0.21, 0.55, sleeve, 0.03, -0.35, 0.44, 0.09);
@@ -1920,7 +1996,7 @@ function buildRifleView() {
   const flash = addMuzzleFlash(g, muzzle);
   g.userData = {
     basePos: new THREE.Vector3(0.36, -0.25, -1.12),
-    adsPos: new THREE.Vector3(0.0, -0.145, -0.84),
+    adsPos: new THREE.Vector3(0.0, -0.143, -0.264),
     baseRot: new THREE.Euler(0.015, 0.17, 0.01),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
     flash, muzzle, finishMaterials: [steel, dark]
@@ -1945,6 +2021,8 @@ function buildShotgunView() {
   barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.08, -0.96); g.add(barrel);
   const magTube = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.88, 6), dark);
   magTube.rotation.x = Math.PI / 2; magTube.position.set(0, -0.01, -0.88); g.add(magTube);
+  /* See-through optic on the receiver top */
+  addOpticSight(g, 0.16, -0.25, { radius: 0.15, tube: 0.013, mount: 0.02 });
   /* Ribbed pump-action forend */
   gunBox(g, 0.16, 0.14, 0.42, wood, 0, -0.03, -0.85);
   /* Side-saddle red shells */
@@ -1960,7 +2038,7 @@ function buildShotgunView() {
   const flash = addMuzzleFlash(g, muzzle);
   g.userData = {
     basePos: new THREE.Vector3(0.35, -0.25, -0.98),
-    adsPos: new THREE.Vector3(0.0, -0.155, -0.78),
+    adsPos: new THREE.Vector3(0.0, -0.088, -0.3125),
     baseRot: new THREE.Euler(0.015, 0.16, 0.01),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
     flash, muzzle, finishMaterials: [steel, dark, wood]
@@ -1976,7 +2054,6 @@ function buildSniperView() {
   const dark = new THREE.MeshStandardMaterial({ color: 0x16191e, roughness: 0.5, metalness: 0.72, flatShading: true });
   const olive = new THREE.MeshStandardMaterial({ color: 0x3b4734, roughness: 0.82, flatShading: true });
   const steel = new THREE.MeshStandardMaterial({ color: 0x4b5360, roughness: 0.35, metalness: 0.85, flatShading: true });
-  const lensMat = new THREE.MeshBasicMaterial({ color: 0x57e6c2, toneMapped: false });
   const skin = new THREE.MeshStandardMaterial({ color: 0xd6a17a, roughness: 0.88, flatShading: true });
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x2a3326, roughness: 0.88, flatShading: true });
   /* Precision Chassis & Long Fluted Barrel */
@@ -1987,12 +2064,14 @@ function buildSniperView() {
   gunBox(g, 0.095, 0.085, 0.18, dark, 0, 0.05, -1.86);
   /* Bolt handle */
   gunBox(g, 0.14, 0.035, 0.035, steel, 0.11, 0.05, -0.04);
-  /* High-Powered Telescopic Scope */
+  /* Hollow precision scope: open tube and glass so the optic is see-through */
   gunBox(g, 0.08, 0.08, 0.32, dark, 0, 0.12, -0.28);
-  const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.058, 0.66, 8), dark);
-  scopeTube.rotation.x = Math.PI / 2; scopeTube.position.set(0, 0.21, -0.34); g.add(scopeTube);
-  const scopeLens = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.02, 8), lensMat);
-  scopeLens.rotation.x = Math.PI / 2; scopeLens.position.set(0, 0.21, -0.01); g.add(scopeLens);
+  const scope = buildOpticScope({ radius: 0.155, length: 0.4 });
+  scope.position.set(0, 0.2, -0.62);
+  g.add(scope);
+  const scopeDot = scope.userData.dot;
+  scopeDot.scale.setScalar(0.03);
+  g.sight = scope;
   /* Folding Bipod Legs */
   gunBox(g, 0.03, 0.03, 0.34, dark, -0.08, -0.08, -0.95);
   gunBox(g, 0.03, 0.03, 0.34, dark, 0.08, -0.08, -0.95);
@@ -2005,7 +2084,7 @@ function buildSniperView() {
   const flash = addMuzzleFlash(g, muzzle);
   g.userData = {
     basePos: new THREE.Vector3(0.36, -0.24, -1.06),
-    adsPos: new THREE.Vector3(0.0, -0.205, -0.62),
+    adsPos: new THREE.Vector3(0.0, -0.1064, -0.42),
     baseRot: new THREE.Euler(0.012, 0.15, 0.008),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
     flash, muzzle, magazine, finishMaterials: [olive, steel, dark]
@@ -2050,12 +2129,13 @@ function buildBattlefieldPistolView(camo) {
   gunBox(g, 0.12, 0.035, 0.05, metal, 0, -0.02, 0.055);
   gunBox(g, 0.035, 0.04, 0.035, metal, 0, 0.12, -0.42);
   gunBox(g, 0.025, 0.035, 0.03, slide, 0, 0.12, 0.02);
+  addOpticSight(g, 0.18, -0.22, { radius: 0.15, tube: 0.013, mount: 0.02, color: 0xff3326, dotSize: 0.034 });
   for (let i = 0; i < 4; i++) gunBox(g, 0.006, 0.065, 0.012, metal, 0.077, 0.05, 0.01 - i * 0.027, -0.25);
   gunBox(g, 0.17, 0.15, 0.2, glove, 0, -0.19, 0.2);
   gunBox(g, 0.18, 0.18, 0.34, glove, 0.03, -0.33, 0.4);
   const muzzle = new THREE.Vector3(0, 0.04, -0.53);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.34, -0.225, -1), adsPos: new THREE.Vector3(0, -0.11, -0.8), baseRot: new THREE.Euler(0.02, 0.2, 0.02), adsRot: new THREE.Euler(), flash, muzzle, magazine, slideMesh, finishMaterials: [metal, slide] };
+  g.userData = { basePos: new THREE.Vector3(0.34, -0.225, -1), adsPos: new THREE.Vector3(0, -0.099, -0.329), baseRot: new THREE.Euler(0.02, 0.2, 0.02), adsRot: new THREE.Euler(), flash, muzzle, magazine, slideMesh, finishMaterials: [metal, slide] };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
   g.scale.setScalar(0.55);
@@ -2075,9 +2155,8 @@ function buildBattlefieldM4View(camo) {
   gunBox(g, 0.09, 0.07, 0.38, metal, 0, 0.035, -0.48);
   gunCylinder(g, 0.027, 0.54, metal, 0, 0.035, -0.91);
   gunBox(g, 0.045, 0.055, 0.16, metal, 0, 0.035, -1.24);
-  gunBox(g, 0.045, 0.09, 0.065, metal, 0, 0.14, -0.59);
-  gunBox(g, 0.035, 0.09, 0.055, metal, 0, 0.16, -0.21);
-  gunBox(g, 0.06, 0.1, 0.23, metal, 0, 0.145, -0.3);
+  /* Hollow red-dot sight instead of a solid block over the receiver */
+  addOpticSight(g, 0.21, -0.3, { radius: 0.19, tube: 0.016, mount: 0.02 });
   gunBox(g, 0.15, 0.12, 0.3, polymer, 0, -0.16, -0.43);
   for (let i = 0; i < 5; i++) gunBox(g, 0.018, 0.025, 0.035, metal, 0.086, 0.04, -0.34 - i * 0.07);
   for (let i = 0; i < 4; i++) gunBox(g, 0.1, 0.018, 0.025, metal, 0, 0.09, -0.37 - i * 0.075);
@@ -2086,7 +2165,7 @@ function buildBattlefieldM4View(camo) {
   gunBox(g, 0.19, 0.19, 0.45, glove, 0.04, -0.33, 0.44, 0.08);
   const muzzle = new THREE.Vector3(0, 0.035, -1.28);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.12), adsPos: new THREE.Vector3(0, -0.145, -0.84), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine, finishMaterials: [metal] };
+  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.12), adsPos: new THREE.Vector3(0, -0.1092, -0.394), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine, finishMaterials: [metal] };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
   g.scale.setScalar(0.52);
@@ -2106,8 +2185,8 @@ function buildBattlefieldAKView(camo) {
   gunBox(g, 0.045, 0.055, 0.42, metal, 0, 0.045, -0.68);
   gunCylinder(g, 0.026, 0.62, metal, 0, 0.045, -1.15);
   gunBox(g, 0.05, 0.065, 0.13, metal, 0, 0.045, -1.52);
-  gunBox(g, 0.04, 0.1, 0.06, metal, 0, 0.15, -0.86);
-  gunBox(g, 0.035, 0.085, 0.055, metal, 0, 0.15, -0.15);
+  /* Hollow AK sight so ADS looks through the frame */
+  addOpticSight(g, 0.315, -0.31, { radius: 0.19, tube: 0.016, mount: 0.02 });
   gunBox(g, 0.1, 0.22, 0.13, polymer, 0, -0.15, -0.01, -0.18);
   const magazine = new THREE.Group();
   magazine.position.set(0, -0.22, -0.17);
@@ -2120,7 +2199,7 @@ function buildBattlefieldAKView(camo) {
   gunBox(g, 0.2, 0.2, 0.48, glove, 0.04, -0.33, 0.45, 0.08);
   const muzzle = new THREE.Vector3(0, 0.045, -1.57);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.14), adsPos: new THREE.Vector3(0, -0.145, -0.86), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine, finishMaterials: [metal, wood] };
+  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.14), adsPos: new THREE.Vector3(0, -0.1576, -0.395), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine, finishMaterials: [metal, wood] };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
   g.scale.setScalar(0.5);
@@ -2214,8 +2293,7 @@ function setupWeapons() {
     const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 6), material);
     suppressor.rotation.x = Math.PI / 2;
     suppressor.position.copy(g.userData.muzzle).add(new THREE.Vector3(0, 0, -0.13));
-    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.28, 6), material);
-    scope.rotation.x = Math.PI / 2;
+    const scope = buildOpticScope({ radius: 0.062, length: 0.3 });
     scope.position.set(0, 0.24, -0.2);
     const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.1), material);
     grip.position.set(0, -0.19, -0.55);
@@ -2223,6 +2301,18 @@ function setupWeapons() {
     extmag.position.set(0, -0.28, -0.16);
     g.add(suppressor, scope, grip, extmag);
     g.userData.customAttachments = { silencer: suppressor, scope, grip, extmag };
+    const sight = getWeaponSight(g);
+    if (sight) g.userData.sight = sight;
+    /* Mount the scope on the same sight line as the red-dot sight so ADS zoom
+       looks straight down the tube instead of into the side of the receiver. */
+    if (sight && sight.position) {
+      /* Widen the scope tube to the weapon's sight aperture without stretching it along
+         the barrel: only the cross-section scales, and the rear lens sits at the sight plane. */
+      const sightRadius = sight.userData.radius || 0.09;
+      scope.scale.set(sightRadius / 0.062, sightRadius / 0.062, 1);
+      scope.position.copy(sight.position);
+      scope.position.z -= 0.15;
+    }
     weaponRoot.add(g);
   }
   applyWeaponViewCustomization();
@@ -2238,9 +2328,11 @@ function applyWeaponViewCustomization() {
         material.color.setHex(finish.color === null ? group.userData.originalFinishColors[i] : finish.color);
       });
       const attachments = config.attachments === null ? player.attachments : config.attachments;
+      const scoped = attachments.includes('scope') && index !== 3;
       for (const [name, mesh] of Object.entries(group.userData.customAttachments)) {
         mesh.visible = attachments.includes(name) && !(name === 'scope' && index === 3);
       }
+      if (group.userData.sight) group.userData.sight.visible = !scoped;
     });
   }
 }
@@ -2800,7 +2892,11 @@ function updateWeaponView(dt) {
   }
   /* Holo / red dot reticle overlays while ADS with non-magnified optics */
   const opticReticle = $('optic-reticle');
-  const opticAiming = show && player.aiming && player.adsBlend > 0.35 && !useLensOptic;
+  /* Weapons with a real 3D optic aim through their own sight, so the flat HUD ring
+     is only a fallback for iron-sight weapons. */
+  const activeSight = activeWeaponGroups[state.weapon] && activeWeaponGroups[state.weapon].userData.sight;
+  const usingSightModel = !!activeSight && activeSight.visible;
+  const opticAiming = show && player.aiming && player.adsBlend > 0.35 && !useLensOptic && !usingSightModel;
   if (opticReticle) {
     opticReticle.classList.toggle('hidden', !opticAiming);
     opticReticle.setAttribute('aria-hidden', String(!opticAiming));
@@ -12169,9 +12265,13 @@ function updateHUD() {
 
   const crosshair = $('crosshair');
   if (crosshair) {
-    /* Show personal weapon crosshair on foot AND inside unarmed wheeled vehicles (armed vehicles use #vehicle-reticle) */
+    /* Show personal weapon crosshair on foot AND inside unarmed wheeled vehicles (armed vehicles use #vehicle-reticle).
+       Weapons with a real 3D optic keep their reticle in the sight itself, so the floating crosshair is redundant. */
+    const sightGroups = G.gameMode === 'bf' ? battlefieldWeaponGroups : weaponGroups;
+    const activeSight = sightGroups[state.weapon] && sightGroups[state.weapon].userData.sight;
     const hideCross = (!!activeVehicle && hasNativeWeapons(activeVehicle)) ||
-      (G.mode === 'playing' && player.cameraMode === '1p' && player.aiming && weaponHasScope());
+      (G.mode === 'playing' && player.cameraMode === '1p' && player.aiming && weaponHasScope()) ||
+      (G.mode === 'playing' && player.cameraMode === '1p' && !activeVehicle && !!activeSight && player.adsBlend > 0.35);
     crosshair.classList.toggle('hidden-cross', hideCross);
     const gap = (player.aiming || pointer.aiming) ? 4 : (player.prone ? 5 : (player.crouching ? 6 : 9));
     crosshair.style.setProperty('--gap', gap + 'px');
@@ -14495,6 +14595,7 @@ window.POLYGONE = {
   updateDrivenCar,
   updateAttachmentPickups,
   findNearestAttachmentPickup,
+  spawnAtBase,
   pickupAttachment,
   updateBattlefield,
   interact,
