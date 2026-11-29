@@ -2185,16 +2185,27 @@ function setupWeapons() {
   );
   const glove = new THREE.MeshStandardMaterial({ color: 0x8c8068, roughness: 0.95, flatShading: true });
   const sleeve = new THREE.MeshStandardMaterial({ map: camo, color: 0xc3c1a8, roughness: 0.9, flatShading: true });
-  for (let i = 0; i < battlefieldWeaponGroups.length; i++) {
-    const g = battlefieldWeaponGroups[i];
-    const support = new THREE.Group();
-    support.position.set(-0.09, -0.13, i === 0 ? 0.10 : i === 4 ? -0.43 : -0.52);
-    gunBox(support, 0.16, 0.14, 0.20, glove, 0, 0, 0);
-    gunBox(support, 0.17, 0.17, 0.46, sleeve, -0.06, -0.12, 0.27, 0.12, -0.24);
-    g.add(support);
-    g.userData.supportHand = support;
-    g.userData.supportBase = support.position.clone();
-    if (g.userData.magazine) g.userData.magazineBase = g.userData.magazine.position.clone();
+  const streetGlove = new THREE.MeshStandardMaterial({ color: 0xb98a63, roughness: 0.92, flatShading: true });
+  const streetSleeve = new THREE.MeshStandardMaterial({ color: 0x2f333c, roughness: 0.94, flatShading: true });
+  /* Off-hand support grip for EVERY viewmodel: Battlefield guns wear camo
+     sleeves, Roleplay guns wear a plain dark jacket sleeve so both modes read
+     as two-handed, matching recoil/support animation. */
+  for (const [groups, gloveMat, sleeveMat] of [
+    [weaponGroups, streetGlove, streetSleeve],
+    [battlefieldWeaponGroups, glove, sleeve]
+  ]) {
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      if (g.userData.supportHand) continue;
+      const support = new THREE.Group();
+      support.position.set(-0.09, -0.13, i === 0 ? 0.10 : i === 4 ? -0.43 : -0.52);
+      gunBox(support, 0.16, 0.14, 0.20, gloveMat, 0, 0, 0);
+      gunBox(support, 0.17, 0.17, 0.46, sleeveMat, -0.06, -0.12, 0.27, 0.12, -0.24);
+      g.add(support);
+      g.userData.supportHand = support;
+      g.userData.supportBase = support.position.clone();
+      if (g.userData.magazine) g.userData.magazineBase = g.userData.magazine.position.clone();
+    }
   }
   for (const g of weaponGroups.concat(battlefieldWeaponGroups)) {
     g.visible = false;
@@ -2938,6 +2949,12 @@ function makePerson(opts = {}) {
   const skin = new THREE.MeshStandardMaterial({ color: opts.skin ?? KC.pick(SKIN_TONES), roughness: 0.9, flatShading: true });
 
   const isMilitary = !!opts.military || type === 'ally';
+  /* Roleplay city NPCs are built on the articulated Battlefield character rig,
+     dressed casually (hoodies, bombers, suits, jerseys, street tees). Soldiers
+     keep the cheaper military proxy. */
+  if (!isMilitary && KC.buildCivilianMesh) {
+    return KC.buildCivilianMesh({ ...opts, type, role });
+  }
   const isFriendly = type === 'ally' || opts.team === 'player' || opts.team === PLAYER_TEAM;
   const isBlueFaction = opts.team === 'player' || opts.team === 'blue' || (type === 'ally' && PLAYER_TEAM === 'blue');
 
@@ -4301,6 +4318,7 @@ function makeCarObject(spot) {
     isPolice: spot.kind === 'police',
     color: spot.color,
     trafficSpeed: spot.speed || 0,
+    laneHeading: spot.heading,
     lightPhase: rand(0, 10),
     halfW: isTank ? 1.93 : isHumvee ? 1.06 : 0.98,
     halfL: isTank ? 4.1 : 2.19,
@@ -4839,8 +4857,10 @@ function updateCars(dt) {
     if (car.wrecked) continue;
 
     if (car.kind === 'traffic') {
-      const fx = -Math.sin(car.heading), fz = -Math.cos(car.heading);
-      /* Check ahead for player car, other cars, or pedestrians so traffic brakes instead of clipping */
+      /* Civilian traffic uses the same probe-and-steer handling as Battlefield
+         convoy drivers: look ahead, detour around blockers, and slide along
+         walls instead of driving straight through them. */
+      let fx = -Math.sin(car.heading), fz = -Math.cos(car.heading);
       const lookX = car.x + fx * 4.4, lookZ = car.z + fz * 4.4;
       let blocked = false;
       for (let j = 0; j < cars.length; j++) {
@@ -4859,15 +4879,48 @@ function updateCars(dt) {
         }
       }
       state.ambientHornTimer = Math.max(0, (state.ambientHornTimer || 0) - dt);
-      const curSpeed = blocked ? 0 : car.trafficSpeed;
-      car.speed = lerp(car.speed, curSpeed, Math.min(1, dt * 6));
-      car.x += fx * car.speed * dt;
-      car.z += fz * car.speed * dt;
+
+      const probeDist = 3.0 + Math.abs(car.speed) * 0.55;
+      let targetSpeed = car.trafficSpeed;
+      if (carProbeBlocked(car, car.heading, probeDist)) {
+        let detour = null;
+        for (const off of [0.45, -0.45, 0.85, -0.85, 1.3, -1.3, 1.85, -1.85, 2.5, -2.5]) {
+          if (!carProbeBlocked(car, wrapAngleRad(car.heading + off), probeDist * 0.7)) { detour = off; break; }
+        }
+        if (detour !== null) {
+          car.heading = wrapAngleRad(car.heading + clamp(detour, -1, 1) * dt * 1.8);
+          targetSpeed *= 0.45;
+        } else {
+          targetSpeed = 0;
+        }
+      } else if (blocked) {
+        targetSpeed = 0;
+      } else {
+        /* Drift back into the travel lane after a detour */
+        const laneErr = wrapAngleRad((car.laneHeading != null ? car.laneHeading : car.heading) - car.heading);
+        car.heading = wrapAngleRad(car.heading + clamp(laneErr, -0.5, 0.5) * dt * 1.1);
+      }
+
+      car.speed = lerp(car.speed, targetSpeed, Math.min(1, dt * 6));
+      fx = -Math.sin(car.heading);
+      fz = -Math.cos(car.heading);
+      const nx = car.x + fx * car.speed * dt;
+      const nz = car.z + fz * car.speed * dt;
+      const res = resolveCircleWorld(nx, nz, 1.22, false, car, groundHeightAt(car.x, car.z));
+      if (!res.didHit) {
+        car.x = nx;
+        car.z = nz;
+      } else {
+        car.speed *= 0.25;
+      }
       const lim = KC.WORLD_LIMIT - 2;
-      if (car.x > lim) car.x = -lim;
-      if (car.x < -lim) car.x = lim;
-      if (car.z > lim) car.z = -lim;
-      if (car.z < -lim) car.z = lim;
+      let wrapped = false;
+      if (car.x > lim) { car.x = -lim; wrapped = true; }
+      if (car.x < -lim) { car.x = lim; wrapped = true; }
+      if (car.z > lim) { car.z = -lim; wrapped = true; }
+      if (car.z < -lim) { car.z = lim; wrapped = true; }
+      /* Re-based lane after a wrap so the car drives on from the new edge */
+      if (wrapped) car.laneHeading = car.heading;
       placeGroundCar(car);
       car.group.rotation.y = car.heading;
       if (car.group.visible) {

@@ -1169,6 +1169,149 @@
     if (rig.gunGroup) rig.gunGroup.visible = !!hasWeapon;
   };
 
+  /* ============================================================
+     Casual city NPCs — the same articulated rig the player and
+     Battlefield actors use, dressed for the street instead of
+     the field. Returns the interface makePerson() used to, so the
+     existing pedestrian / crowd / cop / thug animation code drives
+     it unchanged (head, torso, arms, forearms, legs, knees).
+     ============================================================ */
+  const CIVILIAN_OUTFITS = ['hoodie', 'jacket', 'street_tee', 'suit', 'kc_jersey', 'field_jacket'];
+  const CIVILIAN_HEADWEAR = ['fade', 'cap', 'beanie', 'hood', 'afro', 'long', 'mohawk', 'none'];
+  const CIVILIAN_SHIRTS = [0xb82028, 0x243b5a, 0xd99126, 0x275946, 0x1f2128, 0x4e3269, 0xdcd3c2, 0xd13b6f];
+
+  function nearestColorIndex(list, hex) {
+    if (hex == null) return -1;
+    const target = new THREE.Color(hex);
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const d = new THREE.Color(list[i].hex).getHSL({}).l - target.getHSL({}).l;
+      const dr = new THREE.Color(list[i].hex).r - target.r;
+      const dg = new THREE.Color(list[i].hex).g - target.g;
+      const db = new THREE.Color(list[i].hex).b - target.b;
+      const dist = dr * dr + dg * dg + db * db + d * d;
+      if (dist < bestD) { bestD = dist; best = i; }
+    }
+    return best;
+  }
+
+  KC.buildCivilianMesh = function (opts = {}) {
+    const O = KC.CHAR_OPTIONS;
+    const type = opts.type || 'ped';
+    const role = opts.role || 'citizen';
+    const isLaw = type === 'cop';
+    const isThug = type === 'thug';
+
+    /* Outfit + palette: cops in a field jacket, thugs in a dark hoodie,
+       everyone else mixing hoodies, bombers, suits, tees and jerseys. */
+    let outfit = opts.outfit;
+    if (!outfit) {
+      if (isLaw) outfit = 'field_jacket';
+      else if (isThug) outfit = 'hoodie';
+      else if (role === 'office') outfit = KC.rand() < 0.6 ? 'suit' : 'jacket';
+      else if (role === 'fan') outfit = 'kc_jersey';
+      else if (role === 'worker') outfit = 'field_jacket';
+      else if (role === 'hipster') outfit = KC.pick(['hoodie', 'jacket', 'street_tee']);
+      else outfit = KC.pick(CIVILIAN_OUTFITS);
+    }
+
+    let shirtHex = opts.shirt;
+    if (shirtHex == null) {
+      if (isLaw) shirtHex = 0x243b5a;
+      else if (isThug) shirtHex = 0x1f2128;
+      else if (role === 'fan') shirtHex = KC.rand() < 0.6 ? 0xb82028 : 0x243b5a;
+      else if (role === 'office') shirtHex = KC.pick([0x243b5a, 0x1f2128, 0xdcd3c2, 0x275946]);
+      else if (role === 'worker') shirtHex = KC.pick([0xd99126, 0x275946]);
+      else shirtHex = KC.pick(CIVILIAN_SHIRTS);
+    }
+
+    const cfg = {
+      callsign: '',
+      skinIdx: opts.skinIdx != null ? opts.skinIdx : KC.randInt(0, O.skins.length - 1),
+      hairStyle: opts.hairStyle || (isLaw ? 'cap' : KC.pick(CIVILIAN_HEADWEAR)),
+      hairColorIdx: opts.hairColorIdx != null ? opts.hairColorIdx : KC.randInt(0, O.hairColors.length - 1),
+      outfit,
+      shirtColorIdx: Math.max(0, nearestColorIndex(O.shirtColors, shirtHex)),
+      accentColorIdx: KC.randInt(0, O.accentColors.length - 1),
+      pantsColorIdx: Math.max(0, nearestColorIndex(O.pantsColors, opts.pants != null ? opts.pants : KC.pick([0x212938, 0x18191f, 0x3b3226, 0x2f4257]))),
+      accessory: opts.accessory || (KC.rand() < 0.16 ? KC.pick(['shades', 'chain']) : 'none'),
+      militaryPattern: 'woodland',
+      weaponLoadouts: {}
+    };
+
+    const rig = KC.buildCustomPersonMesh(cfg, { military: false, showNametag: false });
+
+    /* Keep only the sidearm cops/thugs actually carry; drop the rest of the
+       weapon rack so a street NPC costs about what the old proxy did. */
+    const carried = isLaw || isThug;
+    for (const weapon of [rig.rifleMesh, rig.shotgunMesh, rig.sniperMesh, rig.akMesh, rig.rpgMesh, rig.muzzleFlash3P]) {
+      if (weapon) rig.weaponAnchor.remove(weapon);
+    }
+    if (rig.pistolMesh) rig.pistolMesh.visible = carried;
+    rig.gunGroup.visible = carried;
+
+    /* Street props on the off hand: coffee, phone or a bag */
+    let heldProp = carried ? 'gun' : null;
+    if (!carried) {
+      const roll = opts.prop || (Math.random() < 0.55 ? KC.pick(['phone', 'coffee', 'bag', 'none']) : 'none');
+      if (roll === 'phone') {
+        heldProp = 'phone';
+        const phone = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.014, 0.10), new THREE.MeshBasicMaterial({ color: 0x70e8ff, toneMapped: false }));
+        phone.position.set(0.02, -0.36, -0.03);
+        phone.rotation.x = -0.5;
+        rig.rightForearm.add(phone);
+      } else if (roll === 'coffee') {
+        heldProp = 'coffee';
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.034, 0.11, 7), new THREE.MeshStandardMaterial({ color: 0xf0ece1, roughness: 0.9, flatShading: true }));
+        cup.position.set(0, -0.37, -0.04);
+        cup.rotation.x = -Math.PI / 2;
+        rig.rightForearm.add(cup);
+      } else if (roll === 'bag') {
+        heldProp = 'bag';
+        const bag = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.30, 0.24), new THREE.MeshStandardMaterial({ color: 0xd98a2b, roughness: 0.8, flatShading: true }));
+        bag.position.set(0.05, -0.46, 0.02);
+        rig.rightForearm.add(bag);
+      }
+    }
+
+    /* Hit volumes + material list, matching the old proxy interface */
+    const proxyMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
+    const bodyProxy = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), proxyMat);
+    bodyProxy.position.y = 1.05;
+    bodyProxy.userData.part = 'torso';
+    rig.group.add(bodyProxy);
+    const headProxy = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), proxyMat);
+    headProxy.position.y = 1.72;
+    headProxy.userData.part = 'head';
+    rig.group.add(headProxy);
+    const limbProxies = [];
+    for (const [lx, ly, lz] of [[-0.32, 1.05, 0], [0.32, 1.05, 0], [-0.14, 0.45, 0], [0.14, 0.45, 0]]) {
+      const lp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 4), proxyMat);
+      lp.position.set(lx, ly, lz);
+      lp.userData.part = 'limb';
+      rig.group.add(lp);
+      limbProxies.push(lp);
+    }
+
+    const mats = [];
+    rig.group.traverse((o) => {
+      if (!o.isMesh || !o.material || o === bodyProxy || o === headProxy || limbProxies.includes(o)) return;
+      if (o.material.isMeshStandardMaterial && mats.indexOf(o.material) < 0) mats.push(o.material);
+    });
+
+    /* Adapter aliases: pedestrian code animates head/torso/limb groups directly */
+    rig.head = rig.headPivot;
+    rig.torso = rig.chestGroup;
+    rig.role = role;
+    rig.heldProp = heldProp;
+    rig.hitMeshes = [bodyProxy, headProxy].concat(limbProxies);
+    rig.mats = mats;
+    rig.civilian = true;
+    if (KC.registerVisionCharacter) KC.registerVisionCharacter(rig.group);
+    return rig;
+  };
+
   /* Render a 2D low-poly preview card of the customized character */
   KC.drawCharPreviewCanvas = function (canvas, cfg = KC.charConfig) {
     if (!canvas) return;
