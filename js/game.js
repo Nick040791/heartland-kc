@@ -1,9 +1,9 @@
 'use strict';
 
 /* ============================================================
-   HEARTLAND 26 — Core Game Engine
+   polyGONE — Core Game Engine
    Features:
-   - Dynamic Day/Night Cycle & Light Dynamics (pooled point lights, shadows)
+   - Selectable Time of Day & Light Dynamics (pooled point lights, shadows)
    - Toggleable Flashlight (1P & 3P volumetric cone)
    - Extended 81-Block Kansas City Map with Distance Culling
    - Weather System (Clear, Rain, Thunderstorm, Fog, Snow)
@@ -15,6 +15,39 @@
    - Full XInput Gamepad Controller Support + Haptic Rumble
    - Customizable Character, Multiplayer Sessions & 45m Proximity Voice Chat
    ============================================================ */
+
+/* ------------------------------------------------------------
+   Save data migration: earlier builds shipped as HEARTLAND 26 and stored
+   progress under the `heartland26_*` localStorage prefix. Copy each legacy
+   value to its `polygone_*` key once, then drop the old key so the rebrand
+   keeps saved settings, best cash, FOV, sensitivity and characters.
+   Declared + invoked at the top of the file so it runs before the first
+   loadControlBindings() / readStore('polygone_fov') call below.
+   ------------------------------------------------------------ */
+const LEGACY_STORAGE_MAP = [
+  ['heartland26_control_bindings', 'polygone_control_bindings'],
+  ['heartland26_fov', 'polygone_fov'],
+  ['heartland26_world_settings', 'polygone_world_settings'],
+  ['heartland26_best', 'polygone_best'],
+  ['heartland26_muted', 'polygone_muted'],
+  ['heartland26_sens', 'polygone_sens'],
+  ['heartland26_char', 'polygone_char']
+];
+
+function migrateLegacyStorage() {
+  try {
+    for (const [legacyKey, currentKey] of LEGACY_STORAGE_MAP) {
+      const legacyValue = localStorage.getItem(legacyKey);
+      if (legacyValue == null) continue;
+      if (localStorage.getItem(currentKey) == null) localStorage.setItem(currentKey, legacyValue);
+      localStorage.removeItem(legacyKey);
+    }
+  } catch (error) {
+    console.warn('Legacy save migration skipped:', error);
+  }
+}
+
+migrateLegacyStorage();
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -32,6 +65,7 @@ renderer.domElement.style.width = '100%';
 renderer.domElement.style.height = '100%';
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
 else renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -141,7 +175,7 @@ const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerH
 camera.rotation.order = 'YXZ';
 
 /* ============================================================
-   Dynamic Lighting, Day/Night Cycle & Flashlight
+   Time-of-Day Lighting & Flashlight
    ============================================================ */
 const hemi = new THREE.HemisphereLight(0x51678e, 0x07070a, 0.7);
 scene.add(hemi);
@@ -495,7 +529,7 @@ const BF_CLASSES = {
 
 const RP_ROLES = {
   runner: { name: 'STREET RUNNER', cash: 500, armor: 50, weapon: 0, grenades: 3, attachments: [], friendlyCops: false, regenMult: 1.0 },
-  officer: { name: 'KCPD OFFICER', cash: 600, armor: 100, weapon: 2, grenades: 2, attachments: ['grip'], friendlyCops: true, regenMult: 1.0 },
+  officer: { name: 'POLICE OFFICER', cash: 600, armor: 100, weapon: 2, grenades: 2, attachments: ['grip'], friendlyCops: true, regenMult: 1.0 },
   medic: { name: 'FIELD MEDIC', cash: 550, armor: 65, weapon: 0, grenades: 2, attachments: [], friendlyCops: false, regenMult: 2.2 },
   hitman: { name: 'SYNDICATE HITMAN', cash: 750, armor: 50, weapon: 3, grenades: 3, attachments: ['silencer', 'scope'], friendlyCops: false, regenMult: 1.0 }
 };
@@ -511,7 +545,7 @@ const DEFAULT_CONTROL_BINDINGS = {
   moveRight: { label: 'Move right', category: 'MOVEMENT', key: 'KeyD', pad: { kind: 'axis', index: 0, direction: 1 } },
   jump: { label: 'Jump / Vault / handbrake', category: 'MOVEMENT', key: 'Space', pad: { kind: 'button', index: 0 } },
   sprint: { label: 'Sprint / boost', category: 'MOVEMENT', key: 'ShiftLeft', pad: { kind: 'button', index: 10 } },
-  crouch: { label: 'Crouch · Hold = Prone', category: 'MOVEMENT', key: 'KeyC', pad: { kind: 'button', index: 1 } },
+  crouch: { label: 'Crouch · Hold = Prone / vehicle seat', category: 'MOVEMENT', key: 'KeyC', pad: { kind: 'button', index: 1 } },
   leanLeft: { label: 'Lean left', category: 'MOVEMENT', key: 'KeyQ', pad: { kind: 'button', index: 4 } },
   leanRight: { label: 'Lean right', category: 'MOVEMENT', key: 'KeyE', pad: { kind: 'button', index: 5 } },
   lookLeft: { label: 'Look left', category: 'MOVEMENT', key: null, pad: { kind: 'axis', index: 2, direction: -1 } },
@@ -533,14 +567,14 @@ const DEFAULT_CONTROL_BINDINGS = {
   vehicleFire: { label: 'Vehicle fire', category: 'VEHICLES', key: null, pad: { kind: 'button', index: 5 } },
   throttle: { label: 'Throttle / helicopter lift', category: 'VEHICLES', key: 'KeyW', pad: { kind: 'button', index: 7 } },
   brake: { label: 'Brake / helicopter lower', category: 'VEHICLES', key: 'KeyS', pad: { kind: 'button', index: 6 } },
-  horn: { label: 'Vehicle horn', category: 'VEHICLES', key: 'KeyH', pad: { kind: 'button', index: 10 } },
-  interact: { label: 'Interact', category: 'ACTIONS', key: 'KeyE', pad: { kind: 'button', index: 3 } },
+  horn: { label: 'Vehicle horn', category: 'VEHICLES', key: 'KeyH', pad: { kind: 'button', index: 11 } },
+  interact: { label: 'Interact', category: 'ACTIONS', key: 'KeyE', pad: { kind: 'axis', index: 2, direction: -1, modifier: 8 } },
   enterVehicle: { label: 'Enter / exit vehicle', category: 'ACTIONS', key: 'KeyF', pad: { kind: 'button', index: 3 } },
   flashlight: { label: 'Flashlight', category: 'ACTIONS', key: 'KeyL', pad: { kind: 'button', index: 12 } },
   camera: { label: 'Change camera', category: 'ACTIONS', key: 'KeyV', pad: { kind: 'button', index: 13 } },
   zoomIn: { label: 'Zoom in', category: 'ACTIONS', key: 'KeyB', pad: { kind: 'button', index: 15 } },
   zoomOut: { label: 'Zoom out', category: 'ACTIONS', key: null, pad: { kind: 'button', index: 14 } },
-  opticCycle: { label: 'Cycle optic', category: 'ACTIONS', key: 'KeyP', pad: null },
+  opticCycle: { label: 'Cycle optic', category: 'ACTIONS', key: 'KeyP', pad: { kind: 'axis', index: 3, direction: -1, modifier: 8 } },
   nightVision: { label: 'Night vision', category: 'ACTIONS', key: 'KeyI', pad: { kind: 'button', index: 12, modifier: 8 } },
   thermal: { label: 'Thermal vision', category: 'ACTIONS', key: 'KeyO', pad: { kind: 'button', index: 13, modifier: 8 } },
   weather: { label: 'Cycle weather', category: 'ACTIONS', key: 'KeyN', pad: { kind: 'button', index: 14, modifier: 8 } },
@@ -571,7 +605,7 @@ function isValidPadBinding(binding) {
 function loadControlBindings() {
   let saved = {};
   try {
-    const stored = localStorage.getItem('heartland26_control_bindings');
+    const stored = localStorage.getItem('polygone_control_bindings');
     if (stored) {
       const parsed = JSON.parse(stored);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) saved = parsed;
@@ -585,8 +619,11 @@ function loadControlBindings() {
     const key = binding.key === null || (typeof binding.key === 'string' && binding.key.length <= 32)
       ? binding.key
       : defaults.key;
-    const legacyDefault = defaults.pad && defaults.pad.modifier === 8 &&
-      (binding.pad === null || (id === 'voiceMode' && binding.pad && binding.pad.kind === 'button' && binding.pad.index === 8 && binding.pad.modifier === undefined));
+    const legacyHorn = id === 'horn' && binding.pad && binding.pad.kind === 'button' && binding.pad.index === 10 && binding.pad.modifier === undefined;
+    const legacyDefault = legacyHorn || (defaults.pad && defaults.pad.modifier === 8 &&
+      (binding.pad === null ||
+        (id === 'voiceMode' && binding.pad && binding.pad.kind === 'button' && binding.pad.index === 8 && binding.pad.modifier === undefined) ||
+        (id === 'interact' && binding.pad && binding.pad.kind === 'button' && binding.pad.index === 3 && binding.pad.modifier === undefined)));
     const pad = !legacyDefault && isValidPadBinding(binding.pad)
       ? (binding.pad && { ...binding.pad })
       : (defaults.pad && { ...defaults.pad });
@@ -602,7 +639,7 @@ function saveControlBindings() {
       id,
       { key: binding.key, pad: binding.pad }
     ]));
-    localStorage.setItem('heartland26_control_bindings', JSON.stringify(saved));
+    localStorage.setItem('polygone_control_bindings', JSON.stringify(saved));
   } catch (error) {
     console.error('Could not save control bindings:', error);
     notify('CONTROLS', 'INPUTS COULD NOT BE SAVED');
@@ -718,7 +755,7 @@ function resetControlBindings() {
 
 const pointer = { locked: false, firing: false, aiming: false, sensitivity: 1.0 };
 const DEFAULT_CAMERA_FOV = 75;
-const storedCameraFov = Number.parseFloat(readStore('heartland26_fov', String(DEFAULT_CAMERA_FOV)));
+const storedCameraFov = Number.parseFloat(readStore('polygone_fov', String(DEFAULT_CAMERA_FOV)));
 let cameraFov = clamp(Number.isFinite(storedCameraFov) ? storedCameraFov : DEFAULT_CAMERA_FOV, 55, 110);
 const raycaster = new THREE.Raycaster();
 
@@ -739,7 +776,7 @@ function setCameraFov(value) {
   const parsed = Number.parseFloat(value);
   if (!Number.isFinite(parsed)) return;
   cameraFov = clamp(parsed, 55, 110);
-  writeStore('heartland26_fov', String(cameraFov));
+  writeStore('polygone_fov', String(cameraFov));
   syncCameraFovControls();
 }
 
@@ -861,68 +898,71 @@ const player = {
   turnRate: 0,
   strafeAngle: 0,
   landingImpact: 0,
-  vaultTimer: 0
+  vaultTimer: 0,
+  cover: null
 };
 
 /* ============================================================
-   Per-Game Day/Night Cycle & Weather Settings
+   Per-Game Time of Day & Weather Settings
    ============================================================ */
 const WORLD_SETTINGS_OPTIONS = {
   dayNightModes: [
-    { id: 'DYNAMIC', label: 'DYNAMIC 24H CYCLE', locked: false },
-    { id: 'DAWN', label: 'LOCKED: DAWN (06:30)', locked: true, time: 6 * 60 + 30 },
-    { id: 'DAY', label: 'LOCKED: MIDDAY (12:30)', locked: true, time: 12 * 60 + 30 },
-    { id: 'DUSK', label: 'LOCKED: SUNSET (19:30)', locked: true, time: 19 * 60 + 30 },
-    { id: 'NIGHT', label: 'LOCKED: MIDNIGHT (00:00)', locked: true, time: 0 },
-    { id: 'CUSTOM_LOCKED', label: 'LOCKED: CUSTOM TIME', locked: true }
-  ],
-  cycleSpeeds: [
-    { id: 'SLOW', label: 'SLOW (12M / DAY)', speed: 2 },
-    { id: 'NORMAL', label: 'NORMAL (3M / DAY)', speed: 8 },
-    { id: 'FAST', label: 'FAST (80S / DAY)', speed: 18 },
-    { id: 'HYPER', label: 'HYPER (24S / DAY)', speed: 60 }
+    { id: 'DAWN', label: 'DAWN (06:30)', time: 6 * 60 + 30 },
+    { id: 'DAY', label: 'MIDDAY (12:30)', time: 12 * 60 + 30 },
+    { id: 'DUSK', label: 'SUNSET (19:30)', time: 19 * 60 + 30 },
+    { id: 'NIGHT', label: 'MIDNIGHT (00:00)', time: 0 },
+    { id: 'CUSTOM_LOCKED', label: 'CUSTOM TIME' }
   ],
   weatherModes: [
-    { id: 'DYNAMIC', label: 'DYNAMIC WEATHER', locked: false },
-    { id: 'CLEAR', label: 'LOCKED: CLEAR SKIES', locked: true, weather: 'CLEAR' },
-    { id: 'RAIN', label: 'LOCKED: RAIN', locked: true, weather: 'RAIN' },
-    { id: 'STORM', label: 'LOCKED: THUNDERSTORM', locked: true, weather: 'STORM' },
-    { id: 'FOG', label: 'LOCKED: DENSE FOG', locked: true, weather: 'FOG' },
-    { id: 'SNOW', label: 'LOCKED: MIDWEST SNOW', locked: true, weather: 'SNOW' }
-  ],
-  weatherFrequencies: [
-    { id: 'CALM', label: 'CALM (RARE STORMS)', minT: 110, maxT: 170, pool: ['CLEAR', 'CLEAR', 'RAIN', 'FOG'] },
-    { id: 'BALANCED', label: 'BALANCED (STANDARD)', minT: 65, maxT: 115, pool: ['CLEAR', 'RAIN', 'STORM', 'FOG', 'SNOW'] },
-    { id: 'EXTREME', label: 'EXTREME (FREQUENT STORMS)', minT: 25, maxT: 48, pool: ['RAIN', 'STORM', 'STORM', 'FOG', 'SNOW'] }
+    { id: 'CLEAR', label: 'CLEAR SKIES', weather: 'CLEAR' },
+    { id: 'RAIN', label: 'RAIN', weather: 'RAIN' },
+    { id: 'STORM', label: 'THUNDERSTORM', weather: 'STORM' },
+    { id: 'FOG', label: 'DENSE FOG', weather: 'FOG' },
+    { id: 'SNOW', label: 'MIDWEST SNOW', weather: 'SNOW' }
   ]
 };
 
 const DEFAULT_WORLD_SETTINGS = {
-  dayNightMode: 'DYNAMIC',
+  dayNightMode: 'CUSTOM_LOCKED',
   startTimeMinutes: 19 * 60 + 30,
-  cycleSpeedPreset: 'SLOW',
-  weatherMode: 'DYNAMIC',
-  weatherFrequency: 'BALANCED'
+  weatherMode: 'CLEAR'
 };
+
+function normalizeWorldSettings(settings) {
+  const saved = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
+  const validTimeMode = WORLD_SETTINGS_OPTIONS.dayNightModes.some(mode => mode.id === saved.dayNightMode);
+  const validWeather = WORLD_SETTINGS_OPTIONS.weatherModes.some(mode => mode.id === saved.weatherMode);
+  if (saved.dayNightMode != null && saved.dayNightMode !== 'DYNAMIC' && !validTimeMode) console.warn('Invalid time preset:', saved.dayNightMode);
+  if (saved.weatherMode != null && saved.weatherMode !== 'DYNAMIC' && !validWeather) console.warn('Invalid weather preset:', saved.weatherMode);
+  if (saved.startTimeMinutes != null && !Number.isFinite(saved.startTimeMinutes)) console.warn('Invalid time of day:', saved.startTimeMinutes);
+  const dayNightMode = validTimeMode
+    ? saved.dayNightMode : DEFAULT_WORLD_SETTINGS.dayNightMode;
+  const weatherMode = validWeather
+    ? saved.weatherMode : DEFAULT_WORLD_SETTINGS.weatherMode;
+  const startTimeMinutes = Number.isFinite(saved.startTimeMinutes)
+    ? Math.max(0, Math.min(1439, saved.startTimeMinutes)) : DEFAULT_WORLD_SETTINGS.startTimeMinutes;
+  return { dayNightMode, startTimeMinutes, weatherMode };
+}
 
 function loadWorldSettings() {
   try {
-    const raw = localStorage.getItem('heartland26_world_settings');
+    const raw = localStorage.getItem('polygone_world_settings');
     if (raw) {
       const saved = JSON.parse(raw);
-      const settingsVersion = saved.settingsVersion || 1;
-      delete saved.settingsVersion;
-      if (settingsVersion < 2 && saved.cycleSpeedPreset === 'FAST') saved.cycleSpeedPreset = 'SLOW';
-      return { ...DEFAULT_WORLD_SETTINGS, ...saved };
+      return normalizeWorldSettings(saved);
     }
-  } catch (e) {}
+  } catch (error) {
+    console.warn('Could not load world settings:', error);
+  }
   return { ...DEFAULT_WORLD_SETTINGS };
 }
 
 function saveWorldSettings(cfg) {
   try {
-    localStorage.setItem('heartland26_world_settings', JSON.stringify({ ...cfg, settingsVersion: 2 }));
-  } catch (e) {}
+    localStorage.setItem('polygone_world_settings', JSON.stringify({ ...cfg, settingsVersion: 3 }));
+  } catch (error) {
+    console.warn('Could not save world settings:', error);
+  }
 }
 
 const worldSettings = loadWorldSettings();
@@ -951,13 +991,10 @@ const state = {
   contracts: 0,
   damageTimer: 99,
   damageFlash: 0,
-  /* Continuous Day/Night time in minutes (0..1440), starts at 19:30 sunset/dusk so cycle is visible immediately */
   timeMinutes: 19 * 60 + 30,
-  daySpeed: 18, // game minutes per real second (full 24h cycle in ~80s, adjustable)
   nightFactor: 0.7, // 0 = bright midday, 1 = deep night
   visionMode: 'off',
   weather: 'CLEAR', // 'CLEAR', 'RAIN', 'STORM', 'FOG', 'SNOW'
-  weatherTimer: 95,
   lightningFlash: 0,
   thunderTimer: 12,
   bestCash: 0,
@@ -977,7 +1014,7 @@ const state = {
 };
 
 /* ============================================================
-   Day/Night Cycle & Light Dynamics Engine
+   Time-of-Day Lighting Engine
    ============================================================ */
 const DAY_SKY_TOP = new THREE.Color(0x1f5ca8);
 const DAY_SKY_HORIZON = new THREE.Color(0x8ec5fc);
@@ -990,9 +1027,6 @@ const workColorA = new THREE.Color();
 const workColorB = new THREE.Color();
 
 function updateDayNightCycle(dt) {
-  state.timeMinutes = (state.timeMinutes + dt * state.daySpeed) % 1440;
-  if (state.timeMinutes < 0) state.timeMinutes += 1440;
-
   const hours = state.timeMinutes / 60;
   /* Sun elevation angle: -1 at midnight (0h), 0 at 6h (dawn), +1 at 12h (noon), 0 at 18h (dusk) */
   const sunAngle = ((hours - 6) / 24) * Math.PI * 2;
@@ -1285,57 +1319,23 @@ function toggleVisionMode(mode) {
 }
 
 function cycleTimeOfDay() {
-  /* Jump +4 hours so player can quickly test Dawn / Midday / Dusk / Night */
-  state.timeMinutes = (state.timeMinutes + 240) % 1440;
-  worldSettings.startTimeMinutes = Math.round(state.timeMinutes);
-  saveWorldSettings(worldSettings);
-  updateDayNightCycle(0.01);
-  updateClock();
-  syncWorldSettingsUI();
+  applyWorldSettings({
+    dayNightMode: 'CUSTOM_LOCKED',
+    startTimeMinutes: (Math.round(state.timeMinutes) + 240) % 1440
+  });
   const h = Math.floor(state.timeMinutes / 60);
   const label = h >= 6 && h < 10 ? 'DAWN' : h >= 10 && h < 17 ? 'DAYTIME' : h >= 17 && h < 21 ? 'DUSK' : 'NIGHT';
   notify('TIME', 'CLOCK ADVANCED // ' + formatClock(state.timeMinutes) + ' (' + label + ')');
   G.sound.ui();
 }
 
-function getWeatherInterval() {
-  const wf = WORLD_SETTINGS_OPTIONS.weatherFrequencies.find((f) => f.id === worldSettings.weatherFrequency) || WORLD_SETTINGS_OPTIONS.weatherFrequencies[1];
-  return rand(wf.minT, wf.maxT);
-}
-
-function applyWorldSettings(newSettings = null, broadcast = true, isGameStart = false) {
-  if (newSettings) {
-    Object.assign(worldSettings, newSettings);
-  }
-  const dnObj = WORLD_SETTINGS_OPTIONS.dayNightModes.find((m) => m.id === worldSettings.dayNightMode) || WORLD_SETTINGS_OPTIONS.dayNightModes[0];
-  const spdObj = WORLD_SETTINGS_OPTIONS.cycleSpeeds.find((s) => s.id === worldSettings.cycleSpeedPreset) || WORLD_SETTINGS_OPTIONS.cycleSpeeds[2];
-  const wmObj = WORLD_SETTINGS_OPTIONS.weatherModes.find((w) => w.id === worldSettings.weatherMode) || WORLD_SETTINGS_OPTIONS.weatherModes[0];
-  const wfObj = WORLD_SETTINGS_OPTIONS.weatherFrequencies.find((f) => f.id === worldSettings.weatherFrequency) || WORLD_SETTINGS_OPTIONS.weatherFrequencies[1];
-
-  if (dnObj.locked) {
-    state.daySpeed = 0;
-    if (typeof dnObj.time === 'number') {
-      state.timeMinutes = dnObj.time;
-      worldSettings.startTimeMinutes = dnObj.time;
-    } else {
-      state.timeMinutes = worldSettings.startTimeMinutes;
-    }
-  } else {
-    state.daySpeed = spdObj.speed;
-    if (isGameStart) {
-      state.timeMinutes = worldSettings.startTimeMinutes;
-    }
-  }
-
-  if (wmObj.locked && wmObj.weather) {
-    setWeather(wmObj.weather, false);
-    state.weatherTimer = 999999;
-  } else {
-    if (isGameStart) {
-      setWeather(wfObj.id === 'EXTREME' ? 'STORM' : 'CLEAR', false);
-    }
-    state.weatherTimer = getWeatherInterval();
-  }
+function applyWorldSettings(newSettings = null, broadcast = true) {
+  Object.assign(worldSettings, normalizeWorldSettings({ ...worldSettings, ...newSettings }));
+  const dnObj = WORLD_SETTINGS_OPTIONS.dayNightModes.find((m) => m.id === worldSettings.dayNightMode);
+  const wmObj = WORLD_SETTINGS_OPTIONS.weatherModes.find((w) => w.id === worldSettings.weatherMode);
+  if (typeof dnObj.time === 'number') worldSettings.startTimeMinutes = dnObj.time;
+  state.timeMinutes = worldSettings.startTimeMinutes;
+  setWeather(wmObj.weather, false);
 
   saveWorldSettings(worldSettings);
   updateDayNightCycle(0);
@@ -1347,28 +1347,21 @@ function applyWorldSettings(newSettings = null, broadcast = true, isGameStart = 
 }
 
 function syncWorldSettingsUI() {
-  const dnObj = WORLD_SETTINGS_OPTIONS.dayNightModes.find((m) => m.id === worldSettings.dayNightMode) || WORLD_SETTINGS_OPTIONS.dayNightModes[0];
-  const spdObj = WORLD_SETTINGS_OPTIONS.cycleSpeeds.find((s) => s.id === worldSettings.cycleSpeedPreset) || WORLD_SETTINGS_OPTIONS.cycleSpeeds[2];
-  const wmObj = WORLD_SETTINGS_OPTIONS.weatherModes.find((w) => w.id === worldSettings.weatherMode) || WORLD_SETTINGS_OPTIONS.weatherModes[0];
-  const wfObj = WORLD_SETTINGS_OPTIONS.weatherFrequencies.find((f) => f.id === worldSettings.weatherFrequency) || WORLD_SETTINGS_OPTIONS.weatherFrequencies[1];
+  const dnObj = WORLD_SETTINGS_OPTIONS.dayNightModes.find((m) => m.id === worldSettings.dayNightMode);
+  const wmObj = WORLD_SETTINGS_OPTIONS.weatherModes.find((w) => w.id === worldSettings.weatherMode);
 
   const setTxt = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
   setTxt('world-dn-mode-val', dnObj.label);
-  setTxt('world-cycle-speed-val', dnObj.locked ? 'LOCKED (STATIC)' : spdObj.label);
   setTxt('world-weather-mode-val', wmObj.label);
-  setTxt('world-weather-freq-val', wmObj.locked ? 'LOCKED (' + wmObj.weather + ')' : wfObj.label);
   setTxt('world-start-time-val', formatClock(worldSettings.startTimeMinutes));
   if ($('world-start-time-slider')) $('world-start-time-slider').value = String(Math.round(worldSettings.startTimeMinutes));
 
   setTxt('pause-dn-mode-val', dnObj.label);
-  setTxt('pause-cycle-speed-val', dnObj.locked ? 'LOCKED (STATIC)' : spdObj.label);
   setTxt('pause-weather-mode-val', wmObj.label);
-  setTxt('pause-weather-freq-val', wmObj.locked ? 'LOCKED (' + wmObj.weather + ')' : wfObj.label);
   if ($('tod-slider')) $('tod-slider').value = String(Math.round(state.timeMinutes));
   setTxt('tod-value', formatClock(state.timeMinutes));
 
-  const menuSummary = (dnObj.locked ? dnObj.label : 'DYNAMIC 24H (' + formatClock(worldSettings.startTimeMinutes) + ' · ' + spdObj.id + ')') +
-    ' // WEATHER: ' + (wmObj.locked ? wmObj.label : 'DYNAMIC (' + wfObj.id + ')');
+  const menuSummary = 'TIME: ' + formatClock(worldSettings.startTimeMinutes) + ' // WEATHER: ' + wmObj.label;
   setTxt('menu-world-status', menuSummary);
 }
 
@@ -1399,8 +1392,6 @@ scene.add(weatherParticles);
 function setWeather(type, announce = true) {
   if (!WEATHER_TYPES.includes(type)) type = 'CLEAR';
   state.weather = type;
-  const wmObj = WORLD_SETTINGS_OPTIONS.weatherModes.find((w) => w.id === worldSettings.weatherMode);
-  state.weatherTimer = (wmObj && wmObj.locked) ? 999999 : getWeatherInterval();
   const rainLevel = type === 'STORM' ? 1.0 : type === 'RAIN' ? 0.6 : 0;
   G.sound.setRainIntensity(rainLevel);
   if (announce && G.mode === 'playing') {
@@ -1412,26 +1403,12 @@ function setWeather(type, announce = true) {
 function cycleWeather() {
   const idx = (WEATHER_TYPES.indexOf(state.weather) + 1) % WEATHER_TYPES.length;
   const nextW = WEATHER_TYPES[idx];
-  /* If weather was locked in settings, update the lock to the newly chosen weather */
-  if (worldSettings.weatherMode !== 'DYNAMIC') {
-    worldSettings.weatherMode = nextW;
-    saveWorldSettings(worldSettings);
-  }
-  setWeather(nextW, true);
-  syncWorldSettingsUI();
+  applyWorldSettings({ weatherMode: nextW });
+  notify('WEATHER', 'CONDITIONS // ' + nextW);
   G.sound.ui();
 }
 
 function updateWeather(dt) {
-  const wmObj = WORLD_SETTINGS_OPTIONS.weatherModes.find((w) => w.id === worldSettings.weatherMode);
-  if (!wmObj || !wmObj.locked) {
-    state.weatherTimer -= dt;
-    if (state.weatherTimer <= 0) {
-      const wfObj = WORLD_SETTINGS_OPTIONS.weatherFrequencies.find((f) => f.id === worldSettings.weatherFrequency) || WORLD_SETTINGS_OPTIONS.weatherFrequencies[1];
-      setWeather(KC.pick(wfObj.pool), G.mode === 'playing');
-    }
-  }
-
   if (state.lightningFlash > 0) {
     state.lightningFlash = Math.max(0, state.lightningFlash - dt * 3.8);
   }
@@ -2543,7 +2520,7 @@ function drawCockpitCanvases(car) {
     ctx.fillStyle = '#090b10';
     ctx.font = '700 19px Rajdhani, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(car.isPolice ? 'KCPD // 911 MDT TERMINAL' : 'HEARTLAND NAV // KC 2026', 14, 27);
+    ctx.fillText(car.isPolice ? 'POLICE // 911 MDT TERMINAL' : 'POLYGONE NAV // 2026', 14, 27);
 
     const area = areaNameAt(car.x, car.z);
     ctx.fillStyle = '#f2e8d5';
@@ -2564,7 +2541,7 @@ function drawCockpitCanvases(car) {
     ctx.fillRect(20, 124, barW, 44);
     ctx.fillStyle = '#f2e8d5';
     ctx.font = '700 17px Rajdhani, sans-serif';
-    ctx.fillText(car.isPolice ? 'CODE 3 · SIREN ACTIVE' : '♪ 104.9 KC JAZZ & BASS FM', 28, 152);
+    ctx.fillText(car.isPolice ? 'CODE 3 · SIREN ACTIVE' : '♪ 104.9 JAZZ & BASS FM', 28, 152);
 
     ctx.fillStyle = 'rgba(242,232,213,0.6)';
     ctx.font = '600 16px Rajdhani, sans-serif';
@@ -2787,7 +2764,7 @@ const charTargets = [];
 const corpses = [];
 
 const SKIN_TONES = [0xd6a17a, 0x9a6644, 0x6e4732, 0xe3b992, 0x8d5a3b, 0xc98d6b, 0x523424, 0xefd0b3];
-const PLAYER_TAGS = ['KC_OUTLAW', 'RUNNER', 'VIBE', 'NOVA', 'GHOST', 'REAPER', 'BLAZE', 'ECHO', 'RAVEN', 'VIPER', 'ONYX', 'PULSE', 'STORM', 'FURY', 'ZERO', 'APEX', 'NITRO', 'ROGUE', 'PHANTOM', 'SHADOW', 'TITAN', 'WRAITH', 'CIPHER', 'BOLT', 'FLUX'];
+const PLAYER_TAGS = ['OUTLAW', 'RUNNER', 'VIBE', 'NOVA', 'GHOST', 'REAPER', 'BLAZE', 'ECHO', 'RAVEN', 'VIPER', 'ONYX', 'PULSE', 'STORM', 'FURY', 'ZERO', 'APEX', 'NITRO', 'ROGUE', 'PHANTOM', 'SHADOW', 'TITAN', 'WRAITH', 'CIPHER', 'BOLT', 'FLUX'];
 const SHIRT_COLORS = [
   0xc8102e, 0x1d5bbf, 0x596a7c, 0x6c3b3b, 0x3e5e50, 0xd99b26,
   0x4b3e66, 0x8b5b35, 0x3a3a44, 0x77525b, 0x246b57, 0xd8cdb8,
@@ -3377,7 +3354,7 @@ function buildCar(color, opts = {}) {
   const black = new THREE.MeshStandardMaterial({ color: 0x151519, roughness: 0.72, metalness: 0.25, flatShading: true });
   const chrome = new THREE.MeshStandardMaterial({ color: 0x8b95a5, roughness: 0.3, metalness: 0.8, flatShading: true });
   const bodyW = isHumvee ? 2.12 : 1.9;
-  const body = new THREE.Mesh(new THREE.BoxGeometry(bodyW, isHumvee ? 0.62 : 0.52, 4.28), paint);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(bodyW, isHumvee ? 0.62 : 0.56, 4.28), paint);
   body.position.y = isHumvee ? 0.72 : 0.63;
   body.castShadow = true;
   body.receiveShadow = true;
@@ -4197,8 +4174,8 @@ function makeCarObject(spot) {
     color: spot.color,
     trafficSpeed: spot.speed || 0,
     lightPhase: rand(0, 10),
-    halfW: isTank ? 1.78 : 0.98,
-    halfL: isTank ? 3.35 : 2.12,
+    halfW: isTank ? 1.93 : isHumvee ? 1.06 : 0.98,
+    halfL: isTank ? 4.1 : 2.19,
     hp: maxHp,
     maxHp,
     armorTier,
@@ -4215,7 +4192,7 @@ function makeCarObject(spot) {
     onFire: false,
     wrecked: false
   };
-  car.group.position.set(car.x, 0.03, car.z);
+  placeGroundCar(car);
   car.group.rotation.y = car.heading;
   scene.add(car.group);
   registerCarHitMeshes(car);
@@ -4307,17 +4284,104 @@ function makeBoatObject(spot) {
   boats.push(v);
   return v;
 }
+
+function vehicleSpawnFootprint(spot) {
+  const type = spot.type || 'car';
+  const tank = type === 'car' && spot.style === 'tank';
+  const halfW = type === 'heli' ? 4.7 : type === 'plane' ? 6 : type === 'boat' ? 1.6 : tank ? 1.93 : spot.style === 'humvee' ? 1.06 : 0.98;
+  const halfL = type === 'heli' ? 5.7 : type === 'plane' ? 5.7 : type === 'boat' ? 3.6 : tank ? 4.1 : 2.19;
+  const y = type === 'car' ? groundHeightAt(spot.x, spot.z) + 0.03 : type === 'boat' ? -0.18 : (spot.y || (type === 'heli' ? 0.5 : 2));
+  return { x: spot.x, z: spot.z, heading: spot.heading || 0, halfW, halfL, y, top: y + (type === 'heli' ? 3 : 2.5) };
+}
+
+function vehicleFootprintsOverlap(a, b) {
+  const axes = (box) => {
+    const c = Math.cos(box.heading), s = Math.sin(box.heading);
+    return [{ x: c, z: -s }, { x: s, z: c }];
+  };
+  const aa = axes(a), ba = axes(b);
+  const dx = b.x - a.x, dz = b.z - a.z;
+  for (const axis of [...aa, ...ba]) {
+    const distance = Math.abs(dx * axis.x + dz * axis.z);
+    const ar = a.halfW * Math.abs(aa[0].x * axis.x + aa[0].z * axis.z) + a.halfL * Math.abs(aa[1].x * axis.x + aa[1].z * axis.z);
+    const br = b.halfW * Math.abs(ba[0].x * axis.x + ba[0].z * axis.z) + b.halfL * Math.abs(ba[1].x * axis.x + ba[1].z * axis.z);
+    if (distance >= ar + br) return false;
+  }
+  return true;
+}
+
+function vehicleSpawnIsClear(spot) {
+  const box = vehicleSpawnFootprint(spot);
+  box.halfW += 0.3;
+  box.halfL += 0.3;
+  const radius = Math.hypot(box.halfW, box.halfL);
+  if (Math.abs(box.x) + radius > KC.WORLD_LIMIT || Math.abs(box.z) + radius > KC.WORLD_LIMIT) return false;
+  if (city && city.mapData && Number.isFinite(city.mapData.riverMaxX)) {
+    const river = city.mapData.riverMaxX;
+    const extentX = box.halfW * Math.abs(Math.cos(box.heading)) + box.halfL * Math.abs(Math.sin(box.heading));
+    if (spot.type === 'boat' ? box.x + extentX > river : box.x - extentX < river) return false;
+  }
+  if (!spot.type || spot.type === 'car') {
+    const c = Math.cos(box.heading), s = Math.sin(box.heading);
+    for (const wx of [-box.halfW, box.halfW]) for (const wz of [-box.halfL, box.halfL]) {
+      if (Math.abs(groundHeightAt(box.x + wx * c + wz * s, box.z - wx * s + wz * c) - (box.y - 0.03)) > 1.2) return false;
+    }
+  }
+  const nearby = city ? city.getNearbyColliders(box.x, box.z, radius) : [];
+  for (const c of nearby) {
+    if (!c.active || box.y >= c.h || box.top <= (c.bottom || 0)) continue;
+    const obstacle = { x: (c.minX + c.maxX) / 2, z: (c.minZ + c.maxZ) / 2, heading: 0, halfW: (c.maxX - c.minX) / 2, halfL: (c.maxZ - c.minZ) / 2 };
+    if (vehicleFootprintsOverlap(box, obstacle)) return false;
+  }
+  for (const vehicle of [...cars, ...helis, ...planes, ...boats]) {
+    const other = vehicleSpawnFootprint(vehicle);
+    if (box.y < other.top && box.top > other.y && vehicleFootprintsOverlap(box, other)) return false;
+  }
+  return true;
+}
+
+function vehicleSpawnCanMove(spot) {
+  if (!vehicleSpawnIsClear(spot)) return false;
+  if (spot.type && spot.type !== 'car') return true;
+  const heading = spot.heading || 0;
+  const dx = Math.sin(heading) * 2.5, dz = Math.cos(heading) * 2.5;
+  return vehicleSpawnIsClear({ ...spot, x: spot.x + dx, z: spot.z + dz }) ||
+    vehicleSpawnIsClear({ ...spot, x: spot.x - dx, z: spot.z - dz });
+}
+
+function findVehicleSpawn(spot, maxDistance = 24) {
+  if (vehicleSpawnCanMove(spot)) return spot;
+  for (let radius = 3; radius <= maxDistance; radius += 3) {
+    for (let i = 0; i < 16; i++) {
+      const angle = i * Math.PI / 8;
+      const candidate = { ...spot, x: spot.x + Math.cos(angle) * radius, z: spot.z + Math.sin(angle) * radius };
+      if (vehicleSpawnCanMove(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
 function spawnCars() {
-  for (const spot of city.parkedSpots) makeCarObject({ ...spot, kind: 'parked' });
-  for (const spot of city.trafficSpots) makeCarObject({ ...spot, kind: 'traffic' });
+  for (const [spots, kind] of [[city.parkedSpots, 'parked'], [city.trafficSpots, 'traffic']]) {
+    for (const spot of spots) {
+      const safe = findVehicleSpawn({ ...spot, kind });
+      if (safe) makeCarObject(safe);
+      else console.warn('No clear vehicle spawn near', spot.x, spot.z, kind);
+    }
+  }
 }
 function spawnVehicles() {
   if (!city || !city.vehicleSpots) return;
   for (const spot of city.vehicleSpots) {
-    if (spot.type === 'heli') makeHeliObject(spot);
-    else if (spot.type === 'plane') makePlaneObject(spot);
-    else if (spot.type === 'boat') makeBoatObject(spot);
-    else if (spot.type === 'car') makeCarObject(spot);
+    const safe = findVehicleSpawn(spot);
+    if (!safe) {
+      console.warn('No clear vehicle spawn near', spot.x, spot.z, spot.type);
+      continue;
+    }
+    if (safe.type === 'heli') makeHeliObject(safe);
+    else if (safe.type === 'plane') makePlaneObject(safe);
+    else if (safe.type === 'boat') makeBoatObject(safe);
+    else if (safe.type === 'car') makeCarObject(safe);
   }
 }
 
@@ -4327,8 +4391,9 @@ function spawnPoliceCarNear(x, z) {
     const r = rand(32, 52);
     const px = clamp(x + Math.cos(a) * r, -KC.WORLD_LIMIT + 10, KC.WORLD_LIMIT - 10);
     const pz = clamp(z + Math.sin(a) * r, -KC.WORLD_LIMIT + 10, KC.WORLD_LIMIT - 10);
-    if (collidesCircle(px, pz, 2.2)) continue;
-    const car = makeCarObject({ x: px, z: pz, heading: Math.atan2(-(x - px), -(z - pz)), color: 0x1a2230, kind: 'police', speed: 0 });
+    const spot = { x: px, z: pz, heading: Math.atan2(-(x - px), -(z - pz)), color: 0x1a2230, kind: 'police', speed: 0 };
+    if (!vehicleSpawnCanMove(spot)) continue;
+    const car = makeCarObject(spot);
     car.kind = 'police';
     car.isPolice = true;
     return car;
@@ -4341,10 +4406,12 @@ function spawnPoliceCarNear(x, z) {
    ============================================================ */
 
 /* Check & resolve circle against a car's Oriented Bounding Box (OBB) */
-function resolveCircleAgainstCar(x, z, r, car) {
+function resolveCircleAgainstCar(x, z, r, car, feetY = null) {
+  const carY = car.y || 0;
+  if (feetY !== null && (feetY >= carY + 2.5 || feetY + 1.8 <= carY)) return null;
   const dx = x - car.x;
   const dz = z - car.z;
-  const maxR = car.halfL + r + 0.5;
+  const maxR = Math.hypot(car.halfW, car.halfL) + r;
   if (dx * dx + dz * dz > maxR * maxR) return null;
 
   const cos = Math.cos(car.heading);
@@ -4366,7 +4433,10 @@ function resolveCircleAgainstCar(x, z, r, car) {
     const pushZ = car.halfL - Math.abs(localZ);
     if (pushX < pushZ) { lx = localX >= 0 ? 1 : -1; lz = 0; }
     else { lx = 0; lz = localZ >= 0 ? 1 : -1; }
-    d = 1;
+    const overlap = Math.min(pushX, pushZ) + r + 0.015;
+    const worldPushX = lx * cos + lz * sin;
+    const worldPushZ = -lx * sin + lz * cos;
+    return { x: x + worldPushX * overlap, z: z + worldPushZ * overlap, nx: worldPushX, nz: worldPushZ };
   }
   const overlap = r - d + 0.015;
   const pushLocalX = (lx / d) * overlap;
@@ -4376,12 +4446,21 @@ function resolveCircleAgainstCar(x, z, r, car) {
   return { x: x + worldPushX, z: z + worldPushZ, nx: worldPushX / overlap, nz: worldPushZ / overlap };
 }
 
-function collidesCircle(x, z, r, ignoreCars = false, ignoreCarObj = null) {
+function groundHeightAt(x, z) {
+  return city && city.getTerrainHeight ? city.getTerrainHeight(x, z) : 0;
+}
+
+function placeGroundCar(car) {
+  car.y = groundHeightAt(car.x, car.z) + 0.03;
+  car.group.position.set(car.x, car.y, car.z);
+}
+
+function collidesCircle(x, z, r, ignoreCars = false, ignoreCarObj = null, feetY = 0) {
   if (Math.abs(x) > KC.WORLD_LIMIT || Math.abs(z) > KC.WORLD_LIMIT) return true;
   const nearby = city ? city.getNearbyColliders(x, z, r + 2) : [];
   for (let i = 0; i < nearby.length; i++) {
     const c = nearby[i];
-    if (!c.active) continue;
+    if (!c.active || feetY + 1.8 <= (c.bottom || 0) || feetY >= c.h) continue;
     const nx = clamp(x, c.minX, c.maxX);
     const nz = clamp(z, c.minZ, c.maxZ);
     const dx = x - nx, dz = z - nz;
@@ -4391,7 +4470,7 @@ function collidesCircle(x, z, r, ignoreCars = false, ignoreCarObj = null) {
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i];
       if (car === ignoreCarObj) continue;
-      if (resolveCircleAgainstCar(x, z, r, car)) return true;
+      if (resolveCircleAgainstCar(x, z, r, car, feetY)) return true;
     }
   }
   return false;
@@ -4407,6 +4486,7 @@ function resolveCircleWorld(x, z, r, includeCars = true, ignoreCarObj = null, fe
   for (let i = 0; i < nearby.length; i++) {
     const c = nearby[i];
     if (!c.active) continue;
+    if ((feetY === null ? 0 : feetY) + 1.8 <= (c.bottom || 0)) continue;
     if (feetY !== null && feetY >= c.h - clearSlack) continue; /* feet near/above the top edge → vault/jump over */
     const nx = clamp(x, c.minX, c.maxX);
     const nz = clamp(z, c.minZ, c.maxZ);
@@ -4421,7 +4501,13 @@ function resolveCircleWorld(x, z, r, includeCars = true, ignoreCarObj = null, fe
         else if (m === right) { dx = 1; dz = 0; }
         else if (m === up) { dx = 0; dz = -1; }
         else { dx = 0; dz = 1; }
-        d = 1;
+        const push = m + r + 0.01;
+        x += dx * push;
+        z += dz * push;
+        hitNormalX = dx;
+        hitNormalZ = dz;
+        didHit = true;
+        continue;
       }
       const push = r - d + 0.01;
       const pnx = dx / d, pnz = dz / d;
@@ -4436,7 +4522,7 @@ function resolveCircleWorld(x, z, r, includeCars = true, ignoreCarObj = null, fe
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i];
       if (car === ignoreCarObj) continue;
-      const res = resolveCircleAgainstCar(x, z, r, car);
+      const res = resolveCircleAgainstCar(x, z, r, car, feetY);
       if (res) {
         x = res.x;
         z = res.z;
@@ -4464,7 +4550,7 @@ function findVaultObstacle(forwardX, forwardZ) {
   let best = null;
   for (let i = 0; i < nearby.length; i++) {
     const c = nearby[i];
-    if (!c.active) continue;
+    if (!c.active || feetY + 1.8 <= (c.bottom || 0)) continue;
     const rel = c.h - feetY;
     if (rel < 0.5 || rel > 1.5) continue;
     const cx = clamp(px, c.minX, c.maxX), cz = clamp(pz, c.minZ, c.maxZ);
@@ -4474,9 +4560,59 @@ function findVaultObstacle(forwardX, forwardZ) {
       dx = -forwardX; dz = -forwardZ; d = 1;
     } else if (d > reach) continue; /* obstacle face too far away to vault */
     if ((-dx / d) * forwardX + (-dz / d) * forwardZ < 0.2) continue; /* face not in front of the player */
-    if (!best || c.h < best.h) best = { dirX: -dx / d, dirZ: -dz / d }; /* lowest qualifying obstacle wins */
+    if (!best || c.h < best.h) best = { dirX: -dx / d, dirZ: -dz / d, h: c.h }; /* lowest qualifying obstacle wins */
   }
   return best;
+}
+
+function updatePlayerCover(move, dt) {
+  player.cover = null;
+  if (!player.crouching || player.prone || !player.onGround || player.slideTimer > 0 ||
+      player.vaultTimer > 0 || player.climbing || !city) return;
+  const px = player.pos.x, pz = player.pos.z, feetY = player.pos.y;
+  const nearby = city.getNearbyColliders(px, pz, player.radius + 1.2);
+  let best = null;
+  function consider(dx, dz) {
+    const distance = Math.hypot(dx, dz);
+    if (distance < 0.0001 || distance > player.radius + 0.38) return;
+    const nx = dx / distance, nz = dz / distance;
+    if (move.x * nx + move.z * nz > 0.3) return;
+    if (!best || distance < best.distance) best = { nx, nz, distance };
+  }
+  for (const c of nearby) {
+    if (!c.active || feetY + 1.8 <= (c.bottom || 0)) continue;
+    const height = c.h - feetY;
+    if (height < 0.5 || height > 1.5) continue;
+    const x = clamp(px, c.minX, c.maxX), z = clamp(pz, c.minZ, c.maxZ);
+    consider(px - x, pz - z);
+  }
+  for (const car of cars) {
+    if (Math.abs(feetY - (car.y || 0)) > 1.5) continue;
+    const dx = px - car.x, dz = pz - car.z;
+    const cos = Math.cos(car.heading), sin = Math.sin(car.heading);
+    const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+    const ox = lx - clamp(lx, -car.halfW, car.halfW);
+    const oz = lz - clamp(lz, -car.halfL, car.halfL);
+    consider(ox * cos + oz * sin, -ox * sin + oz * cos);
+  }
+  if (!best) return;
+  const pull = Math.min(Math.max(0, best.distance - player.radius - 0.02), 2 * dt);
+  const resolved = resolveCircleWorld(px - best.nx * pull, pz - best.nz * pull, player.radius, true, null, feetY);
+  player.pos.x = resolved.x;
+  player.pos.z = resolved.z;
+  player.cover = best;
+}
+
+function isPlayerTuckedInCover() {
+  return !!player.cover && !player.aiming && !state.firing && !(state.muzzleTimer > 0);
+}
+
+function playerHitHeight(head = false) {
+  if (player.prone) return head ? 0.55 : 0.35;
+  if (isPlayerTuckedInCover()) return head ? 0.95 : 0.65;
+  if (player.cover) return head ? 1.62 : 1.4;
+  if (player.crouching) return head ? 1.35 : 0.85;
+  return head ? 1.65 : 1.15;
 }
 
 /* Destructible street furniture hit check for cars */
@@ -4517,7 +4653,7 @@ function updateUnoccupiedAircraft(dt) {
     if (v.controlled || (v.driver && v.driver !== 'player') || v === activeVehicle) continue;
 
     const isHeli = v.type === 'heli';
-    const groundY = v.groundY ?? (isHeli ? 0.5 : 2);
+    const groundY = (v.groundY ?? (isHeli ? 0.5 : 2)) + groundHeightAt(v.x, v.z);
     const horizontalSpeed = Math.hypot(v.vx || 0, v.vz || 0);
     if (Math.abs(v.y - groundY) < 0.05 && Math.abs(v.speed || 0) < 0.2 && horizontalSpeed < 0.2) continue;
 
@@ -4603,7 +4739,7 @@ function updateCars(dt) {
       if (car.x < -lim) car.x = lim;
       if (car.z > lim) car.z = -lim;
       if (car.z < -lim) car.z = lim;
-      car.group.position.set(car.x, 0.03, car.z);
+      placeGroundCar(car);
       car.group.rotation.y = car.heading;
       if (car.group.visible) {
         for (const w of car.model.wheels) w.rotation.x += car.speed * dt * 2.5;
@@ -4620,7 +4756,7 @@ function updateCars(dt) {
       if (!collidesCircle(nx, nz, 1.35, false, car)) {
         car.x = nx;
         car.z = nz;
-        car.group.position.set(car.x, 0.03, car.z);
+        placeGroundCar(car);
         car.group.rotation.y = car.heading;
       }
     }
@@ -4639,7 +4775,7 @@ function updateCars(dt) {
    ============================================================ */
 function moveWithCollision(actor, dx, dz, radius = 0.38) {
   const p = actor.group.position;
-  const res = resolveCircleWorld(p.x + dx, p.z + dz, radius, true, null);
+  const res = resolveCircleWorld(p.x + dx, p.z + dz, radius, true, null, groundHeightAt(p.x, p.z));
   p.x = res.x;
   p.z = res.z;
   return res.didHit;
@@ -4658,11 +4794,12 @@ function hasLineOfSight(from, to) {
   for (let i = 0; i < hits.length; i++) {
     const car = hits[i].object.userData.car;
     if (!car || car.wrecked && !car.group.visible) continue;
-    const hl = (car.halfL || 2.4) + 0.3, hw = (car.halfW || 1.2) + 0.3;
+    const hl = car.halfL || 2.4, hw = car.halfW || 1.2;
     const cs = Math.cos(car.heading || 0), sn = Math.sin(car.heading || 0);
     const nearEnd = (p) => {
       const dx = p.x - car.x, dz = p.z - car.z;
-      return Math.abs(dx * cs - dz * sn) < hw && Math.abs(dx * sn + dz * cs) < hl;
+      return p.y >= (car.y || 0) - 0.1 && p.y <= (car.y || 0) + 2.6 &&
+        Math.abs(dx * cs - dz * sn) < hw && Math.abs(dx * sn + dz * cs) < hl;
     };
     if (nearEnd(from) || nearEnd(to)) continue;
     return false;
@@ -4723,7 +4860,7 @@ function animateWalk(model, phase, amount = 1, speedFactor = 1, crouching = fals
   if (model.head) {
     model.head.rotation.y = Math.sin(phase * 0.45) * 0.14;
   }
-  model.group.position.y = 0.14 - (crouching ? 0.26 : 0) + Math.abs(Math.sin(phase)) * 0.034 * speedFactor;
+  model.group.position.y = groundHeightAt(model.group.position.x, model.group.position.z) + 0.14 - (crouching ? 0.26 : 0) + Math.abs(Math.sin(phase)) * 0.034 * speedFactor;
 }
 
 /* ============================================================
@@ -4846,7 +4983,7 @@ function animateTacticalNPC(actor, dt, moving, speedRatio = 1) {
     m.head.rotation.z = lerp(0, -0.08, ab);
   }
   const limpBob = actor.crippled && moving ? Math.sin((actor.phase || 0) * 0.5) * 0.05 : 0;
-  m.group.position.y = 0.14 - cb * 0.34 + Math.abs(Math.sin(actor.phase || 0)) * 0.032 * moveAmt + limpBob;
+  m.group.position.y = groundHeightAt(m.group.position.x, m.group.position.z) + 0.14 - cb * 0.34 + Math.abs(Math.sin(actor.phase || 0)) * 0.032 * moveAmt + limpBob;
 }
 
 /* Find nearest tactical cover spot tucked behind a collider or parked vehicle away from threat */
@@ -5232,7 +5369,7 @@ function updateVendorBubbles(dt) {
   for (const c of city.vendorCarts) {
     c.talkTimer = (c.talkTimer || 0) - dt;
     if (c.talkTimer <= 0 && dist2(c.x, c.z, px, pz) < 14 && vendorBubbles.length < 4) {
-      const phrases = ['Fresh KC BBQ!', 'Cold brew here!', 'Hot ribs!', 'Best in town!', 'Come get it!'];
+      const phrases = ['Fresh BBQ!', 'Cold brew here!', 'Hot ribs!', 'Best in town!', 'Come get it!'];
       const canvas = document.createElement('canvas');
       canvas.width = 256; canvas.height = 80;
       const ctx = canvas.getContext('2d');
@@ -5460,7 +5597,7 @@ function updateAllies(dt) {
         a.crouching = true;
       } else {
         const dx = (a.coverPos.x - pos.x) / cd, dz = (a.coverPos.z - pos.z) / cd;
-        const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.5);
+        const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.5, a, cd);
         a.heading = Math.atan2(-dir.x, -dir.z);
         a.group.rotation.y = a.heading;
         pos.x += dir.x * effSpeed * 1.18 * dt;
@@ -5495,7 +5632,7 @@ function updateAllies(dt) {
         a.aiState = 'patrol';
         a.crouching = false;
         const dx = (tp.x - pos.x) / bestD, dz = (tp.z - pos.z) / bestD;
-        const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.65);
+        const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.65, a, bestD);
         pos.x += dir.x * effSpeed * dt;
         pos.z += dir.z * effSpeed * dt;
         moving = true;
@@ -5520,8 +5657,8 @@ function updateAllies(dt) {
             a.burstLeft--;
             a.magAmmo--;
             a.recoilKick = 1.0;
-            const from = new THREE.Vector3(pos.x, a.crouching ? 1.12 : 1.48, pos.z);
-            const to = new THREE.Vector3(tp.x + rand(-0.35, 0.35), 1.35 + rand(-0.25, 0.25), tp.z + rand(-0.35, 0.35));
+            const from = new THREE.Vector3(pos.x, (pos.y || 0) + (a.crouching ? 1.12 : 1.48), pos.z);
+            const to = new THREE.Vector3(tp.x + rand(-0.35, 0.35), (tp.y || 0) + 1.35 + rand(-0.25, 0.25), tp.z + rand(-0.35, 0.35));
             addTracer(from, to, 0x7fd4ff, 0.75);
             addImpactFlash(from, 0xffe49c, 0.38);
             if (Math.random() < 0.56) {
@@ -5560,7 +5697,7 @@ function updateAllies(dt) {
       const zd = dist2(pos.x, pos.z, a.targetZone.x, a.targetZone.z);
       if (zd > 8) {
         const dx = (a.targetZone.x - pos.x) / zd, dz = (a.targetZone.z - pos.z) / zd;
-        const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.65);
+        const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.65, a, zd);
         a.heading = Math.atan2(-dir.x, -dir.z);
         a.group.rotation.y = a.heading;
         pos.x += dir.x * effSpeed * dt;
@@ -5569,7 +5706,7 @@ function updateAllies(dt) {
       }
     }
 
-    const res = resolveCircleWorld(pos.x, pos.z, 0.38, true);
+    const res = resolveCircleWorld(pos.x, pos.z, 0.38, true, null, groundHeightAt(pos.x, pos.z));
     pos.x = res.x; pos.z = res.z;
     a.phase += dt * (moving ? 8.6 * speedRatio : 1.4);
     animateTacticalNPC(a, dt, moving, speedRatio);
@@ -5663,20 +5800,33 @@ function spawnThugs(count, x, z) {
 }
 
 /* Whisker-ray steering: find clear movement angle around buildings & cars */
-function steerDirectionWhiskers(x, z, dirX, dirZ, probeDist = 1.65) {
-  if (!collidesCircle(x + dirX * probeDist, z + dirZ * probeDist, 0.42)) {
+function steerDirectionWhiskers(x, z, dirX, dirZ, probeDist = 1.65, actor = null, targetDistance = Infinity) {
+  const feetY = groundHeightAt(x, z);
+  const clearPath = (dx, dz, length = probeDist) => {
+    for (let distance = 0.15; ; distance += 0.4) {
+      const sample = Math.min(distance, length);
+      if (collidesCircle(x + dx * sample, z + dz * sample, 0.42, false, null, feetY)) return false;
+      if (sample === length) break;
+    }
+    return true;
+  };
+  if (clearPath(dirX, dirZ, Math.min(targetDistance, actor && actor.pathDetour ? probeDist * 3 : probeDist))) {
+    if (actor) actor.pathDetour = false;
     return { x: dirX, z: dirZ };
   }
   const baseAngle = Math.atan2(dirZ, dirX);
-  const offsets = [0.65, -0.65, 1.25, -1.25, 1.85, -1.85];
-  for (let i = 0; i < offsets.length; i++) {
-    const a = baseAngle + offsets[i];
-    const wx = Math.cos(a), wz = Math.sin(a);
-    if (!collidesCircle(x + wx * probeDist, z + wz * probeDist, 0.42)) {
-      return { x: wx, z: wz };
+  const side = actor && actor.pathSide || 1;
+  for (const sign of [side, -side]) {
+    for (const offset of [0.65, 1.25, 1.85, 2.45]) {
+      const a = baseAngle + offset * sign;
+      const wx = Math.cos(a), wz = Math.sin(a);
+      if (clearPath(wx, wz)) {
+        if (actor) { actor.pathSide = sign; actor.pathDetour = true; }
+        return { x: wx, z: wz };
+      }
     }
   }
-  return { x: -dirZ, z: dirX };
+  return { x: 0, z: 0 };
 }
 
 function updateHostile(actor, dt, peersList) {
@@ -5695,7 +5845,7 @@ function updateHostile(actor, dt, peersList) {
       const d = dist2(pos.x, pos.z, a.group.position.x, a.group.position.z);
       if (d < allyDist) { allyDist = d; nearestAlly = a; }
     }
-    if (G.mode === 'playing' && playerDist < 48 && hasLineOfSight(new THREE.Vector3(pos.x, 1.45, pos.z), new THREE.Vector3(player.pos.x, 1.15, player.pos.z))) {
+    if (G.mode === 'playing' && playerDist < 48 && hasLineOfSight(new THREE.Vector3(pos.x, (pos.y || 0) + 1.45, pos.z), new THREE.Vector3(player.pos.x, player.pos.y + playerHitHeight(), player.pos.z))) {
       target = (activeVehicle ? activeVehicle.group.position : player.pos);
       engagingHostile = true;
     } else if (nearestAlly) {
@@ -5767,8 +5917,10 @@ function updateHostile(actor, dt, peersList) {
   if (actor.losTimer <= 0) {
     actor.losTimer = 0.22 + Math.random() * 0.16;
     actor.hasLos = hasLineOfSight(
-      new THREE.Vector3(pos.x, actor.crouching ? 1.15 : 1.48, pos.z),
-      new THREE.Vector3(tx, activeVehicle ? 1.0 : player.currentEye * 0.78, tz)
+      new THREE.Vector3(pos.x, (pos.y || 0) + (actor.crouching ? 1.15 : 1.48), pos.z),
+      new THREE.Vector3(tx, actor.currentTarget && actor.currentTarget.actor
+        ? (actor.currentTarget.actor.group.position.y || 0) + 1.3
+        : activeVehicle ? (activeVehicle.y || 0) + 1.0 : player.pos.y + playerHitHeight(), tz)
     );
   }
 
@@ -5791,7 +5943,7 @@ function updateHostile(actor, dt, peersList) {
       actor.crouching = true;
     } else {
       const cdx = (actor.coverPos.x - pos.x) / cd, cdz = (actor.coverPos.z - pos.z) / cd;
-      const steered = steerDirectionWhiskers(pos.x, pos.z, cdx, cdz, 1.55);
+      const steered = steerDirectionWhiskers(pos.x, pos.z, cdx, cdz, 1.55, actor, cd);
       moveX = steered.x * effSpeed * 1.18;
       moveZ = steered.z * effSpeed * 1.18;
       actor.crouching = false;
@@ -5874,7 +6026,7 @@ function updateHostile(actor, dt, peersList) {
     const desired = actor.type === 'cop' ? 16 : 12;
     const dirX = dx / Math.max(0.001, dist), dirZ = dz / Math.max(0.001, dist);
     if (!actor.hasLos || dist > desired + 3) {
-      const steered = steerDirectionWhiskers(pos.x, pos.z, dirX, dirZ, 1.7);
+      const steered = steerDirectionWhiskers(pos.x, pos.z, dirX, dirZ, 1.7, actor, dist);
       moveX = steered.x * effSpeed;
       moveZ = steered.z * effSpeed;
     } else if (dist < desired - 4) {
@@ -5962,11 +6114,12 @@ function updateThugs(dt) {
 
 function hostileShoot(actor, dist) {
   const ct = actor.currentTarget;
-  const targetY = ct && ct.actor ? 1.3 : (activeVehicle ? 1.1 : (player.crouching ? 0.85 : 1.15));
+  const targetY = ct && ct.actor ? (ct.actor.group.position.y || 0) + 1.3 : (activeVehicle ? (activeVehicle.y || 0) + 1.1 : player.pos.y + playerHitHeight());
   const tx = ct && ct.actor ? ct.x : (activeVehicle ? activeVehicle.group.position.x : player.pos.x);
   const tz = ct && ct.actor ? ct.z : (activeVehicle ? activeVehicle.group.position.z : player.pos.z);
-  const from = new THREE.Vector3(actor.group.position.x, actor.crouching ? 1.1 : 1.42, actor.group.position.z);
+  const from = new THREE.Vector3(actor.group.position.x, (actor.group.position.y || 0) + (actor.crouching ? 1.1 : 1.42), actor.group.position.z);
   const to = new THREE.Vector3(tx, targetY, tz);
+  if (!hasLineOfSight(from, to)) return;
   /* Crouching or sliding makes player harder to hit */
   const evasionPenalty = (player.prone ? 0.22 : (player.crouching ? 0.1 : 0)) + (player.slideTimer > 0 ? 0.16 : 0);
   const hitChance = clamp(actor.accuracy - dist * 0.009 - evasionPenalty, 0.16, 0.7);
@@ -6355,15 +6508,16 @@ function updateGrenades(dt) {
     const nx = g.mesh.position.x + g.vx * dt;
     const ny = g.mesh.position.y + g.vy * dt;
     const nz = g.mesh.position.z + g.vz * dt;
-    if (collidesCircle(nx, nz, 0.18, false)) {
+    if (collidesCircle(nx, nz, 0.18, false, null, ny)) {
       g.vx *= -0.45;
       g.vz *= -0.45;
     } else {
       g.mesh.position.x = nx;
       g.mesh.position.z = nz;
     }
-    if (ny < 0.12) {
-      g.mesh.position.y = 0.12;
+    const floorY = groundHeightAt(g.mesh.position.x, g.mesh.position.z) + 0.12;
+    if (ny < floorY) {
+      g.mesh.position.y = floorY;
       g.vy = Math.abs(g.vy) * 0.38;
       g.vx *= 0.72;
       g.vz *= 0.72;
@@ -6387,7 +6541,7 @@ function updateGrenades(dt) {
           const ax = a.group.position.x, az = a.group.position.z;
           const d = dist2(p.x, p.z, ax, az);
           if (d >= fragR) continue;
-          const exposed = hasLineOfSight(origin, new THREE.Vector3(ax, a.crouching ? 0.9 : 1.35, az));
+          const exposed = hasLineOfSight(origin, new THREE.Vector3(ax, (a.group.position.y || 0) + (a.crouching ? 0.9 : 1.35), az));
           if (!exposed && d > 3.2) continue; /* Hard concrete/sandbag cover shields from shrapnel! */
           const dmg = d <= killR ? 220 : (155 * Math.pow(1 - (d - killR) / (fragR - killR), 1.35));
           const part = d <= killR ? 'torso' : 'limb';
@@ -6401,7 +6555,7 @@ function updateGrenades(dt) {
       /* Player fragmentation damage (respects hard cover & crouching!) */
       const pd = dist2(p.x, p.z, player.pos.x, player.pos.z);
       if (pd < fragR * 0.9) {
-        const pExposed = hasLineOfSight(origin, new THREE.Vector3(player.pos.x, player.prone ? 0.55 : (player.crouching ? 0.85 : 1.4), player.pos.z));
+        const pExposed = hasLineOfSight(origin, new THREE.Vector3(player.pos.x, player.pos.y + playerHitHeight(), player.pos.z));
         if (pExposed || pd < 3.0) {
           const pDmg = pd <= killR ? 95 * (1 - pd / (killR * 1.4)) : 48 * (1 - (pd - killR) / (fragR * 0.9 - killR));
           applyPlayerDamage(Math.max(12, pDmg));
@@ -6890,7 +7044,7 @@ function buyShop(shop) {
 function buyVendorBoost(cart) {
   if (!cart) return;
   if (state.cash < 25) {
-    notify('VENDOR', 'NEED $25 FOR KC STREET BOOST', 'danger');
+    notify('VENDOR', 'NEED $25 FOR STREET BOOST', 'danger');
     return;
   }
   state.cash -= 25;
@@ -6899,7 +7053,7 @@ function buyVendorBoost(cart) {
   state.streetBoostTimer = 15.0;
   G.sound.money();
   spawnParticles(player.pos.x, 1.2, player.pos.z, 0xffb13b, 16, 4.0, 0.55, 3);
-  notify('KC BOOST', cart.name.replace(' $25', '') + ' // +40 HP & SPEED BOOST!', 'money');
+  notify('STREET BOOST', cart.name.replace(' $25', '') + ' // +40 HP & SPEED BOOST!', 'money');
   updateHUD();
 }
 
@@ -7275,9 +7429,9 @@ function exitCar() {
   ];
   let chosen = candidates[0];
   for (const c of candidates) {
-    if (!collidesCircle(c.x, c.z, 0.5, false, car)) { chosen = c; break; }
+    if (!collidesCircle(c.x, c.z, 0.5, false, car, groundHeightAt(c.x, c.z))) { chosen = c; break; }
   }
-  player.pos.set(chosen.x, 0, chosen.z);
+  player.pos.set(chosen.x, groundHeightAt(chosen.x, chosen.z), chosen.z);
   player.yaw = heading + player.carLookYaw;
   player.pitch = player.carLookPitch;
   player.carLookYaw = 0;
@@ -7471,7 +7625,7 @@ function findGunnerTarget(v, gp, muzzleY, prevTarget, allVehicles) {
     if (G.mode === 'playing' && !activeVehicle) {
       const d = dist2(gp.x, gp.z, player.pos.x, player.pos.z);
       if (d <= maxRange) {
-        candidates.push({ kind: 'player', x: player.pos.x, y: player.pos.y || 0, z: player.pos.z, dist: d, bodyOff: 0.95, headOff: 1.5 });
+        candidates.push({ kind: 'player', x: player.pos.x, y: player.pos.y || 0, z: player.pos.z, dist: d, bodyOff: playerHitHeight(), headOff: playerHitHeight(true) });
       }
     }
   } else {
@@ -7538,22 +7692,84 @@ function findGunnerTarget(v, gp, muzzleY, prevTarget, allVehicles) {
     probe.set(c.x, c.y + c.bodyOff, c.z);
     if (hasLineOfSight(origin, probe)) {
       c.hasLOS = true;
+      c.aimPart = 'body';
       c.aimY = c.y + c.bodyOff;
       return c;
     }
     probe.set(c.x, c.y + c.headOff, c.z);
     if (hasLineOfSight(origin, probe)) {
       c.hasLOS = true;
+      c.aimPart = 'head';
       c.aimY = c.y + c.headOff;
       return c;
     }
     if (!bestOccluded && c.dist <= maxOccRange) {
       c.hasLOS = false;
+      c.aimPart = 'body';
       c.aimY = c.y + c.bodyOff;
       bestOccluded = c;
     }
   }
   return bestOccluded;
+}
+
+function refreshGunnerTarget(target, v, gp, allVehicles) {
+  if (!target) return null;
+  const crewTeam = v.team || PLAYER_TEAM;
+  const enemyCrew = G.gameMode === 'bf' && crewTeam !== PLAYER_TEAM;
+  let pos;
+  if (target.kind === 'player') {
+    if (!enemyCrew || G.mode !== 'playing' || activeVehicle) return null;
+    pos = player.pos;
+  } else if (target.kind === 'npc') {
+    const ref = target.ref;
+    const eligible = enemyCrew ? allies.includes(ref) :
+      thugs.includes(ref) || (G.gameMode !== 'bf' && state.wanted > 0 && cops.includes(ref));
+    if (!ref || !ref.alive || !eligible) return null;
+    pos = ref.group.position;
+  } else if (target.kind === 'peer') {
+    const peer = KC.multiplayer && KC.multiplayer.peers && KC.multiplayer.peers.get(target.peerId);
+    if (peer !== target.ref || !peer || peer.dead || !peer.team || peer.team === crewTeam) return null;
+    pos = peer;
+  } else if (target.kind === 'vehicle') {
+    const ref = target.ref;
+    if (!ref || !allVehicles.includes(ref) || ref === v || ref.wrecked || !ref.driver || !ref.team || ref.team === crewTeam) return null;
+    pos = ref;
+  } else {
+    return null;
+  }
+  const d = dist2(gp.x, gp.z, pos.x, pos.z);
+  if (d > (v.type === 'heli' ? 225 : 165)) return null;
+  const aimOffset = target.kind === 'player'
+    ? playerHitHeight(target.aimPart === 'head')
+    : target.aimY - target.y;
+  if (target.kind === 'player') {
+    target.bodyOff = playerHitHeight();
+    target.headOff = playerHitHeight(true);
+  }
+  target.x = pos.x;
+  target.y = pos.y != null ? pos.y : (target.kind === 'vehicle' ? 0.03 : 0);
+  target.z = pos.z;
+  target.dist = d;
+  target.aimY = target.y + aimOffset;
+  return target;
+}
+
+function getGunnerTarget(v, gunner, gp, muzzleY, allVehicles, dt) {
+  if (gunner.gunnerSearchVehicle !== v) {
+    gunner.gunnerSearchVehicle = v;
+    gunner.gunnerSearchTimer = 0;
+    gunner.gunnerCachedTarget = null;
+  }
+  gunner.gunnerSearchTimer = (gunner.gunnerSearchTimer || 0) - dt;
+  const cached = refreshGunnerTarget(gunner.gunnerCachedTarget, v, gp, allVehicles);
+  if (gunner.gunnerSearchTimer <= 0 || (gunner.gunnerCachedTarget && !cached)) {
+    gunner.gunnerCachedTarget = findGunnerTarget(v, gp, muzzleY, gunner.gunnerTarget, allVehicles);
+    gunner.gunnerSearchTimer = 0.16 + Math.random() * 0.06;
+  } else {
+    gunner.gunnerCachedTarget = cached;
+  }
+  return gunner.gunnerCachedTarget;
 }
 
 function dismountAllyFromVehicle(ally) {
@@ -7711,7 +7927,7 @@ function updateVehicleCrew(dt) {
         /* Smart LOS-first target acquisition across all enemy team members (REDFOR, hostile cops, enemy peers & enemy vehicles) */
         a.gunnerCooldown = Math.max(0, (a.gunnerCooldown || 0) - dt);
         a.gunnerBurstPause = Math.max(0, (a.gunnerBurstPause || 0) - dt);
-        const target = findGunnerTarget(v, seatAnchor, muzzleProbeY, a.gunnerTarget, allV);
+        const target = getGunnerTarget(v, a, seatAnchor, muzzleProbeY, allV, dt);
         a.gunnerTarget = target ? target.ref : null;
 
         let desiredYaw = baseYaw;
@@ -7965,7 +8181,7 @@ function dismountNpcCrew(v, landedZone) {
 function carProbeBlocked(v, yaw, probeDist) {
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
   const px = v.x + fx * probeDist, pz = v.z + fz * probeDist;
-  if (collidesCircle(px, pz, Math.max(1.6, (v.halfW || 1.1) + 0.8), false, v)) return true;
+  if (collidesCircle(px, pz, Math.max(1.6, (v.halfW || 1.1) + 0.8), false, v, groundHeightAt(v.x, v.z))) return true;
   /* Living infantry standing in the path -> brake instead of grinding through */
   const ax = v.x + fx * 3.1, az = v.z + fz * 3.1;
   for (const list of [allies, thugs]) {
@@ -8024,7 +8240,7 @@ function updateNpcDriverWeapons(dt, v, own) {
   const aimYaw = v.heading + (v.turretYaw || 0);
   const seat = getGunnerSeatWorldPos(v, aimYaw);
   const from = getGunnerMuzzleWorldPos(v, seat, aimYaw);
-  const aimY = (target === 'player' ? (player.pos.y || 0) + 1.1 : (target.group.position.y || 0) + 1.2);
+  const aimY = (target === 'player' ? player.pos.y + playerHitHeight() : (target.group.position.y || 0) + 1.2);
   const to = new THREE.Vector3(tx, aimY, tz);
   if (!hasLineOfSight(from, to)) return;
   v.coaxBurstLeft--;
@@ -8150,18 +8366,18 @@ function updateNpcGroundVehicle(v, dt) {
   v.speed = lerp(v.speed, speed, Math.min(1, dt * 4));
   const fx = -Math.sin(v.heading), fz = -Math.cos(v.heading);
   const desiredX = v.x + fx * v.speed * dt, desiredZ = v.z + fz * v.speed * dt;
-  const resC = resolveCircleWorld(desiredX, desiredZ, 1.22, false, v);
-  const resF = resolveCircleWorld(desiredX + fx * 0.95, desiredZ + fz * 0.95, 1.02, false, v);
+  const resC = resolveCircleWorld(desiredX, desiredZ, 1.22, false, v, groundHeightAt(v.x, v.z));
+  const resF = resolveCircleWorld(desiredX + fx * 0.95, desiredZ + fz * 0.95, 1.02, false, v, groundHeightAt(v.x, v.z));
   if (!resC.didHit && !resF.didHit) {
     v.x = desiredX; v.z = desiredZ;
   } else {
     v.x = resC.x; v.z = resC.z;
     v.speed *= 0.3;
   }
-  v.group.position.set(v.x, 0.03, v.z);
+  placeGroundCar(v);
   v.group.rotation.y = v.heading;
   /* Keep the (hidden) driver's position on the hull so hostile targeting uses the vehicle, not a stale mount ghost */
-  if (v.npcDriver) v.npcDriver.group.position.set(v.x, 0.14, v.z);
+  if (v.npcDriver) v.npcDriver.group.position.set(v.x, v.y + 0.11, v.z);
   if (v.group.visible && v.model && v.model.wheels) {
     for (const w of v.model.wheels) w.rotation.x += v.speed * dt * 2.5;
   }
@@ -8264,8 +8480,8 @@ function updateNpcHeli(v, dt) {
     v.roll = lerp(v.roll || 0, 0, Math.min(1, dt * 3));
     v.speed = lerp(v.speed, 0, Math.min(1, dt * 3));
     v.y -= 4.4 * dt;
-    if (v.y <= 0.55) {
-      v.y = 0.55;
+    if (v.y <= groundHeightAt(v.x, v.z) + 0.55) {
+      v.y = groundHeightAt(v.x, v.z) + 0.55;
       v.aiStage = 'done';
       dismountNpcCrew(v, zone);
       v.speed = 0; v.vx = 0; v.vz = 0; v.verticalSpeed = 0;
@@ -8398,9 +8614,9 @@ function spawnFreshConvoyVehicle(faction) {
     const a = rand(0, Math.PI * 2);
     const r = rand(6, 20);
     const px = bx + Math.cos(a) * r, pz = bz + Math.sin(a) * r;
-    if (collidesCircle(px, pz, 2.4)) continue;
     const style = Math.random() < 0.45 ? 'tank' : (Math.random() < 0.6 ? 'humvee' : 'armored');
-    return makeCarObject({ x: px, z: pz, heading: Math.atan2(-(-20 - px), -(0 - pz)), color: faction === 'enemy' ? 0x3f4338 : 0x4a5a3a, style, kind: 'parked' });
+    const spot = { x: px, z: pz, heading: Math.atan2(-(-20 - px), -(0 - pz)), color: faction === 'enemy' ? 0x3f4338 : 0x4a5a3a, style, kind: 'parked' };
+    if (vehicleSpawnCanMove(spot)) return makeCarObject(spot);
   }
   return null;
 }
@@ -8933,7 +9149,8 @@ function updateDrivenHeli(dt, v) {
   }
   v.verticalSpeed = clamp(v.verticalSpeed, -11, 13);
   v.y += v.verticalSpeed * dt;
-  if (v.y < 0.6) { v.y = 0.6; v.verticalSpeed = Math.max(0, v.verticalSpeed); }
+  const groundY = groundHeightAt(v.x, v.z) + 0.6;
+  if (v.y < groundY) { v.y = groundY; v.verticalSpeed = Math.max(0, v.verticalSpeed); }
   if (v.y > 190) { v.y = 190; v.verticalSpeed = Math.min(0, v.verticalSpeed); }
 
   /* 3D Momentum Cyclic Flight (W/S forward/reverse + Mouse Pitch assist + A/D circle-strafe!) */
@@ -9040,7 +9257,8 @@ function updateDrivenPlane(dt, v) {
   v.x += fx * v.speed * dt;
   v.y += fy * v.speed * dt;
   v.z += fz * v.speed * dt;
-  v.y = clamp(v.y, 1.5, 220);
+  const groundY = groundHeightAt(v.x, v.z) + 1.5;
+  v.y = clamp(v.y, groundY, 220);
 
   /* Soft Airspace Turnback at Map Perimeter (never slam-stalls out of the sky!) */
   const airLim = KC.WORLD_LIMIT - 12;
@@ -9062,7 +9280,7 @@ function updateDrivenPlane(dt, v) {
   G.sound.updateEngine(v.speed * 0.9, v.throttle);
 
   /* Smooth touchdown vs hard dive impact */
-  if (v.y <= 1.55 && v.pitch < -0.32 && v.speed > 26) {
+  if (v.y <= groundY + 0.05 && v.pitch < -0.32 && v.speed > 26) {
     v.speed *= 0.45;
     v.pitch = 0;
     player.shake = Math.max(player.shake, 0.75);
@@ -9221,8 +9439,8 @@ function updateDrivenCar(dt) {
   for (let i = 0; i < cars.length; i++) {
     const other = cars[i];
     if (other === car) continue;
-    const hitF = resolveCircleAgainstCar(frontX, frontZ, 1.05, other);
-    const hitR = hitF || resolveCircleAgainstCar(rearX, rearZ, 1.05, other);
+    const hitF = resolveCircleAgainstCar(frontX, frontZ, 1.05, other, car.y || 0);
+    const hitR = hitF || resolveCircleAgainstCar(rearX, rearZ, 1.05, other, car.y || 0);
     if (hitR) {
       hitOtherCar = { car: other, res: hitR };
       break;
@@ -9235,10 +9453,10 @@ function updateDrivenCar(dt) {
     /* Push the other car and deflect our car */
     other.x -= hitOtherCar.res.nx * clamp(impactSpeed * 0.06, 0.15, 0.9);
     other.z -= hitOtherCar.res.nz * clamp(impactSpeed * 0.06, 0.15, 0.9);
-    const resolvedOther = resolveCircleWorld(other.x, other.z, 1.15, false, other);
+    const resolvedOther = resolveCircleWorld(other.x, other.z, 1.15, false, other, groundHeightAt(other.x, other.z));
     other.x = resolvedOther.x;
     other.z = resolvedOther.z;
-    other.group.position.set(other.x, 0.03, other.z);
+    placeGroundCar(other);
 
     car.x += hitOtherCar.res.nx * 0.18;
     car.z += hitOtherCar.res.nz * 0.18;
@@ -9251,8 +9469,8 @@ function updateDrivenCar(dt) {
     car.speed *= -0.25;
   } else {
     /* World building/tree collision with smooth wall sliding */
-    const resCenter = resolveCircleWorld(desiredX, desiredZ, 1.22, false, car);
-    const resFront = resolveCircleWorld(frontX, frontZ, 1.02, false, car);
+    const resCenter = resolveCircleWorld(desiredX, desiredZ, 1.22, false, car, groundHeightAt(car.x, car.z));
+    const resFront = resolveCircleWorld(frontX, frontZ, 1.02, false, car, groundHeightAt(car.x, car.z));
     if (!resCenter.didHit && !resFront.didHit) {
       car.x = desiredX;
       car.z = desiredZ;
@@ -9281,7 +9499,7 @@ function updateDrivenCar(dt) {
   const lim = KC.WORLD_LIMIT - 3;
   car.x = clamp(car.x, -lim, lim);
   car.z = clamp(car.z, -lim, lim);
-  car.group.position.set(car.x, 0.03, car.z);
+  placeGroundCar(car);
   car.group.rotation.y = car.heading;
   /* Ensure car mesh is visible in 3P driving and hidden in 1P cockpit view */
   car.group.visible = player.cameraMode === '3p';
@@ -9292,7 +9510,7 @@ function updateDrivenCar(dt) {
     if (wi < 2 && !isTank) w.rotation.y = steer * 0.35;
   }
 
-  player.pos.set(car.x, 0, car.z);
+  player.pos.set(car.x, car.y - 0.03, car.z);
   G.sound.updateEngine(car.speed, throttle, boosting, !!handbrake, steer);
   if (hasNativeWeapons(car)) updateVehicleWeapons(dt, car);
 
@@ -9669,7 +9887,7 @@ const RANDOM_EVENT_DEFS = [
   },
   {
     kind: 'CITIZEN_RESCUE',
-    title: 'STRANDED KC LOCAL AMBUSH',
+    title: 'STRANDED LOCAL AMBUSH',
     sub: 'RESCUE LOCAL FROM MUGGERS (-1 ★)',
     reward: 650,
     color: 0x65b8ff
@@ -10283,7 +10501,8 @@ function gamepadActionValue(action, gp) {
   const modifierDown = getGamepadInputValue(gp, { kind: 'button', index: 8 }) > 0.55;
   if (binding.modifier !== undefined) {
     if (getGamepadInputValue(gp, { kind: 'button', index: binding.modifier }) <= 0.55) return 0;
-  } else if (modifierDown && binding.kind === 'button' && !action.startsWith('ui')) {
+  } else if (modifierDown && !action.startsWith('ui') &&
+      (binding.kind === 'button' || (binding.kind === 'axis' && action.startsWith('look')))) {
     return 0;
   }
   return getGamepadInputValue(gp, binding);
@@ -10322,11 +10541,14 @@ function rememberGamepadInputs(gp) {
   }
   for (const action of Object.keys(controlBindings)) {
     const binding = controlBindings[action].pad;
+    const heldBeforeModifier = gp && binding && binding.modifier !== undefined &&
+      getGamepadInputValue(gp, binding) > 0.55 &&
+      getGamepadInputValue(gp, { kind: 'button', index: binding.modifier }) <= 0.55;
     const blockedHeldButton = gp && binding && binding.kind === 'button' &&
       binding.modifier === undefined && !action.startsWith('ui') &&
       getGamepadInputValue(gp, { kind: 'button', index: 8 }) > 0.55 &&
       getGamepadInputValue(gp, binding) > 0.55;
-    gamepadState.previousActions[action] = !!gp && (gamepadActionPressed(action, gp) || blockedHeldButton);
+    gamepadState.previousActions[action] = !!gp && (gamepadActionPressed(action, gp) || blockedHeldButton || heldBeforeModifier);
   }
 }
 
@@ -10361,6 +10583,7 @@ function focusMenuElement(element) {
 
 function focusMenuDefault(screen) {
   const preferredIds = {
+    'mode-screen': 'mode-pick-gtb',
     'start-screen': 'start-btn',
     'pause-screen': 'resume-btn',
     'death-screen': 'respawn-btn'
@@ -10415,6 +10638,13 @@ function backOutOfMenu() {
     toggleRPMenu();
   } else if (screen.id === 'pause-screen') {
     resumeGame();
+  } else if (screen.id === 'start-screen') {
+    /* Back out of the menu to the GTB / Battlefield landing screen. */
+    showModeSelectScreen(true);
+  } else if (screen.id === 'mode-screen') {
+    /* The landing screen is a hard gate: a mode must be picked before the
+       game menu (and therefore a session) can be reached. */
+    return false;
   } else if (screen.id === 'death-screen' || screen.id === 'spawn-select') {
     toMenu();
   } else {
@@ -10456,8 +10686,7 @@ function captureGamepadBinding(gp) {
   return false;
 }
 
-function updateGamepadMenu(dt, gp) {
-  const screen = activeMenuScreen();
+function updateGamepadMenu(dt, gp, screen = activeMenuScreen()) {
   if (!screen) {
     menuFocusScreen = null;
     return false;
@@ -10515,12 +10744,13 @@ function pollGamepad(dt) {
     updateHUD();
   } else if (!gp && wasConnected) {
     gamepadState.moveX = gamepadState.moveY = gamepadState.lookX = gamepadState.lookY = 0;
-    gamepadState.fire = gamepadState.aim = gamepadState.sprint = gamepadState.jump = false;
+    gamepadState.fire = gamepadState.aim = gamepadState.sprint = gamepadState.crouch = gamepadState.jump = false;
     gamepadState.throttle = gamepadState.brake = gamepadState.steer = 0;
     gamepadState.vehAim = gamepadState.vehFire = gamepadState.horn = false;
     gamepadState.lean = 0;
     gamepadState.prevButtons.fill(false);
     gamepadState.previousActions = Object.create(null);
+    if (KC.multiplayer) KC.multiplayer.setPushToTalk(false);
     updateHUD();
     return;
   }
@@ -10546,7 +10776,8 @@ function pollGamepad(dt) {
   gamepadState.crouch = pressed('crouch');
   gamepadState.horn = pressed('horn');
 
-  const menuVisible = !!activeMenuScreen();
+  const menuScreen = activeMenuScreen();
+  const menuVisible = !!menuScreen;
   const lookX = gamepadState.lookX + (isControlDown('lookRight') ? 1 : 0) - (isControlDown('lookLeft') ? 1 : 0);
   const lookY = gamepadState.lookY + (isControlDown('lookDown') ? 1 : 0) - (isControlDown('lookUp') ? 1 : 0);
   /* Right stick camera look */
@@ -10562,7 +10793,7 @@ function pollGamepad(dt) {
     }
   }
 
-  if (updateGamepadMenu(dt, gp)) {
+  if (updateGamepadMenu(dt, gp, menuScreen)) {
     rememberGamepadInputs(gp);
     return;
   }
@@ -10579,17 +10810,19 @@ function pollGamepad(dt) {
 
   if (G.mode === 'playing') {
     if (justPressed('crouch')) {
-      if (activeVehicle && hasNativeWeapons(activeVehicle)) switchVehicleWeapon((activeVehicle.weaponIndex || 0) + 1);
+      if (activeVehicle && activeVehicle.type !== 'heli' && activeVehicle.type !== 'plane') switchPlayerSeat();
+      else if (activeVehicle && hasNativeWeapons(activeVehicle)) switchVehicleWeapon((activeVehicle.weaponIndex || 0) + 1);
       /* else: stance transitions handled by updateStanceHold (hold-to-prone aware) */
     }
     if (justPressed('reload')) {
-      if (activeVehicle && hasNativeWeapons(activeVehicle)) reloadVehicleWeapon(activeVehicle);
+      if (activeVehicle && canDriverUseVehicleWeapons(activeVehicle)) reloadVehicleWeapon(activeVehicle);
       else startReload();
     }
-    if (justPressed('interact') || justPressed('enterVehicle')) {
+    if (justPressed('enterVehicle')) {
       if (activeVehicle || nearestCar) handleVehicleKey();
       else interact();
     }
+    if (justPressed('interact') && !activeVehicle && !player.aiming) interact();
     if (justPressed('flashlight')) toggleFlashlight();
     if (justPressed('camera')) toggleCameraMode();
     if (justPressed('zoomOut')) {
@@ -10600,6 +10833,7 @@ function pollGamepad(dt) {
       if (activeVehicle && hasNativeWeapons(activeVehicle)) switchVehicleWeapon(1);
       else cycleZoom(1);
     }
+    if (justPressed('opticCycle')) cycleOptic(1);
     if (justPressed('pause')) pauseGame();
     if (justPressed('voiceMode') && KC.multiplayer) KC.multiplayer.toggleVoiceMode();
     if (justPressed('nightVision')) toggleVisionMode('nvg');
@@ -10705,6 +10939,7 @@ function updatePlayer(dt) {
 
   if (activeVehicle) {
     player.climbing = null;
+    player.cover = null;
     if (playerRig) playerRig.group.visible = false;
     updateDrivenCar(dt);
     updateCameraCar(dt);
@@ -10727,7 +10962,7 @@ function updatePlayer(dt) {
   let allowedLean = desiredLean;
   if (desiredLean !== 0) {
     const rightX = Math.cos(player.yaw), rightZ = -Math.sin(player.yaw);
-    if (collidesCircle(player.pos.x + rightX * desiredLean * 0.45, player.pos.z + rightZ * desiredLean * 0.45, 0.28)) {
+    if (collidesCircle(player.pos.x + rightX * desiredLean * 0.45, player.pos.z + rightZ * desiredLean * 0.45, 0.28, false, null, player.pos.y)) {
       allowedLean = 0;
     }
   }
@@ -10738,7 +10973,7 @@ function updatePlayer(dt) {
   updateStanceHold(dt);
 
   /* Eye height interpolation for prone / crouch / slide */
-  const targetEye = player.slideTimer > 0 ? 0.82 : (player.prone ? 0.46 : (player.crouching ? 1.04 : 1.64));
+  const targetEye = player.slideTimer > 0 ? 0.82 : (player.prone ? 0.46 : (isPlayerTuckedInCover() ? 0.76 : (player.cover ? 1.3 : (player.crouching ? 1.04 : 1.64))));
   player.currentEye = lerp(player.currentEye, targetEye, 1 - Math.exp(-dt * 13));
 
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
@@ -10804,6 +11039,7 @@ function updatePlayer(dt) {
     }
   }
   if (player.climbing) {
+    player.cover = null;
     const ladder = player.climbing;
     const climbSpeed = clamp(f * player.climbDirection, -1, 1) * 2.5;
     player.pos.x = ladder.x;
@@ -10821,16 +11057,19 @@ function updatePlayer(dt) {
     }
   } else {
     /* Move & resolve against buildings, props, AND vehicle OBBs (feet-clearance lets jump/vault pass over low tops) */
+    const standingOnTerrain = player.onGround && player.pos.y <= groundHeightAt(player.pos.x, player.pos.z) + 0.05;
     const desiredX = player.pos.x + player.vel.x * dt;
     const desiredZ = player.pos.z + player.vel.z * dt;
     const resolved = resolveCircleWorld(desiredX, desiredZ, player.radius, true, null, player.pos.y, player.vaultTimer > 0 ? 0.55 : 0.3);
     player.pos.x = resolved.x;
     player.pos.z = resolved.z;
+    updatePlayerCover(move, dt);
     if ((isControlDown('jump') || gamepadState.jump) && player.onGround) {
       if (player.crouching) {
         player.crouching = false;
         player.prone = false;
         player.slideTimer = 0;
+        player.cover = null;
       } else {
         const vault = findVaultObstacle(forward.x, forward.z);
         if (vault) {
@@ -10850,10 +11089,11 @@ function updatePlayer(dt) {
         }
       }
     }
+    if (player.onGround && standingOnTerrain) player.pos.y = groundHeightAt(player.pos.x, player.pos.z);
     const previousY = player.pos.y;
     player.vy -= 18 * dt;
     player.pos.y += player.vy * dt;
-    let floorY = 0;
+    let floorY = groundHeightAt(player.pos.x, player.pos.z);
     for (const ladder of ladders) {
       if (Math.abs(player.pos.x - ladder.x) <= ladder.halfSize &&
           Math.abs(player.pos.z - ladder.z) <= ladder.halfSize &&
@@ -10916,6 +11156,7 @@ function updatePlayer(dt) {
         strafeAngle: player.strafeAngle,
         turnRate: player.turnRate,
         crouching: player.crouching,
+        inCover: !!player.cover,
         prone: player.prone,
         sliding: player.slideTimer > 0,
         vaulting: player.vaultTimer > 0,
@@ -11111,6 +11352,7 @@ function updateCameraCar(dt) {
   if (v.type === 'boat') { updateCameraBoat(dt, v); return; }
   const car = activeVehicle;
   const isTank = car.style === 'tank';
+  const terrainY = groundHeightAt(car.x, car.z);
   car.group.visible = player.cameraMode === '3p' || activeSeat !== 'driver';
   const shake = player.shake;
   const sx = (Math.random() - 0.5) * shake * 0.02;
@@ -11130,14 +11372,14 @@ function updateCameraCar(dt) {
       /* Tank Gunner/Driver Main Turret Optic */
       const ty = car.heading + (car.turretYaw || 0);
       const tfx = -Math.sin(ty), tfz = -Math.cos(ty);
-      camera.position.set(car.x + tfx * 1.4 + sx, 2.22 + sy, car.z + tfz * 1.4);
+      camera.position.set(car.x + tfx * 1.4 + sx, terrainY + 2.22 + sy, car.z + tfz * 1.4);
       camera.rotation.order = 'YXZ';
       camera.rotation.set(camPitch, camYaw, 0);
     } else {
       const isTall = car.style === 'humvee' || car.style === 'suv' || car.style === 'van' || car.style === 'armored';
       const eyeY = isTall ? 1.56 : 1.32;
       const offset = new THREE.Vector3(-0.28, eyeY, -0.18).applyAxisAngle(new THREE.Vector3(0, 1, 0), car.heading);
-      camera.position.set(car.x + offset.x + sx, eyeY + sy, car.z + offset.z);
+      camera.position.set(car.x + offset.x + sx, terrainY + eyeY + sy, car.z + offset.z);
       camera.rotation.order = 'YXZ';
       camera.rotation.set(camPitch, camYaw, -steer * 0.016 * clamp(Math.abs(car.speed) / 10, 0, 1));
     }
@@ -11146,8 +11388,8 @@ function updateCameraCar(dt) {
     const backX = Math.sin(camYaw), backZ = Math.cos(camYaw);
     const dist = (isTank ? 9.2 : 6.5) + clamp(Math.abs(car.speed) / 12, 0, 1.5);
     const camY = isTank ? 4.25 : 3.05;
-    camera.position.set(car.x + backX * dist + sx, camY + sy, car.z + backZ * dist);
-    camera.lookAt(car.x - backX * 14.0, (isTank ? 2.4 : 1.85) + camPitch * 8.5, car.z - backZ * 14.0);
+    camera.position.set(car.x + backX * dist + sx, terrainY + camY + sy, car.z + backZ * dist);
+    camera.lookAt(car.x - backX * 14.0, terrainY + (isTank ? 2.4 : 1.85) + camPitch * 8.5, car.z - backZ * 14.0);
     camera.rotation.order = 'YXZ';
   }
 
@@ -11198,7 +11440,7 @@ function updateClock() {
 }
 
 function areaNameAt(x, z) {
-  if (!city || !city.mapData) return 'KANSAS CITY';
+  if (!city || !city.mapData) return 'CITY CENTER';
   let bestLandmark = null;
   let bestLandmarkD = 30;
   for (const l of Object.values(city.landmarks)) {
@@ -11206,14 +11448,14 @@ function areaNameAt(x, z) {
     const dd = dist2(x, z, l.marker.x, l.marker.z);
     if (dd < bestLandmarkD) { bestLandmarkD = dd; bestLandmark = l; }
   }
-  if (bestLandmark) return bestLandmark.label || 'KANSAS CITY';
+  if (bestLandmark) return bestLandmark.label || 'CITY CENTER';
   let best = null;
   let bestD = 48;
   for (const d of city.mapData.districts) {
     const dd = dist2(x, z, d.x, d.z);
     if (dd < bestD) { bestD = dd; best = d; }
   }
-  return best ? best.name : 'KANSAS CITY';
+  return best ? best.name : 'CITY CENTER';
 }
 
 function updateArea() {
@@ -11521,10 +11763,10 @@ function updateSpeedHUD() {
     : clamp(Math.abs(v.speed) / Math.max(1, v.maxSpeed) * 100, 0, 100);
   if (fillEl) fillEl.style.width = barPct + '%';
   if (nameEl) {
-    let label = v.isPolice ? 'KCPD CRUISER' : (v.style === 'tank' ? 'M1A2 ABRAMS MBT' : v.style === 'humvee' ? 'TACTICAL HUMVEE' : v.style === 'armored' ? 'ARMORED APC' : 'VULCAN GT');
-    if (v.type === 'heli') label = G.gameMode === 'bf' ? 'AH-64 GUNSHIP' : 'KC POLICE HELI';
-    else if (v.type === 'plane') label = G.gameMode === 'bf' ? 'F-26 SKYHAWK JET' : 'KC SKYHAWK';
-    else if (v.type === 'boat') label = v.boatKind === 'speedboat' ? (G.gameMode === 'bf' ? 'ASSAULT RHIB' : 'KC RIVER RUNNER') : (G.gameMode === 'bf' ? 'PATROL GUNBOAT' : 'KCPD PATROL BOAT');
+    let label = v.isPolice ? 'POLICE CRUISER' : (v.style === 'tank' ? 'M1A2 ABRAMS MBT' : v.style === 'humvee' ? 'TACTICAL HUMVEE' : v.style === 'armored' ? 'ARMORED APC' : 'VULCAN GT');
+    if (v.type === 'heli') label = G.gameMode === 'bf' ? 'AH-64 GUNSHIP' : 'POLICE HELI';
+    else if (v.type === 'plane') label = G.gameMode === 'bf' ? 'F-26 SKYHAWK JET' : 'SKYHAWK';
+    else if (v.type === 'boat') label = v.boatKind === 'speedboat' ? (G.gameMode === 'bf' ? 'ASSAULT RHIB' : 'RIVER RUNNER') : (G.gameMode === 'bf' ? 'PATROL GUNBOAT' : 'POLICE PATROL BOAT');
     const hullPct = v.maxHp ? Math.max(0, Math.round((v.hp / v.maxHp) * 100)) : 100;
     const armorTag = v.armorTier === 'heavy' ? ' [HEAVY ARMOR]' : v.armorTier === 'armored' ? ' [ARMORED]' : '';
     nameEl.textContent = v.onFire ? (label + ' · ON FIRE! ' + hullPct + '%') : (label + armorTag + ' · HULL ' + hullPct + '%');
@@ -11663,7 +11905,7 @@ function updateHUD() {
   /* Tactical status pills: Stance, Camera, Flashlight, Zoom, XInput */
   const stanceEl = $('hud-stance');
   if (stanceEl) {
-    const stanceTxt = player.slideTimer > 0 ? 'SLIDING' : (player.prone ? 'PRONE' : (player.crouching ? 'CROUCH' : (player.lean < 0 ? 'LEAN L' : player.lean > 0 ? 'LEAN R' : 'STAND')));
+    const stanceTxt = player.slideTimer > 0 ? 'SLIDING' : (player.prone ? 'PRONE' : (player.cover ? 'COVER' : (player.crouching ? 'CROUCH' : (player.lean < 0 ? 'LEAN L' : player.lean > 0 ? 'LEAN R' : 'STAND'))));
     stanceEl.textContent = stanceTxt + ' · ' + player.cameraMode.toUpperCase();
   }
   const flashEl = $('hud-flashlight');
@@ -11934,8 +12176,8 @@ function startGame() {
   $('damage-flash').style.opacity = '0';
   $('low-health').classList.remove('active');
 
-  /* Apply the configured Per-Game Day/Night Cycle & Weather settings for this game session */
-  applyWorldSettings(null, true, true);
+  /* A joining client waits for the host's match settings. */
+  applyWorldSettings(null, !KC.multiplayer || KC.multiplayer.sessionHost);
 
   camera.fov = getCameraFov();
   camera.updateProjectionMatrix();
@@ -11952,15 +12194,10 @@ function startGame() {
     updateWeaponView(0);
     updateBattlefieldHUD();
     if (KC.multiplayer) KC.multiplayer.updateSessionUI();
-    showBanner('HEARTLAND RP', (RP_ROLES[rpRole]?.name || 'STREET RUNNER') + ' // KANSAS CITY');
+    showBanner('POLYGONE RP', RP_ROLES[rpRole]?.name || 'STREET RUNNER');
     notify('ROLEPLAY', 'PRESS [H] FOR EMOTES, SUPPLIES & RP ROLES', 'money');
     G.sound.ui();
   } else {
-    /* Battlefield: sunlit afternoon tactical daylight (unless custom time locked) */
-    if (worldSettings.dayNightMode === 'DYNAMIC') {
-      state.timeMinutes = 870;
-      updateDayNightCycle(0.01);
-    }
     bfTickets = { player: 200, enemy: 200 };
     bfReinforceTimer = 14;
     bfConvoyTimer = 10;
@@ -11982,7 +12219,7 @@ function startGame() {
     updateWeaponView(0);
     if (KC.multiplayer) KC.multiplayer.updateSessionUI();
     showSpawnSelect((base) => spawnAtBase(base));
-    showBanner('OPERATION HEARTLAND', 'CHOOSE CLASS & DEPLOY SECTOR');
+    showBanner('OPERATION POLYGONE', 'CHOOSE CLASS & DEPLOY SECTOR');
   }
 }
 
@@ -12022,7 +12259,7 @@ function die() {
   state.cash = Math.max(0, state.cash - fee);
   const isBest = state.cash > oldBest;
   state.bestCash = Math.max(oldBest, state.cash);
-  writeStore('heartland26_best', String(state.bestCash));
+  writeStore('polygone_best', String(state.bestCash));
 
   $('death-cash').textContent = KC.formatMoney(state.cash);
   $('death-missions').textContent = String(state.contracts);
@@ -12325,7 +12562,7 @@ function spawnAtBase(base) {
 }
 
 /* ============================================================
-   Heartland Roleplay Mode: Identity, Emotes & Field Supplies
+   polyGONE Roleplay Mode: Identity, Emotes & Field Supplies
    ============================================================ */
 function applyRPRole(roleId, resetCash = false) {
   const r = RP_ROLES[roleId] || RP_ROLES.runner;
@@ -12458,6 +12695,7 @@ function toMenu() {
   $('hud').classList.add('hidden');
   $('pause-screen').classList.add('hidden');
   $('death-screen').classList.add('hidden');
+  if ($('mode-screen')) $('mode-screen').classList.add('hidden');
   $('start-screen').classList.remove('hidden');
   $('pointer-hint').classList.add('hidden');
   menuTime = 0;
@@ -12479,7 +12717,7 @@ function requestLock() {
 function toggleMute() {
   G.muted = !G.muted;
   G.sound.setMuted(G.muted);
-  writeStore('heartland26_muted', G.muted ? '1' : '0');
+  writeStore('polygone_muted', G.muted ? '1' : '0');
   notify('AUDIO', G.muted ? 'SOUND MUTED' : 'SOUND ONLINE');
 }
 
@@ -12534,7 +12772,7 @@ function wireCharacterModal() {
   const preview = $('char-preview-canvas');
 
   const syncUI = () => {
-    if ($('char-callsign')) $('char-callsign').value = cfg.callsign || 'KC_OUTLAW';
+    if ($('char-callsign')) $('char-callsign').value = cfg.callsign || 'OUTLAW_26';
     if ($('char-skin-val')) $('char-skin-val').textContent = (O.skins[cfg.skinIdx] || O.skins[0]).name;
     if ($('char-hair-val')) $('char-hair-val').textContent = (O.hairStyles.find((h) => h.id === cfg.hairStyle) || O.hairStyles[0]).label;
     if ($('char-haircol-val')) $('char-haircol-val').textContent = (O.hairColors[cfg.hairColorIdx] || O.hairColors[0]).name;
@@ -12567,7 +12805,7 @@ function wireCharacterModal() {
 
   if ($('char-callsign')) {
     $('char-callsign').addEventListener('input', (e) => {
-      cfg.callsign = (e.target.value || 'KC_OUTLAW').toUpperCase().slice(0, 14);
+      cfg.callsign = (e.target.value || 'OUTLAW_26').toUpperCase().slice(0, 14);
       KC.drawCharPreviewCanvas(preview, cfg);
       KC.saveCharConfig(cfg);
     });
@@ -12734,7 +12972,7 @@ function wireSessionModal() {
 
   if ($('start-btn')) $('start-btn').addEventListener('click', () => {
     if (G.mode !== 'menu') return;
-    if (mp.roomCode !== 'KC-2026' && !mp.session) {
+    if (mp.roomCode !== 'POLYGONE-26' && !mp.session) {
       applyTeamSelection();
       startGame();
       if (G.gameMode !== 'bf') requestLock();
@@ -12787,7 +13025,7 @@ function wireSessionModal() {
 
   if ($('join-session-btn')) {
     $('join-session-btn').addEventListener('click', () => {
-      const code = $('session-code-input') ? $('session-code-input').value : 'KC-2026';
+      const code = $('session-code-input') ? $('session-code-input').value : 'POLYGONE-26';
       if (G.mode !== 'menu') return;
       applyTeamSelection();
       mp.joinRoom(code);
@@ -12832,7 +13070,7 @@ function wireWorldSettingsModal() {
     const idx = Math.max(0, arr.findIndex((x) => x.id === worldSettings[key]));
     worldSettings[key] = arr[(idx + dir + arr.length) % arr.length].id;
     G.sound.ui();
-    applyWorldSettings(null, true, false);
+    applyWorldSettings();
   };
 
   const openModal = () => {
@@ -12853,38 +13091,105 @@ function wireWorldSettingsModal() {
   /* World Settings Modal selectors */
   bindBtn('world-dn-prev', () => cycleSetting('dayNightMode', O.dayNightModes, -1));
   bindBtn('world-dn-next', () => cycleSetting('dayNightMode', O.dayNightModes, 1));
-  bindBtn('world-speed-prev', () => cycleSetting('cycleSpeedPreset', O.cycleSpeeds, -1));
-  bindBtn('world-speed-next', () => cycleSetting('cycleSpeedPreset', O.cycleSpeeds, 1));
   bindBtn('world-weather-prev', () => cycleSetting('weatherMode', O.weatherModes, -1));
   bindBtn('world-weather-next', () => cycleSetting('weatherMode', O.weatherModes, 1));
-  bindBtn('world-wfreq-prev', () => cycleSetting('weatherFrequency', O.weatherFrequencies, -1));
-  bindBtn('world-wfreq-next', () => cycleSetting('weatherFrequency', O.weatherFrequencies, 1));
 
   /* Pause Screen inline selectors */
   bindBtn('pause-dn-prev', () => cycleSetting('dayNightMode', O.dayNightModes, -1));
   bindBtn('pause-dn-next', () => cycleSetting('dayNightMode', O.dayNightModes, 1));
-  bindBtn('pause-speed-prev', () => cycleSetting('cycleSpeedPreset', O.cycleSpeeds, -1));
-  bindBtn('pause-speed-next', () => cycleSetting('cycleSpeedPreset', O.cycleSpeeds, 1));
   bindBtn('pause-weather-prev', () => cycleSetting('weatherMode', O.weatherModes, -1));
   bindBtn('pause-weather-next', () => cycleSetting('weatherMode', O.weatherModes, 1));
-  bindBtn('pause-wfreq-prev', () => cycleSetting('weatherFrequency', O.weatherFrequencies, -1));
-  bindBtn('pause-wfreq-next', () => cycleSetting('weatherFrequency', O.weatherFrequencies, 1));
 
   const startSlider = $('world-start-time-slider');
   if (startSlider) {
     startSlider.addEventListener('input', () => {
       const mins = parseFloat(startSlider.value) || 0;
       worldSettings.startTimeMinutes = mins;
-      state.timeMinutes = mins;
-      /* If user was on a preset time lock, switch to CUSTOM_LOCKED or keep DYNAMIC */
-      if (worldSettings.dayNightMode !== 'DYNAMIC') {
-        worldSettings.dayNightMode = 'CUSTOM_LOCKED';
-      }
-      applyWorldSettings(null, true, false);
+      worldSettings.dayNightMode = 'CUSTOM_LOCKED';
+      applyWorldSettings();
     });
   }
 
   syncWorldSettingsUI();
+}
+
+const MODE_PICK_SESSION_KEY = 'polygone_modePicked';
+
+function storedGameMode() {
+  return readStore('poly_gameMode', 'gtb') === 'bf' ? 'bf' : 'gtb';
+}
+
+/* Open the GTB / Battlefield landing screen. Used at boot and whenever the
+   player backs out of the start menu, so the tab flag is cleared again: no mode
+   has been confirmed in this tab, and a refresh should land back on the gate. */
+function showModeSelectScreen(focus) {
+  const modeScreen = $('mode-screen');
+  const startScreen = $('start-screen');
+  if (!modeScreen || !startScreen) return false;
+  try { sessionStorage.removeItem(MODE_PICK_SESSION_KEY); } catch (err) {}
+  const currentMode = storedGameMode();
+  modeScreen.querySelectorAll('.mode-card').forEach((card) => {
+    const mode = card.dataset.mode === 'bf' ? 'bf' : 'gtb';
+    card.classList.toggle('active', mode === currentMode);
+  });
+  modeScreen.classList.remove('hidden');
+  startScreen.classList.add('hidden');
+  if (focus) focusMenuDefault(modeScreen);
+  return true;
+}
+
+/* Landing screen shown once per browser tab: pick GTB or Battlefield before
+   the start menu unlocks. Switching modes reloads because init() builds a
+   different world (KC.buildCity vs KC.buildBattlefield), so the choice is
+   persisted to localStorage and the tab flag keeps the landing screen from
+   reappearing after the reload. */
+function wireModeScreen() {
+  if (G.modeScreenWired) return;
+  const modeScreen = $('mode-screen');
+  const startScreen = $('start-screen');
+  if (!modeScreen || !startScreen) return;
+  G.modeScreenWired = true;
+
+  modeScreen.querySelectorAll('.mode-card').forEach((card) => {
+    const mode = card.dataset.mode === 'bf' ? 'bf' : 'gtb';
+    card.addEventListener('click', () => {
+      try { sessionStorage.setItem(MODE_PICK_SESSION_KEY, '1'); } catch (err) {}
+      G.sound.init();
+      G.sound.setMuted(G.muted);
+      if (mode === storedGameMode()) {
+        modeScreen.classList.add('hidden');
+        startScreen.classList.remove('hidden');
+        focusMenuDefault(startScreen);
+        G.sound.ui();
+        return;
+      }
+      writeStore('poly_gameMode', mode);
+      location.reload();
+    });
+  });
+
+  /* Start menu "back" control (header button, Esc, or gamepad B) returns to
+     the landing screen so the other mode can be picked. */
+  const backBtn = $('mode-back-btn');
+  if (backBtn) {
+    backBtn.addEventListener('click', () => {
+      G.sound.ui();
+      showModeSelectScreen(true);
+    });
+  }
+
+  let alreadyPicked = false;
+  try {
+    alreadyPicked = sessionStorage.getItem(MODE_PICK_SESSION_KEY) === '1';
+  } catch (err) {}
+
+  if (alreadyPicked) {
+    modeScreen.classList.add('hidden');
+    startScreen.classList.remove('hidden');
+    return;
+  }
+
+  showModeSelectScreen(false);
 }
 
 function wireUI() {
@@ -12894,6 +13199,7 @@ function wireUI() {
   wireCharacterModal();
   wireSessionModal();
   wireWorldSettingsModal();
+  wireModeScreen();
   ['open-controls-btn', 'pause-controls-btn'].forEach((id) => {
     const button = $(id);
     if (button) button.addEventListener('click', openControlsModal);
@@ -12901,28 +13207,21 @@ function wireUI() {
   if ($('close-controls-btn')) $('close-controls-btn').addEventListener('click', closeControlsModal);
   if ($('reset-controls-btn')) $('reset-controls-btn').addEventListener('click', resetControlBindings);
 
-  const modeGtb = $('mode-gtb-btn');
-  const modeBf = $('mode-bf-btn');
   const rpBar = $('menu-rp-role-bar');
-  function setMode(mode, reload) {
+  /* Mode is picked on the mode-select landing screen; this start menu only
+     mirrors the active mode into its labels, RP role bar and weapon slots. */
+  function setMode(mode) {
     G.gameMode = mode;
     writeStore('poly_gameMode', mode);
     const weaponKeys = $('weapon-keys');
     if (weaponKeys) weaponKeys.textContent = mode === 'bf' ? '1-5' : '1-4';
-    if (modeGtb) modeGtb.style.borderColor = mode === 'gtb' ? 'var(--amber)' : 'var(--line)';
-    if (modeGtb) modeGtb.style.color = mode === 'gtb' ? 'var(--amber)' : 'var(--cream-dim)';
-    if (modeBf) modeBf.style.borderColor = mode === 'bf' ? 'var(--amber)' : 'var(--line)';
-    if (modeBf) modeBf.style.color = mode === 'bf' ? 'var(--amber)' : 'var(--cream-dim)';
     if (rpBar) rpBar.classList.toggle('hidden', mode === 'bf');
     const startLabel = document.querySelector('#start-btn .btn-label');
     if (startLabel) startLabel.textContent = mode === 'bf' ? 'HOST BATTLEFIELD' : 'HOST ROLEPLAY';
     const joinLabel = document.querySelector('#join-game-btn span:last-child');
     if (joinLabel) joinLabel.textContent = mode === 'bf' ? 'JOIN BATTLEFIELD' : 'JOIN ROLEPLAY GAME';
-    if (reload) location.reload();
   }
-  if (modeGtb) modeGtb.addEventListener('click', () => { setMode('gtb', true); });
-  if (modeBf) modeBf.addEventListener('click', () => { setMode('bf', true); });
-  setMode(readStore('poly_gameMode', 'gtb'), false);
+  setMode(readStore('poly_gameMode', 'gtb'));
 
   /* Roleplay Identity Buttons on Start Screen */
   rpRole = readStore('poly_rpRole', 'runner');
@@ -13001,14 +13300,14 @@ function wireUI() {
     if (slider) slider.addEventListener('input', () => setCameraFov(slider.value));
   }
   if (sens) {
-    const stored = parseFloat(readStore('heartland26_sens', '1'));
+    const stored = parseFloat(readStore('polygone_sens', '1'));
     pointer.sensitivity = clamp(Number.isFinite(stored) ? stored : 1, 0.4, 2);
     sens.value = String(pointer.sensitivity);
     if (sensValue) sensValue.textContent = pointer.sensitivity.toFixed(1);
     sens.addEventListener('input', () => {
       pointer.sensitivity = clamp(parseFloat(sens.value) || 1, 0.4, 2);
       if (sensValue) sensValue.textContent = pointer.sensitivity.toFixed(1);
-      writeStore('heartland26_sens', String(pointer.sensitivity));
+      writeStore('polygone_sens', String(pointer.sensitivity));
     });
   }
 
@@ -13017,13 +13316,10 @@ function wireUI() {
   if (todSlider) {
     todSlider.addEventListener('input', () => {
       const mins = parseFloat(todSlider.value) || 0;
-      state.timeMinutes = mins;
       worldSettings.startTimeMinutes = mins;
-      if (worldSettings.dayNightMode !== 'DYNAMIC') {
-        worldSettings.dayNightMode = 'CUSTOM_LOCKED';
-      }
-      if (todValue) todValue.textContent = formatClock(state.timeMinutes);
-      applyWorldSettings(null, true, false);
+      worldSettings.dayNightMode = 'CUSTOM_LOCKED';
+      if (todValue) todValue.textContent = formatClock(mins);
+      applyWorldSettings();
     });
   }
 
@@ -13291,7 +13587,14 @@ function tickHUD(dt) {
   }
 }
 
+let lastShadowUpdate = -Infinity;
+
 function renderFrame() {
+  const now = performance.now();
+  if (now - lastShadowUpdate >= 1000 / 30) {
+    renderer.shadowMap.needsUpdate = true;
+    lastShadowUpdate = now;
+  }
   /* 1. Render 3D world + 1st-person weapon into low-res PS1 WebGLRenderTarget */
   renderer.setRenderTarget(ps1RT);
   renderer.clear();
@@ -13388,6 +13691,7 @@ function loop() {
         yaw: activeVehicle ? activeVehicle.heading : player.yaw,
         pitch: player.pitch,
         crouching: player.crouching,
+        inCover: !!player.cover,
         prone: player.prone,
         sliding: player.slideTimer > 0,
         vaulting: player.vaultTimer > 0,
@@ -13440,9 +13744,9 @@ function init() {
   G.gameMode = readStore('poly_gameMode', 'gtb');
   rpRole = readStore('poly_rpRole', 'runner');
   player.aimAssistEnabled = readStore('poly_aimAssist', '1') === '1';
-  const storedBest = parseInt(readStore('heartland26_best', '0'), 10);
+  const storedBest = parseInt(readStore('polygone_best', '0'), 10);
   state.bestCash = Number.isFinite(storedBest) ? storedBest : 0;
-  const storedMuted = readStore('heartland26_muted', '0') === '1';
+  const storedMuted = readStore('polygone_muted', '0') === '1';
   G.muted = storedMuted;
   G.sound.muted = storedMuted;
   G.sound.setMuted(storedMuted);
@@ -13479,8 +13783,7 @@ function init() {
   if (KC.multiplayer) KC.multiplayer.init(scene, G.sound);
   const spawn = G.gameMode === 'bf' && city.spawnPoints ? city.spawnPoints.player[0] : findSafeSpawn();
   resetPlayer(spawn);
-  applyWorldSettings(null, false, true);
-  if (G.gameMode === 'bf' && worldSettings.dayNightMode === 'DYNAMIC') state.timeMinutes = 870;
+  applyWorldSettings(null, false);
   updateDayNightCycle(0.01);
   updateMenuCamera(0);
   updateClock();
@@ -13492,10 +13795,11 @@ function init() {
   wireUI();
   loopClock.start();
   requestAnimationFrame(loop);
-  console.info('HEARTLAND 26 PS1 Tactical Engine ready //', G.gameMode.toUpperCase(), '//', (city.zones ? city.zones.length + ' sectors' : 'KC Metropolis'), '//', cars.length, 'vehicles');
+  console.info('polyGONE PS1 Tactical Engine ready //', G.gameMode.toUpperCase(), '//', (city.zones ? city.zones.length + ' sectors' : 'Metropolis'), '//', cars.length, 'vehicles');
 }
 
 async function boot() {
+  wireModeScreen();
   const btn = $('start-btn');
   const label = btn ? btn.querySelector('.btn-label') : null;
   if (btn) btn.disabled = true;
@@ -13509,13 +13813,15 @@ async function boot() {
     if (label) label.textContent = G.gameMode === 'bf' ? 'HOST BATTLEFIELD' : 'HOST ROLEPLAY';
   } catch (err) {
     G.loadError = err;
-    console.error('HEARTLAND 26 failed to initialize:', err);
+    console.error('polyGONE failed to initialize:', err);
     if (label) label.textContent = 'WORLD BUILD FAILED';
     if (btn) btn.disabled = true;
+    if ($('mode-screen')) $('mode-screen').classList.add('hidden');
+    if ($('start-screen')) $('start-screen').classList.remove('hidden');
   }
 }
 
-window.HEARTLAND = {
+window.POLYGONE = {
   G,
   state,
   player,
@@ -13576,7 +13882,14 @@ window.HEARTLAND = {
   cycleZoom,
   cycleOptic,
   cycleWeather,
-  setWeather,
+  setWeather(type, announce = true) {
+    if (!WEATHER_TYPES.includes(type)) {
+      console.warn('Invalid weather:', type);
+      return;
+    }
+    applyWorldSettings({ weatherMode: type });
+    if (announce && G.mode === 'playing') notify('WEATHER', 'CONDITIONS // ' + type);
+  },
   cycleTimeOfDay,
   worldSettings,
   WORLD_SETTINGS_OPTIONS,
@@ -13656,11 +13969,20 @@ window.HEARTLAND = {
     updateHUD();
   },
   setTime(hours) {
-    state.timeMinutes = ((hours * 60) % 1440 + 1440) % 1440;
-    updateDayNightCycle(0);
-    updateClock();
+    if (!Number.isFinite(hours)) {
+      console.warn('Invalid time of day:', hours);
+      return;
+    }
+    applyWorldSettings({
+      dayNightMode: 'CUSTOM_LOCKED',
+      startTimeMinutes: ((hours * 60) % 1440 + 1440) % 1440
+    });
   }
 };
+
+/* Deprecated alias: earlier builds exposed the engine as window.HEARTLAND.
+   Kept so old console snippets and integrations keep working. */
+window.HEARTLAND = window.POLYGONE;
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', boot);

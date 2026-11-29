@@ -482,13 +482,13 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 .menu-header {
   position: absolute; top: 28px; left: 40px; right: 40px; display: flex; justify-content: space-between; align-items: center;
-  font-size: 10px; letter-spacing: 0.22em; color: var(--cream-dim); z-index: 2;
+  font-size: 10px; letter-spacing: 0.22em; color: var(--cream-dim); z-index: 4;
 }
 .brand { display: flex; align-items: center; font-family: var(--condensed); font-size: 20px; letter-spacing: 0.13em; color: var(--cream); }
 .brand-mark { width: 9px; height: 9px; background: var(--amber); transform: rotate(45deg); margin-right: 10px; box-shadow: 0 0 14px rgba(255,177,59,0.5); }
 .brand-slash { color: var(--amber); margin: 0 8px; font-size: 15px; }
 .brand-tag { font-family: var(--ui); font-size: 9px; letter-spacing: 0.28em; color: var(--cream-dim); }
-.build span { color: var(--amber); margin-left: 8px; }
+.menu-header-right { display: flex; align-items: center; gap: 16px; }
 .menu-content { position: absolute; left: 7vw; top: 50%; transform: translateY(-50%); width: min(690px, 54vw); z-index: 2; }
 .eyebrow { display: flex; align-items: center; gap: 12px; font-size: 10px; letter-spacing: 0.32em; color: var(--amber); font-weight: 700; }
 .eyebrow span { color: var(--cream-dim); }
@@ -510,7 +510,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   margin-top: 28px; font-family: var(--condensed); font-size: clamp(25px, 2.4vw, 36px);
   letter-spacing: 0.18em; line-height: 1; color: var(--cream);
 }
-.blurb { margin-top: 12px; max-width: 500px; font-size: 15px; font-weight: 500; line-height: 1.55; letter-spacing: 0.035em; color: rgba(242,232,213,0.64); }
 .menu-actions { display: flex; align-items: center; gap: 12px; margin-top: 24px; flex-wrap: wrap; }
 .btn {
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
@@ -628,8 +627,52 @@ button:focus-visible, input:focus-visible, select:focus-visible, .gamepad-focus 
   position: absolute; left: 40px; right: 40px; bottom: 24px; display: flex; justify-content: space-between; gap: 20px;
   font-size: 8px; letter-spacing: 0.22em; color: rgba(242,232,213,0.34); z-index: 2;
 }
-.footer-coords { color: rgba(242,232,213,0.52); }
 .disclaimer { text-align: right; }
+
+/* ============ MODE SELECT LANDING (GTB vs BATTLEFIELD) ============ */
+.mode-screen { z-index: 34; overflow: hidden; }
+.mode-content { position: absolute; left: 7vw; top: 50%; transform: translateY(-50%); width: min(980px, 86vw); z-index: 2; }
+.mode-title { margin: 10px 0 0 -5px; font-size: clamp(62px, 7.4vw, 118px); }
+.mode-prompt { margin-top: 14px; font-size: 10px; font-weight: 700; letter-spacing: 0.26em; color: var(--cream-dim); }
+.mode-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
+.mode-card {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+  padding: 22px 24px 18px; text-align: left;
+  background: linear-gradient(155deg, rgba(16,14,19,0.97), rgba(7,6,9,0.95));
+  border: 1px solid rgba(242,232,213,0.2);
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px));
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+.mode-card::before { content: ''; position: absolute; top: 0; left: 0; width: 46px; height: 2px; background: rgba(242,232,213,0.35); transition: background 0.16s ease, width 0.16s ease; }
+.mode-card:hover, .mode-card:focus-visible, .mode-card.gamepad-focus {
+  border-color: var(--amber); transform: translateY(-3px);
+  background: linear-gradient(155deg, rgba(46,34,15,0.98), rgba(12,10,9,0.96));
+}
+.mode-card:hover::before, .mode-card:focus-visible::before, .mode-card.gamepad-focus::before { background: var(--amber); width: 92px; }
+.mode-card.active { border-color: rgba(255,177,59,0.55); }
+.mode-card.active::before { background: var(--amber); }
+.mode-card-index { font-family: var(--condensed); font-size: 15px; letter-spacing: 0.08em; color: var(--cream-dim); }
+.mode-card-kicker { font-size: 9px; font-weight: 700; letter-spacing: 0.28em; color: var(--amber); }
+.mode-card-title { font-family: var(--display); font-size: clamp(32px, 3vw, 44px); line-height: 0.95; letter-spacing: 0.02em; color: var(--cream); }
+.mode-card-sub { font-family: var(--condensed); font-size: 15px; letter-spacing: 0.16em; color: var(--cream); }
+.mode-card-desc { margin-top: 4px; font-size: 12px; font-weight: 500; line-height: 1.5; letter-spacing: 0.03em; color: rgba(242,232,213,0.62); }
+.mode-card-stat { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 9px; letter-spacing: 0.18em; color: var(--cream-dim); }
+.mode-card-stat i { font-style: normal; }
+.mode-card-stat i + i::before { content: '·'; margin-right: 10px; color: rgba(242,232,213,0.32); }
+.mode-card-foot { margin-top: 10px; font-size: 10px; font-weight: 700; letter-spacing: 0.24em; color: var(--amber); }
+.mode-note { margin-top: 16px; font-size: 9px; letter-spacing: 0.22em; color: rgba(242,232,213,0.4); }
+/* Header "back to mode select" control on the start menu */
+.mode-back {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 12px 5px; background: rgba(11,10,14,0.6);
+  border: 1px solid rgba(242,232,213,0.24); color: var(--cream-dim);
+  font-family: var(--ui); font-size: 10px; font-weight: 700; letter-spacing: 0.2em; white-space: nowrap;
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+.mode-back-arrow { font-size: 13px; line-height: 1; color: var(--amber); transition: transform 0.16s ease; }
+.mode-back:hover, .mode-back:focus-visible, .mode-back.gamepad-focus { border-color: var(--amber); color: var(--cream); background: rgba(46,34,15,0.9); }
+.mode-back:hover .mode-back-arrow { transform: translateX(-3px); }
 
 .overlay-screen {
   display: flex; align-items: center; justify-content: center;
@@ -680,6 +723,13 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 }
 
 /* ============ RESPONSIVE ============ */
+@media (max-height: 940px) and (min-width: 1100px) {
+  /* The polyGONE wordmark is wide, so pull the menu scale back a notch on
+     shorter desktop viewports instead of letting the content crowd the header. */
+  .title, .mode-title { font-size: clamp(70px, 8.2vw, 118px); }
+  .tagline { margin-top: 18px; }
+  .controls { margin-top: 22px; padding-top: 14px; }
+}
 @media (max-width: 1100px) {
   .menu-content { width: 62vw; }
   .menu-side { display: none; }
@@ -689,10 +739,23 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 @media (max-width: 820px) {
   .menu-header { left: 24px; right: 24px; }
   .menu-content { left: 24px; width: calc(100vw - 48px); }
+  /* Short/narrow viewports overflow vertically; top-align under the header so
+     the header controls (mode back button) are never covered by content. */
+  .start-screen .menu-content { top: 96px; transform: none; }
+  /* The stacked menu is taller than a phone viewport: let it scroll so the
+     control cheat-sheet stays reachable, with the shade pinned behind it. */
+  .start-screen { overflow-x: hidden; overflow-y: auto; }
+  .start-screen .menu-shade,
+  .start-screen .menu-scanlines { position: fixed; }
+  .mode-content { left: 24px; width: calc(100vw - 48px); }
+  .mode-cards { grid-template-columns: 1fr; gap: 12px; margin-top: 16px; }
+  .mode-card { padding: 16px 18px 14px; }
+  .mode-card-desc { display: none; }
+  .mode-note { display: none; }
   .title { font-size: clamp(70px, 17vw, 120px); }
-  .blurb { max-width: 430px; font-size: 14px; }
   .menu-side { display: none; }
-  .menu-footer { left: 24px; right: 24px; }
+  /* Narrow layout scrolls; the pinned footer would float over menu rows. */
+  .menu-footer { display: none; }
   .disclaimer { display: none; }
   .hud-top-left { left: 20px; top: 20px; }
   .hud-top-right { right: 20px; top: 16px; }
@@ -725,6 +788,15 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
   .hud-bottom-right { bottom: 14px; }
   .menu-header .build { display: none; }
   .menu-footer span:first-child { display: none; }
+}
+@media (max-width: 480px) {
+  /* Tight phones: the header brand eats the width, so the back control
+     collapses to its arrow (title/aria-label still describe it). */
+  .mode-back { padding: 6px 10px; }
+  .mode-back-label { display: none; }
+  /* Keep the start-menu eyebrow on a single line at phone widths. */
+  .start-screen .eyebrow { font-size: 8px; letter-spacing: 0.2em; gap: 8px; }
+  .start-screen .eyebrow-line { width: 18px; }
 }
 
 /* ============ BATTLEFIELD CONQUEST TOP BAR ============ */

@@ -1,7 +1,7 @@
 'use strict';
 
 /* ============================================================
-   HEARTLAND 26 — Zero-Dependency HTTP + WebSocket Multiplayer Server
+   polyGONE — Zero-Dependency HTTP + WebSocket Multiplayer Server
    Serves the game and hosts real-time multiplayer session rooms
    and proximity voice chat relay at ws://localhost:8080/ws
    ============================================================ */
@@ -249,7 +249,7 @@ server.on('upgrade', (req, socket) => {
   const u = new URL(req.url || '/ws', 'http://localhost');
   const client = {
     socket,
-    room: (u.searchParams.get('room') || 'KC-2026').toUpperCase(),
+    room: (u.searchParams.get('room') || 'POLYGONE-26').toUpperCase(),
     id: '',
     char: null,
     buf: Buffer.alloc(0)
@@ -293,11 +293,11 @@ server.on('upgrade', (req, socket) => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log('============================================================');
-    console.log('HEARTLAND 26 — Kansas City Multiplayer Server Online');
-    console.log('  Local Join URL : http://localhost:' + PORT + '/?room=KC-2026');
+    console.log('polyGONE Multiplayer Server Online');
+    console.log('  Local Join URL : http://localhost:' + PORT + '/?room=POLYGONE-26');
     const lanIps = getLanAddresses();
     for (const ip of lanIps) {
-      console.log('  LAN Join URL   : http://' + ip + ':' + PORT + '/?room=KC-2026');
+      console.log('  LAN Join URL   : http://' + ip + ':' + PORT + '/?room=POLYGONE-26');
     }
     console.log('  Free Tunnel    : npx localtunnel --port ' + PORT);
     console.log('============================================================');

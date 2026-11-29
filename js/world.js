@@ -1,9 +1,9 @@
 'use strict';
 
 /* ============================================================
-   HEARTLAND 26 — extended low-poly Kansas City world core
+   polyGONE — extended low-poly Kansas City world core
    Performance-optimized: instanced geometry, spatial hash grid,
-   distance + frustum detail culling, dynamic day/night hooks.
+   distance + frustum detail culling, time-of-day lighting hooks.
    ============================================================ */
 const KC = (window.KC = window.KC || {});
 
@@ -1168,8 +1168,47 @@ KC.makeCamoTexture = function (palette = ['#3b4931', '#283322', '#525838', '#1e2
   }, 1, 1);
 };
 
+KC.makeTerrainRayMeshes = function (geometry, material, position, columns, rows, chunkSize = 8) {
+  const positions = geometry.attributes.position;
+  const sourceIndex = geometry.index;
+  const meshes = [];
+  for (let z = 0; z < rows; z += chunkSize) {
+    for (let x = 0; x < columns; x += chunkSize) {
+      const endX = Math.min(columns, x + chunkSize);
+      const endZ = Math.min(rows, z + chunkSize);
+      const bounds = new THREE.Box3();
+      const point = new THREE.Vector3();
+      for (let iz = z; iz <= endZ; iz++) {
+        for (let ix = x; ix <= endX; ix++) {
+          point.fromBufferAttribute(positions, iz * (columns + 1) + ix);
+          bounds.expandByPoint(point);
+        }
+      }
+      const indices = [];
+      for (let iz = z; iz < endZ; iz++) {
+        for (let ix = x; ix < endX; ix++) {
+          const offset = (iz * columns + ix) * 6;
+          for (let i = 0; i < 6; i++) indices.push(sourceIndex.getX(offset + i));
+        }
+      }
+      const chunk = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'uv']) {
+        if (geometry.attributes[name]) chunk.setAttribute(name, geometry.attributes[name]);
+      }
+      chunk.setIndex(indices);
+      chunk.boundingBox = bounds;
+      chunk.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
+      const mesh = new THREE.Mesh(chunk, material);
+      mesh.position.copy(position);
+      mesh.updateMatrixWorld(true);
+      meshes.push(mesh);
+    }
+  }
+  return meshes;
+};
+
 /* ============================================================
-   BATTLEFIELD MODE — Operation Heartland (Missouri Riverfront)
+   BATTLEFIELD MODE — Operation Polygone (Missouri Riverfront)
    Full combined-arms land / sea / air conquest map overhaul
    ============================================================ */
 KC.buildBattlefield = function (scene) {
@@ -1247,8 +1286,8 @@ KC.buildBattlefield = function (scene) {
     return out;
   };
 
-  function addCollider(x, z, w, d, h = 10, tag = 'building') {
-    const c = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, x, z, w, d, h, tag, active: true, _q: 0 };
+  function addCollider(x, z, w, d, h = 10, tag = 'building', bottom = 0) {
+    const c = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, x, z, w, d, h, bottom, tag, active: true, _q: 0 };
     city.colliders.push(c);
     insertColliderToGrid(c);
     return c;
@@ -1266,7 +1305,8 @@ KC.buildBattlefield = function (scene) {
     if (opts.collide) {
       /* Match exact world footprint for 90-degree rotations */
       const swapped = Math.abs(Math.sin(rotY)) > 0.707;
-      addCollider(x, z, swapped ? d : w, swapped ? w : d, h, opts.tag || 'building');
+      const bottom = opts.colliderBottom != null ? opts.colliderBottom : 0;
+      addCollider(x, z, swapped ? d : w, swapped ? w : d, bottom ? y + h / 2 : h, opts.tag || 'building', bottom);
     }
     return mesh;
   };
@@ -1553,6 +1593,10 @@ KC.buildBattlefield = function (scene) {
         const nt = KC.clamp((Math.abs(wz) - 232) / 64, 0, 1);
         hillH = Math.max(hillH, nt * nt * (14 + Math.cos(wx * 0.035) * 5.5 + Math.sin(wz * 0.045) * 3.5));
       }
+      for (const [hx, hz, radius, height] of [[-90, -74, 22, 2.4], [58, -80, 22, 2.8], [48, 82, 20, 2.2]]) {
+        const q = Math.max(0, 1 - ((wx - hx) ** 2 + (wz - hz) ** 2) / (radius * radius));
+        hillH = Math.max(hillH, height * q * q);
+      }
       if (hillH > 0.05) {
         y = -0.05 + hillH;
         tmpC.lerp(cRock, KC.clamp(hillH / 12, 0, 0.85));
@@ -1567,11 +1611,26 @@ KC.buildBattlefield = function (scene) {
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(tCols, 3));
   terrainGeo.computeVertexNormals();
 
+  city.getTerrainHeight = (x, z) => {
+    const gx = (x + 158) / 580 * 76;
+    const gz = (z + 380) / 760 * 96;
+    if (gx < 0 || gx >= 76 || gz < 0 || gz >= 96) return 0;
+    const ix = Math.floor(gx), iz = Math.floor(gz);
+    const fx = gx - ix, fz = gz - iz;
+    const i = iz * 77 + ix;
+    const a = tPos.getY(i), b = tPos.getY(i + 1);
+    const c = tPos.getY(i + 77), d = tPos.getY(i + 78);
+    const y = fx + fz <= 1
+      ? a + fx * (b - a) + fz * (c - a)
+      : d + (1 - fx) * (c - d) + (1 - fz) * (b - d);
+    return Math.max(0, y);
+  };
+
   const ground = new THREE.Mesh(terrainGeo, groundMat);
   ground.position.set(132, 0, 0);
   ground.receiveShadow = true;
   scene.add(ground);
-  city.rayMeshes.push(ground);
+  city.rayMeshes.push(...KC.makeTerrainRayMeshes(terrainGeo, groundMat, ground.position, 76, 96));
 
   /* Submerged Western Riverbed Extension (x = -460 .. -150 at y = -1.8) */
   const riverBed = new THREE.Mesh(
@@ -1671,6 +1730,14 @@ KC.buildBattlefield = function (scene) {
     addBox(w, 1.15, d, sandbagMat, x, 0.575, z, 0, { collide: true, tag: 'prop' });
   }
 
+  for (const [x, z, w, h, d] of [
+    [-104, -48, 2.8, 1.15, 2.0], [-73, -45, 3.4, 1.3, 1.9],
+    [66, -48, 3.1, 1.2, 2.1], [92, -54, 2.8, 1.1, 2.0],
+    [48, 104, 3.3, 1.2, 2.1], [14, 88, 2.7, 1.05, 2.0]
+  ]) {
+    addBox(w, h, d, rockMat, x, h / 2, z, 0, { collide: true, tag: 'prop' });
+  }
+
   function addFacadeWindow(x, y, z, width, height, rotY = 0) {
     addBox(width, height, 0.06, windowMat, x, y, z, rotY, { cast: false, ray: false });
   }
@@ -1683,12 +1750,13 @@ KC.buildBattlefield = function (scene) {
       }
     }
     addBox(4.2, 0.35, 4.2, woodMat, x, 6.1, z);
-    addBox(4.2, 1.1, 0.2, darkConcreteMat, x, 6.8, z - 2.0);
+    const wallCollision = { collide: true, tag: 'prop', colliderBottom: 6.25 };
+    addBox(4.2, 1.1, 0.2, darkConcreteMat, x, 6.8, z - 2.0, 0, wallCollision);
     for (const ox of [-1.35, 1.35]) {
-      addBox(1.5, 1.1, 0.2, darkConcreteMat, x + ox, 6.8, z + 2.0);
+      addBox(1.5, 1.1, 0.2, darkConcreteMat, x + ox, 6.8, z + 2.0, 0, wallCollision);
     }
-    addBox(0.2, 1.1, 4.0, darkConcreteMat, x - 2.0, 6.8, z);
-    addBox(0.2, 1.1, 4.0, darkConcreteMat, x + 2.0, 6.8, z);
+    addBox(0.2, 1.1, 4.0, darkConcreteMat, x - 2.0, 6.8, z, 0, wallCollision);
+    addBox(0.2, 1.1, 4.0, darkConcreteMat, x + 2.0, 6.8, z, 0, wallCollision);
     addBox(4.8, 0.28, 4.8, metalMat, x, 8.9, z);
     addGlowSprite(0xff5b3a, x, 9.2, z, 2.2, 0.65, false);
     for (const ox of [-0.46, 0.46]) {
@@ -1915,9 +1983,9 @@ KC.buildBattlefield = function (scene) {
   addHelipad(148, 134);
   addHelipad(84, 152);
   addFloodlight(120, 124, 0x8ad0ff);
-  addSign('FOB HEARTLAND // ECHO', '#65b8ff', 120, 5.2, 118.6, 0, 10, 2);
+  addSign('FOB POLYGONE // ECHO', '#65b8ff', 120, 5.2, 118.6, 0, 10, 2);
 
-  /* --- 6. SECTOR FOXTROT: HEARTLAND AIRFIELD (EAST FLIGHT LINE, x: 185, z: 25) --- */
+  /* --- 6. SECTOR FOXTROT: POLYGONE AIRFIELD (EAST FLIGHT LINE, x: 185, z: 25) --- */
   /* Paved 180m Runway running North-South at x = 212 */
   const runway = new THREE.Mesh(new THREE.PlaneGeometry(24, 190), runwayMat);
   runway.rotation.x = -Math.PI / 2;
@@ -1954,7 +2022,7 @@ KC.buildBattlefield = function (scene) {
   addGlowSprite(0x57e6c2, 164, 14.6, 6, 3.5, 0.75, false);
   addSandbagWall(185, 8, 8, false);
   addFloodlight(185, 25, 0xffd266);
-  addSign('HEARTLAND AIRFIELD', '#ffb13b', 164, 9.8, 2.6, 0, 8, 1.6);
+  addSign('POLYGONE AIRFIELD', '#ffb13b', 164, 9.8, 2.6, 0, 8, 1.6);
 
   /* ============================================================
      CONQUEST ZONES (NO COLLIDERS! Pure Trigger Capture Radii)
@@ -1964,7 +2032,7 @@ KC.buildBattlefield = function (scene) {
     { name: 'BRAVO', code: 'B', label: 'ARTILLERY RIDGE', x: 145, z: -105, owner: 'neutral', color: 0x9aa4b2, spawnOffsets: [[-14, 0], [-12, 10], [-12, -10], [0, 14]] },
     { name: 'CHARLIE', code: 'C', label: 'RAIL DEPOT', x: 0, z: 0, owner: 'neutral', color: 0x9aa4b2, spawnOffsets: [[8, 8], [-8, 8], [8, -8], [-8, -8]] },
     { name: 'DELTA', code: 'D', label: 'RIVER DOCKS', x: -110, z: 110, owner: 'neutral', color: 0x9aa4b2, spawnOffsets: [[8, -8], [10, 6], [-8, -10], [-10, 6]] },
-    { name: 'ECHO', code: 'E', label: 'FOB HEARTLAND', x: 120, z: 145, owner: 'player', color: 0x4a90d9, spawnOffsets: [[0, -10], [-10, -8], [10, -8], [0, 10]] },
+    { name: 'ECHO', code: 'E', label: 'FOB POLYGONE', x: 120, z: 145, owner: 'player', color: 0x4a90d9, spawnOffsets: [[0, -10], [-10, -8], [10, -8], [0, 10]] },
     { name: 'FOXTROT', code: 'F', label: 'AIRFIELD', x: 185, z: 25, owner: 'neutral', color: 0x9aa4b2, spawnOffsets: [[-10, 0], [-8, -10], [-8, 10], [8, 0]] }
   ];
 

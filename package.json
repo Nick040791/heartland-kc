@@ -1,7 +1,7 @@
 {
-  "name": "heartland-26-kc",
+  "name": "polygone-kc",
   "version": "1.0.0",
-  "description": "HEARTLAND 26 — Kansas City Low-Poly Multiplayer Open-World Sandbox (GTA x Roblox)",
+  "description": "polyGONE — Kansas City Low-Poly Multiplayer Open-World Sandbox (GTA x Roblox)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

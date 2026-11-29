@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: heartland-26-kc
+    name: polygone-kc
     runtime: node
     plan: free
     buildCommand: echo "Zero external build dependencies required"

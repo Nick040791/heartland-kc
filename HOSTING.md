@@ -1,17 +1,17 @@
-# HEARTLAND 26 — Free Multiplayer Hosting Guide
+# polyGONE — Free Multiplayer Hosting Guide
 
-HEARTLAND 26 includes a **Triple-Transport Multiplayer Engine** (`js/multiplayer.js` + `server.js`) so you can host multiplayer sessions with **45m Proximity Voice Chat** for **$0/month** in four ways:
+polyGONE includes a **Triple-Transport Multiplayer Engine** (`js/multiplayer.js` + `server.js`) so you can host multiplayer sessions with **45m Proximity Voice Chat** for **$0/month** in four ways:
 
 ---
 
 ## Option 1: 100% Free Static Hosting + Built-in Global WebRTC P2P (GitHub Pages / Cloudflare Pages / Netlify)
-Even without running a Node.js server, HEARTLAND 26 includes a **Serverless Global WebRTC P2P Room Mesh** (powered by WebRTC DataChannels + public PeerJS signaling & Google STUN servers).
+Even without running a Node.js server, polyGONE includes a **Serverless Global WebRTC P2P Room Mesh** (powered by WebRTC DataChannels + public PeerJS signaling & Google STUN servers).
 
 1. Push or drag-and-drop this project folder to any free static host:
    - **GitHub Pages** (`Settings -> Pages -> Deploy from branch`)
    - **Cloudflare Pages** or **Netlify Drop** (`app.netlify.com/drop`)
    - **Vercel** or **itch.io**
-2. Select **HEARTLAND RP** or **BATTLEFIELD CONQUEST**, then choose **HOST** and enter a session name.
+2. On the mode screen pick **GTB** or **BATTLEFIELD**, then choose **HOST** and enter a session name.
 3. Friends select the same mode, choose **JOIN GAME**, select an active session, and pick a team (or an RP role).
 4. Existing room-code invites are still available under **SESSION OPTIONS / INVITES**.
 
@@ -45,10 +45,10 @@ Want friends across the internet to join the server running on your own computer
      ```bash
      npm run host:tunnel
      ```
-3. Copy the generated `https://....trycloudflare.com` (or `.loca.lt`) URL, append `/?room=KC-2026`, and send it to your friends!
+3. Copy the generated `https://....trycloudflare.com` (or `.loca.lt`) URL, append `/?room=POLYGONE-26`, and send it to your friends!
 
 ---
 
 ## Option 4: Local Wi-Fi / LAN Party
 When you run `node server.js`, it binds to `0.0.0.0:8080` and automatically detects your local LAN IP (displayed in the terminal and inside the in-game **SESSIONS** modal):
-- Anyone on the same Wi-Fi/LAN can open `http://<YOUR-LAN-IP>:8080/?room=KC-2026` in their browser to join immediately.
+- Anyone on the same Wi-Fi/LAN can open `http://<YOUR-LAN-IP>:8080/?room=POLYGONE-26` in their browser to join immediately.

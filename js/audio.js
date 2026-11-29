@@ -1,7 +1,7 @@
 'use strict';
 
 /* ============================================================
-   HEARTLAND 26 — Upgraded Multi-Layered WebAudio Sound Engine
+   polyGONE — Upgraded Multi-Layered WebAudio Sound Engine
    Features:
    - Master DynamicsCompressor + Procedural Urban Canyon Reverb
    - Multi-layered Gunshots (Supersonic Crack, Punch, Mech Cycle,
@@ -456,7 +456,7 @@ class SoundEngine {
       } else {
         /* CC0 carbine recording pitched down layered under the synth cannon boom */
         this._playSample('rifle1', { gain: 0.3, rate: 0.74, rateVar: 0.06, reverb: 0.7 });
-        /* Heartland Heavy Marksman Rifle: Supersonic whip crack + deep 7.62mm cannon boom + long canyon echo */
+        /* Polygone Heavy Marksman Rifle: Supersonic whip crack + deep 7.62mm cannon boom + long canyon echo */
         this._noise(0.05, 4200 * pitchVar, 0.44, 'highpass', 0, 1.3, 0.75);
         this._noise(0.22, 1100 * pitchVar, 0.34, 'bandpass', 0.002, 1.1, 0.9);
         this._noise(0.42, 260, 0.34, 'lowpass', 0.006, 0.85, 0.95);

@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0a0a0d">
-  <title>HEARTLAND 26 — Kansas City Multiplayer Open-World Sandbox</title>
-  <link rel="stylesheet" href="css/style.css?v=20261128r">
+  <title>polyGONE — Multiplayer Open-World Sandbox</title>
+  <link rel="stylesheet" href="css/style.css?v=20261129c">
 </head>
 <body>
   <div id="app">
@@ -23,7 +23,7 @@
       <div class="hud-top-left">
         <div class="area-card">
           <div class="area-name" id="area-name">DOWNTOWN</div>
-          <div class="area-sub">KANSAS CITY, MO <span>//</span> 2026</div>
+          <div class="area-sub">OPEN WORLD <span>//</span> 2026</div>
         </div>
         <div class="objective-card" id="objective-card">
           <div class="objective-label"><span class="pulse-dot"></span>CONTRACT</div>
@@ -38,7 +38,7 @@
         <div class="session-hud-card">
           <div class="session-hud-row">
             <span class="pulse-dot teal"></span>
-            <span id="hud-session-code">KC-2026</span>
+            <span id="hud-session-code">POLYGONE-26</span>
             <span class="session-sep">//</span>
             <span id="hud-session-count">4 ONLINE</span>
           </div>
@@ -76,7 +76,7 @@
 
       <div id="banner" class="banner">
         <div class="banner-rule"></div>
-        <div class="banner-title" id="banner-title">WELCOME TO KC</div>
+        <div class="banner-title" id="banner-title">WELCOME TO POLYGONE</div>
         <div class="banner-sub" id="banner-sub">THE CITY IS YOURS</div>
         <div class="banner-rule"></div>
       </div>
@@ -199,34 +199,75 @@
       <div class="toast" id="toast"></div>
     </div>
 
-    <section id="start-screen" class="screen start-screen">
+    <!-- Mode Select Landing Screen: GTB vs Battlefield -->
+    <section id="mode-screen" class="screen mode-screen">
       <div class="menu-shade"></div>
       <div class="menu-scanlines"></div>
       <header class="menu-header">
-        <div class="brand"><span class="brand-mark"></span>POLY<span class="brand-slash">//</span><span class="brand-tag">KC MULTIPLAYER SANDBOX</span></div>
-        <div class="build">LOW-POLY GTA × ROBLOX <span>KC / 26</span></div>
+        <div class="brand"><span class="brand-mark"></span>POLYGONE<span class="brand-slash">//</span><span class="brand-tag">MULTIPLAYER SANDBOX</span></div>
+        <div class="build">SELECT DEPLOYMENT</div>
+      </header>
+
+      <div class="mode-content">
+        <div class="eyebrow"><span class="eyebrow-line"></span>PS1 TACTICAL ENGINE <span>//</span> CHOOSE GAME MODE</div>
+        <h1 class="title mode-title">POLY<span>GONE</span></h1>
+        <p class="mode-prompt">EACH MODE LOADS ITS OWN WORLD — PICK ONE TO CONTINUE</p>
+        <div class="mode-cards">
+          <button id="mode-pick-gtb" class="mode-card" data-mode="gtb">
+            <span class="mode-card-index">01</span>
+            <span class="mode-card-kicker">URBAN ROLEPLAY</span>
+            <span class="mode-card-title">GTB</span>
+            <span class="mode-card-sub">URBAN GRID // 81 BLOCKS</span>
+            <span class="mode-card-desc">Contracts, police wanted heat, businesses and 45m proximity voice. Play as Runner, Police Officer, Field Medic or Hitman.</span>
+            <span class="mode-card-stat"><i>RP ROLES 04</i><i>PROX VOICE 45M</i></span>
+            <span class="mode-card-foot">SELECT MODE →</span>
+          </button>
+          <button id="mode-pick-bf" class="mode-card" data-mode="bf">
+            <span class="mode-card-index">02</span>
+            <span class="mode-card-kicker">COMBINED ARMS</span>
+            <span class="mode-card-title">BATTLEFIELD</span>
+            <span class="mode-card-sub">RIVERFRONT CONQUEST</span>
+            <span class="mode-card-desc">Six capturable sectors with land, sea and air warfare. Five combat classes, ticket bleed and reinforcement waves.</span>
+            <span class="mode-card-stat"><i>SECTORS 06</i><i>TICKETS 200</i></span>
+            <span class="mode-card-foot">SELECT MODE →</span>
+          </button>
+        </div>
+        <div class="mode-note">CHANGING MODE REBUILDS THE WORLD · XINPUT: D-PAD / STICK TO SELECT · A TO CONFIRM</div>
+      </div>
+
+      <footer class="menu-footer">
+        <span>MOUSE + KEYBOARD OR XINPUT CONTROLLER</span>
+        <span class="disclaimer">AN ORIGINAL LOW-POLY TRIBUTE</span>
+      </footer>
+    </section>
+
+    <section id="start-screen" class="screen start-screen hidden">
+      <div class="menu-shade"></div>
+      <div class="menu-scanlines"></div>
+      <header class="menu-header">
+        <div class="brand"><span class="brand-mark"></span>POLYGONE<span class="brand-slash">//</span><span class="brand-tag">MULTIPLAYER SANDBOX</span></div>
+        <div class="menu-header-right">
+          <div class="build">LOW-POLY GTA × ROBLOX</div>
+          <button id="mode-back-btn" class="mode-back" type="button" title="Back to mode select (Esc / B)" aria-label="Back to mode select">
+            <span class="mode-back-arrow" aria-hidden="true">←</span><span class="mode-back-label">MODE SELECT</span>
+          </button>
+        </div>
       </header>
 
       <div class="menu-content">
-        <div class="eyebrow"><span class="eyebrow-line"></span>PS1 TACTICAL SHOOTER &amp; ROLEPLAY <span>//</span> KANSAS CITY 2026</div>
-        <h1 class="title">HEARTLAND</h1>
+        <div class="eyebrow"><span class="eyebrow-line"></span>PS1 TACTICAL SHOOTER &amp; ROLEPLAY <span>//</span> 2026</div>
+        <h1 class="title">POLY<span>GONE</span></h1>
         <div class="title-row">
           <div class="year">26</div>
           <div class="title-rule"></div>
           <div class="title-note">PS1 15-BIT BAYER SHADER<br>REALISTIC BALLISTICS · ROLEPLAY</div>
         </div>
         <p class="tagline">TACTICAL. GRITTY. MIDWEST.</p>
-        <p class="blurb">Choose Urban Roleplay across an 81-block Kansas City metropolis or deploy into Combined-Arms Battlefield Conquest along the Missouri Riverfront with land, sea &amp; air warfare.</p>
 
-        <div class="menu-mode-select" style="margin-bottom: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
-          <span style="font-size:10px;letter-spacing:0.22em;color:var(--cream-dim);">MODE:</span>
-          <button id="mode-gtb-btn" class="btn btn-secondary" style="padding:7px 14px;border-color:var(--amber);color:var(--amber);">HEARTLAND RP</button>
-          <button id="mode-bf-btn" class="btn btn-secondary" style="padding:7px 14px;">BATTLEFIELD CONQUEST</button>
-        </div>
-        <div id="menu-rp-role-bar" class="menu-mode-select" style="margin-bottom: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+        <div id="menu-rp-role-bar" class="menu-mode-select" style="margin: 22px 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
           <span style="font-size:10px;letter-spacing:0.22em;color:var(--cream-dim);">RP ROLE:</span>
           <button class="btn btn-secondary rp-role-opt active" data-role="runner" style="padding:5px 10px;font-size:11px;">RUNNER</button>
-          <button class="btn btn-secondary rp-role-opt" data-role="officer" style="padding:5px 10px;font-size:11px;">KCPD OFFICER</button>
+          <button class="btn btn-secondary rp-role-opt" data-role="officer" style="padding:5px 10px;font-size:11px;">POLICE OFFICER</button>
           <button class="btn btn-secondary rp-role-opt" data-role="medic" style="padding:5px 10px;font-size:11px;">MEDIC</button>
           <button class="btn btn-secondary rp-role-opt" data-role="hitman" style="padding:5px 10px;font-size:11px;">HITMAN</button>
         </div>
@@ -251,8 +292,8 @@
           </button>
         </div>
         <div class="menu-meta" style="margin-top: 10px;">
-          SESSION: <strong id="menu-session-status">KC-2026 // 4 PLAYERS (LOCAL MESH)</strong> · XINPUT CONTROLLER READY<br>
-          GAME RULES: <strong id="menu-world-status">DYNAMIC 24H (19:30 · SLOW) // WEATHER: DYNAMIC (BALANCED)</strong>
+          SESSION: <strong id="menu-session-status">POLYGONE-26 // 4 PLAYERS (LOCAL MESH)</strong> · XINPUT CONTROLLER READY<br>
+          GAME RULES: <strong id="menu-world-status">TIME: 19:30 // WEATHER: CLEAR SKIES</strong>
         </div>
 
         <div class="controls">
@@ -280,11 +321,11 @@
       </div>
 
       <aside class="menu-side" aria-hidden="true">
-        <span class="side-label">EXTENDED KC GRID</span>
-        <div class="side-line"><span>BERKLEY RIVERFRONT</span><b>LIVE</b></div>
-        <div class="side-line"><span>POWER &amp; LIGHT</span><b>LIVE</b></div>
-        <div class="side-line"><span>BARTLE HALL</span><b>LIVE</b></div>
-        <div class="side-line"><span>COUNTRY CLUB PLAZA</span><b>LIVE</b></div>
+        <span class="side-label">EXTENDED CITY GRID</span>
+        <div class="side-line"><span>RIVERFRONT</span><b>LIVE</b></div>
+        <div class="side-line"><span>DOWNTOWN CORE</span><b>LIVE</b></div>
+        <div class="side-line"><span>CIVIC CENTER</span><b>LIVE</b></div>
+        <div class="side-line"><span>UPTOWN PLAZA</span><b>LIVE</b></div>
         <div class="side-line"><span>PROXIMITY VOICE</span><b>45M</b></div>
         <div class="side-meter"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <span class="side-value">LOW-POLY 60FPS OPTIMIZED</span>
@@ -292,8 +333,7 @@
 
       <footer class="menu-footer">
         <span>MOUSE + KEYBOARD OR XINPUT CONTROLLER</span>
-        <span class="footer-coords">39.0997° N / 94.5786° W</span>
-        <span class="disclaimer">AN ORIGINAL LOW-POLY TRIBUTE · KANSAS CITY SANDBOX</span>
+        <span class="disclaimer">AN ORIGINAL LOW-POLY TRIBUTE</span>
       </footer>
     </section>
 
@@ -311,13 +351,13 @@
           <div class="char-options-col">
             <div class="char-field">
               <label for="char-callsign">CALLSIGN</label>
-              <input id="char-callsign" type="text" maxlength="14" value="KC_OUTLAW" class="text-input">
+              <input id="char-callsign" type="text" maxlength="14" value="OUTLAW_26" class="text-input">
             </div>
             <div class="char-selector"><span>SKIN TONE</span><div><button id="skin-prev" class="mini-btn">‹</button><b id="char-skin-val">WARM TAN</b><button id="skin-next" class="mini-btn">›</button></div></div>
-            <div class="char-selector"><span>HEADGEAR / HAIR</span><div><button id="hair-prev" class="mini-btn">‹</button><b id="char-hair-val">KC SNAPBACK</b><button id="hair-next" class="mini-btn">›</button></div></div>
-            <div class="char-selector"><span>HAIR / HAT COLOR</span><div><button id="haircol-prev" class="mini-btn">‹</button><b id="char-haircol-val">KC RED</b><button id="haircol-next" class="mini-btn">›</button></div></div>
+            <div class="char-selector"><span>HEADGEAR / HAIR</span><div><button id="hair-prev" class="mini-btn">‹</button><b id="char-hair-val">SNAPBACK</b><button id="hair-next" class="mini-btn">›</button></div></div>
+            <div class="char-selector"><span>HAIR / HAT COLOR</span><div><button id="haircol-prev" class="mini-btn">‹</button><b id="char-haircol-val">RED</b><button id="haircol-next" class="mini-btn">›</button></div></div>
             <div class="char-selector"><span>OUTFIT STYLE</span><div><button id="outfit-prev" class="mini-btn">‹</button><b id="char-outfit-val">BOMBER JACKET</b><button id="outfit-next" class="mini-btn">›</button></div></div>
-            <div class="char-selector"><span>PRIMARY COLOR</span><div><button id="shirt-prev" class="mini-btn">‹</button><b id="char-shirt-val">KC CRIMSON</b><button id="shirt-next" class="mini-btn">›</button></div></div>
+            <div class="char-selector"><span>PRIMARY COLOR</span><div><button id="shirt-prev" class="mini-btn">‹</button><b id="char-shirt-val">CRIMSON</b><button id="shirt-next" class="mini-btn">›</button></div></div>
             <div class="char-selector"><span>ACCENT COLOR</span><div><button id="accent-prev" class="mini-btn">‹</button><b id="char-accent-val">AMBER GOLD</b><button id="accent-next" class="mini-btn">›</button></div></div>
             <div class="char-selector"><span>PANTS</span><div><button id="pants-prev" class="mini-btn">‹</button><b id="char-pants-val">DARK DENIM</b><button id="pants-next" class="mini-btn">›</button></div></div>
             <div class="char-selector"><span>ACCESSORY</span><div><button id="acc-prev" class="mini-btn">‹</button><b id="char-acc-val">DARK SHADES</b><button id="acc-next" class="mini-btn">›</button></div></div>
@@ -330,7 +370,7 @@
     <!-- Multiplayer Session & Proximity Voice Modal -->
     <section id="session-modal" class="screen overlay-screen hidden" style="z-index: 45;">
       <div class="overlay-panel modal-panel session-panel">
-        <div class="overlay-kicker">KANSAS CITY MULTIPLAYER NETWORK // FREE P2P &amp; WS</div>
+        <div class="overlay-kicker">MULTIPLAYER NETWORK // FREE P2P &amp; WS</div>
         <h2>GAME LOBBY</h2>
         <div class="panel-rule"></div>
         <div class="char-field session-create-field">
@@ -355,7 +395,7 @@
         <div class="char-field" style="margin-bottom: 10px;">
           <label for="session-code-input">JOIN WITH A ROOM CODE OR SHARE AN INVITE</label>
           <div style="display: flex; gap: 8px; margin-top: 6px;">
-            <input id="session-code-input" type="text" maxlength="12" value="KC-2026" class="text-input" style="flex: 1;">
+            <input id="session-code-input" type="text" maxlength="12" value="POLYGONE-26" class="text-input" style="flex: 1;">
             <button id="join-session-btn" class="btn btn-primary" style="padding: 10px 14px;">JOIN ROOM</button>
             <button id="copy-invite-btn" class="btn btn-secondary" style="padding: 10px 14px; border-color: var(--teal); color: var(--teal);">🔗 COPY LINK</button>
           </div>
@@ -363,7 +403,7 @@
         </div>
         <div style="padding: 8px 11px; margin-bottom: 8px; background: rgba(87,230,194,0.07); border-left: 2px solid var(--teal); font-size: 10px; letter-spacing: 0.14em; line-height: 1.55;">
           <div style="color: var(--teal); font-weight: 700;">TRANSPORT: <span id="session-transport-badge">LIVE SERVER + GLOBAL P2P MESH</span></div>
-          <div style="color: var(--cream); word-break: break-all;">JOIN URL: <span id="session-invite-url">http://localhost:8080/?room=KC-2026</span></div>
+          <div style="color: var(--cream); word-break: break-all;">JOIN URL: <span id="session-invite-url">http://localhost:8080/?room=POLYGONE-26</span></div>
           <div id="session-lan-url" style="color: var(--cream-dim);">LAN / FREE HOST: READY (SEE HOSTING.MD)</div>
         </div>
         <button id="session-voice-toggle" class="btn btn-ghost">VOICE: PUSH-TO-TALK [T] (45m)</button>
@@ -375,7 +415,7 @@
       </div>
     </section>
 
-    <!-- Per-Game Day/Night Cycle & Weather Settings Modal -->
+    <!-- Match time of day and weather -->
     <section id="world-modal" class="screen overlay-screen hidden" style="z-index: 46;">
       <div class="overlay-panel modal-panel">
         <div class="overlay-kicker">PER-GAME ENVIRONMENT &amp; ATMOSPHERE</div>
@@ -383,44 +423,28 @@
         <div class="panel-rule"></div>
         <div class="char-options-col" style="margin-bottom: 14px;">
           <div class="char-selector">
-            <span>DAY / NIGHT MODE</span>
+            <span>TIME PRESET</span>
             <div>
               <button id="world-dn-prev" class="mini-btn">‹</button>
-              <b id="world-dn-mode-val">DYNAMIC 24H CYCLE</b>
+              <b id="world-dn-mode-val">CUSTOM TIME</b>
               <button id="world-dn-next" class="mini-btn">›</button>
             </div>
           </div>
-          <div class="char-selector">
-            <span>CYCLE SPEED</span>
-            <div>
-              <button id="world-speed-prev" class="mini-btn">‹</button>
-              <b id="world-cycle-speed-val">SLOW (12M / DAY)</b>
-              <button id="world-speed-next" class="mini-btn">›</button>
-            </div>
-          </div>
           <div class="settings" style="margin: 8px 0;">
-            <label for="world-start-time-slider">STARTING / CUSTOM TIME OF DAY <output id="world-start-time-val">19:30</output></label>
+            <label for="world-start-time-slider">TIME OF DAY <output id="world-start-time-val">19:30</output></label>
             <input id="world-start-time-slider" type="range" min="0" max="1439" step="5" value="1170">
           </div>
           <div class="char-selector">
-            <span>WEATHER MODE</span>
+            <span>WEATHER</span>
             <div>
               <button id="world-weather-prev" class="mini-btn">‹</button>
-              <b id="world-weather-mode-val">DYNAMIC WEATHER</b>
+              <b id="world-weather-mode-val">CLEAR SKIES</b>
               <button id="world-weather-next" class="mini-btn">›</button>
-            </div>
-          </div>
-          <div class="char-selector">
-            <span>WEATHER FREQUENCY</span>
-            <div>
-              <button id="world-wfreq-prev" class="mini-btn">‹</button>
-              <b id="world-weather-freq-val">BALANCED (STANDARD)</b>
-              <button id="world-wfreq-next" class="mini-btn">›</button>
             </div>
           </div>
         </div>
         <div class="overlay-note" style="margin-bottom: 8px;">
-          SETTINGS APPLY PER GAME SESSION &amp; SYNC ACROSS MULTIPLAYER PEERS.
+          TIME AND WEATHER STAY FIXED UNTIL CHANGED AND SYNC ACROSS MULTIPLAYER PEERS.
         </div>
         <button id="close-world-btn" class="btn btn-primary btn-small">SAVE &amp; APPLY <span>→</span></button>
       </div>
@@ -431,7 +455,7 @@
         <div class="overlay-kicker">INPUT CONFIGURATION // KEYBOARD + XINPUT</div>
         <h2>CONTROLS</h2>
         <div class="panel-rule"></div>
-        <p class="controls-help">Select a binding, then press a key or controller input. Hold BACK first to bind a combination. BACK is reserved as the shortcut modifier; all default combinations are listed below.</p>
+        <p class="controls-help">Select a binding, then press a key or controller input. Hold BACK first to bind a combination. BACK + RIGHT STICK LEFT interacts, UP cycles optics; RIGHT STICK CLICK sounds the vehicle horn. B switches ground-vehicle seats; D-PAD LEFT / RIGHT selects vehicle weapons. All bindings are listed below.</p>
         <div class="settings" style="margin: 0 0 10px;">
           <label for="fov-slider">FIELD OF VIEW <output id="fov-value">75°</output></label>
           <input id="fov-slider" type="range" min="55" max="110" step="1" value="75">
@@ -463,19 +487,11 @@
         </div>
         <div class="char-options-col" style="margin-bottom: 10px;">
           <div class="char-selector">
-            <span>DAY / NIGHT MODE</span>
+            <span>TIME PRESET</span>
             <div>
               <button id="pause-dn-prev" class="mini-btn">‹</button>
-              <b id="pause-dn-mode-val">DYNAMIC 24H CYCLE</b>
+              <b id="pause-dn-mode-val">CUSTOM TIME</b>
               <button id="pause-dn-next" class="mini-btn">›</button>
-            </div>
-          </div>
-          <div class="char-selector">
-            <span>CYCLE SPEED</span>
-            <div>
-              <button id="pause-speed-prev" class="mini-btn">‹</button>
-              <b id="pause-cycle-speed-val">SLOW (12M / DAY)</b>
-              <button id="pause-speed-next" class="mini-btn">›</button>
             </div>
           </div>
           <div class="settings" style="margin: 6px 0;">
@@ -483,19 +499,11 @@
             <input id="tod-slider" type="range" min="0" max="1439" step="5" value="1170">
           </div>
           <div class="char-selector">
-            <span>WEATHER MODE</span>
+            <span>WEATHER</span>
             <div>
               <button id="pause-weather-prev" class="mini-btn">‹</button>
-              <b id="pause-weather-mode-val">DYNAMIC WEATHER</b>
+              <b id="pause-weather-mode-val">CLEAR SKIES</b>
               <button id="pause-weather-next" class="mini-btn">›</button>
-            </div>
-          </div>
-          <div class="char-selector">
-            <span>WEATHER FREQUENCY</span>
-            <div>
-              <button id="pause-wfreq-prev" class="mini-btn">‹</button>
-              <b id="pause-weather-freq-val">BALANCED (STANDARD)</b>
-              <button id="pause-wfreq-next" class="mini-btn">›</button>
             </div>
           </div>
         </div>
@@ -514,7 +522,7 @@
 
     <section id="death-screen" class="screen overlay-screen death-screen hidden">
       <div class="overlay-panel">
-        <div class="overlay-kicker danger">KANSAS CITY POLICE DEPARTMENT // 911</div>
+        <div class="overlay-kicker danger">POLICE DEPARTMENT // 911</div>
         <h2 class="death-title">WASTED</h2>
         <div class="panel-rule"></div>
         <div class="death-stats">
@@ -541,7 +549,7 @@
     <!-- Tactical Battlefield Deployment Screen -->
     <section id="spawn-select" class="screen overlay-screen hidden" style="z-index: 47;">
       <div class="overlay-panel deploy-panel">
-        <div class="overlay-kicker">OPERATION HEARTLAND // TACTICAL DEPLOYMENT</div>
+        <div class="overlay-kicker">OPERATION POLYGONE // TACTICAL DEPLOYMENT</div>
         <h2>DEPLOY TO SECTOR</h2>
         <div class="panel-rule"></div>
         <div class="deploy-grid">
@@ -566,14 +574,14 @@
             <div id="spawn-list" class="spawn-list-grid"></div>
           </div>
         </div>
-        <div class="overlay-note">Click any BLUEFOR sector on the tactical map or list to deploy. Press [M] in-game to redeploy. Move toward a watchtower ladder from the ground or deck; reverse direction while climbing to go back.</div>
+        <div class="overlay-note">Click any BLUEFOR sector on the tactical map or list to deploy. Press [M] in-game to redeploy. Move toward a watchtower ladder from the ground or deck; reverse direction while climbing to go back. Crouch near a low obstacle to take cover; move away or stand to leave.</div>
       </div>
     </section>
 
     <!-- Roleplay Quick Actions & Emotes Overlay [H] -->
     <section id="rp-menu" class="screen overlay-screen hidden" style="z-index: 46;">
       <div class="overlay-panel" style="width: min(460px, 94vw);">
-        <div class="overlay-kicker">HEARTLAND ROLEPLAY // QUICK ACTIONS &amp; EMOTES</div>
+        <div class="overlay-kicker">POLYGONE ROLEPLAY // QUICK ACTIONS &amp; EMOTES</div>
         <h2 id="rp-menu-title">ROLEPLAY MENU</h2>
         <div class="panel-rule"></div>
         <div class="deploy-section-label">CHARACTER EMOTES (BROADCAST)</div>
@@ -593,7 +601,7 @@
         <div class="deploy-section-label" style="margin-top:12px;">SWITCH ROLEPLAY IDENTITY</div>
         <div class="rp-action-grid">
           <button class="btn btn-secondary rp-act-btn" data-rp="role_runner">STREET RUNNER</button>
-          <button class="btn btn-secondary rp-act-btn" data-rp="role_officer">KCPD OFFICER</button>
+          <button class="btn btn-secondary rp-act-btn" data-rp="role_officer">POLICE OFFICER</button>
           <button class="btn btn-secondary rp-act-btn" data-rp="role_medic">FIELD MEDIC</button>
           <button class="btn btn-secondary rp-act-btn" data-rp="role_hitman">HITMAN</button>
         </div>
@@ -605,10 +613,10 @@
   <script src="vendor/three.min.js"></script>
   <script src="vendor/peerjs.min.js"></script>
   <script src="js/audio.js?v=20261128z"></script>
-  <script src="js/world.js?v=20261128t"></script>
+  <script src="js/world.js?v=20261128w"></script>
   <script src="js/landmarks.js?v=20261128q"></script>
   <script src="js/props.js?v=20261128q"></script>
-  <script src="js/multiplayer.js?v=20261129d"></script>
-  <script src="js/game.js?v=20261128aj"></script>
+  <script src="js/multiplayer.js?v=20261129i"></script>
+  <script src="js/game.js?v=20261129m"></script>
 </body>
 </html>

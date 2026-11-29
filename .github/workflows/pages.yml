@@ -1,4 +1,4 @@
-name: Deploy HEARTLAND 26 to GitHub Pages
+name: Deploy polyGONE to GitHub Pages
 
 on:
   push:

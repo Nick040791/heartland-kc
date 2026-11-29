@@ -1,7 +1,7 @@
 'use strict';
 
 /* ============================================================
-   HEARTLAND 26 — Customizable Character (Articulated 3P Rig),
+   polyGONE — Customizable Character (Articulated 3P Rig),
    Multiplayer Sessions & Proximity 3D Voice Chat (45m Range)
    ============================================================ */
 (function () {
@@ -19,7 +19,7 @@
     ],
     hairStyles: [
       { id: 'fade', label: 'LOW FADE' },
-      { id: 'cap', label: 'KC SNAPBACK' },
+      { id: 'cap', label: 'SNAPBACK' },
       { id: 'beanie', label: 'STREET BEANIE' },
       { id: 'hood', label: 'HOOD UP' },
       { id: 'cowboy', label: 'MIDWEST HAT' },
@@ -32,22 +32,22 @@
       { name: 'DARK BROWN', hex: 0x3b261a, css: '#3b261a' },
       { name: 'CHESTNUT', hex: 0x6b442a, css: '#6b442a' },
       { name: 'BLONDE GOLD', hex: 0xd4a953, css: '#d4a953' },
-      { name: 'KC RED', hex: 0xc8232c, css: '#c8232c' },
+      { name: 'RED', hex: 0xc8232c, css: '#c8232c' },
       { name: 'TEAL DYE', hex: 0x2fb899, css: '#2fb899' },
       { name: 'SILVER ASH', hex: 0xaab2bd, css: '#aab2bd' }
     ],
     outfits: [
       { id: 'jacket', label: 'BOMBER JACKET' },
       { id: 'hoodie', label: 'STREET HOODIE' },
-      { id: 'kc_jersey', label: 'KC #15 JERSEY' },
+      { id: 'kc_jersey', label: '#15 JERSEY' },
       { id: 'tactical', label: 'TACTICAL VEST' },
-      { id: 'suit', label: 'P&L EXEC SUIT' },
+      { id: 'suit', label: 'EXEC SUIT' },
       { id: 'street_tee', label: 'BLOCKY TEE' }
     ],
     shirtColors: [
-      { name: 'KC CRIMSON', hex: 0xb82028, css: '#b82028' },
+      { name: 'CRIMSON', hex: 0xb82028, css: '#b82028' },
       { name: 'MIDNIGHT NAVY', hex: 0x243b5a, css: '#243b5a' },
-      { name: 'HEARTLAND GOLD', hex: 0xd99126, css: '#d99126' },
+      { name: 'POLYGONE GOLD', hex: 0xd99126, css: '#d99126' },
       { name: 'EMERALD TURF', hex: 0x275946, css: '#275946' },
       { name: 'CARBON BLACK', hex: 0x1f2128, css: '#1f2128' },
       { name: 'ROYAL PURPLE', hex: 0x4e3269, css: '#4e3269' },
@@ -80,7 +80,7 @@
   };
 
   const DEFAULT_CHAR = {
-    callsign: 'KC_OUTLAW',
+    callsign: 'OUTLAW_26',
     skinIdx: 0,
     hairStyle: 'cap',
     hairColorIdx: 4,
@@ -93,7 +93,10 @@
 
   KC.loadCharConfig = function () {
     try {
-      const raw = localStorage.getItem('heartland26_char');
+      /* multiplayer.js parses before game.js runs the save migration, so fall
+         back to the pre-rebrand key or the first boot of the rebrand would
+         overwrite the saved character with defaults. */
+      const raw = localStorage.getItem('polygone_char') || localStorage.getItem('heartland26_char');
       if (raw) {
         const parsed = JSON.parse(raw);
         return { ...DEFAULT_CHAR, ...parsed };
@@ -104,7 +107,7 @@
 
   KC.saveCharConfig = function (cfg) {
     try {
-      localStorage.setItem('heartland26_char', JSON.stringify(cfg));
+      localStorage.setItem('polygone_char', JSON.stringify(cfg));
     } catch (e) {}
   };
 
@@ -682,8 +685,8 @@
     };
 
     if (opts.showNametag) rig.updateNametag(cfg.callsign || 'RUNNER', false, 0);
-    if (window.HEARTLAND && window.HEARTLAND.registerVisionCharacter) {
-      window.HEARTLAND.registerVisionCharacter(group);
+    if (window.POLYGONE && window.POLYGONE.registerVisionCharacter) {
+      window.POLYGONE.registerVisionCharacter(group);
     }
     return rig;
   };
@@ -698,6 +701,7 @@
       strafeAngle = 0,
       turnRate = 0,
       crouching = false,
+      inCover = false,
       prone = false,
       sliding = false,
       vaulting = false,
@@ -725,6 +729,7 @@
     const isSprinting = moveAmt > 1.05 && !crouching && !prone && !aiming;
     const crouchAmt = crouching ? 1 : 0;
     const proneAmt = prone ? 1 : 0;
+    const tuckedInCover = inCover && crouching && !prone && !aiming && !firing && !climbing && onGround;
     /* Smoothed 0..1 blend into the belly-down pose so transitions animate instead of snapping.
        While vaulting, decay the blend ~3x faster: stale prone residue (backward pelvis pitch,
        crawl pelvis drop, prone weapon arms) would otherwise bleed into the first half-second of the knee tuck. */
@@ -764,10 +769,10 @@
       ? Math.abs(Math.sin(walkPhase)) * 0.048 * Math.min(1.25, moveAmt)
       : 0;
     const breathe = Math.sin(t * 2.3) * 0.008 * (1 - Math.min(1, moveAmt));
-    const crouchDrop = (crouching && !prone ? 0.29 : 0) + proneAmt * (sliding ? 0.1 : 0.52) + (sliding ? 0.34 : 0) + landingImpact * 0.14;
+    const crouchDrop = (crouching && !prone ? 0.29 : 0) + (tuckedInCover ? 0.34 : 0) + proneAmt * (sliding ? 0.1 : 0.52) + (sliding ? 0.34 : 0) + landingImpact * 0.14;
 
     const proneCrawl = Math.abs(Math.sin(walkPhase)) * 0.02 * Math.min(1, moveAmt);
-    const targetHipY = KC.lerp(0.75 - crouchDrop + strideBounce, 0.2 + proneCrawl, pB);
+    const targetHipY = KC.lerp(0.75 - crouchDrop + strideBounce + (tuckedInCover ? 0.09 : 0), 0.2 + proneCrawl, pB);
     const targetSpineY = KC.lerp(0.78 - crouchDrop + strideBounce + breathe, 0.22 + proneCrawl + breathe, pB);
     rig.lowerBody.position.y = KC.lerp(rig.lowerBody.position.y, targetHipY, 0.28);
     rig.upperBody.position.y = KC.lerp(rig.upperBody.position.y, targetSpineY, 0.28);
@@ -778,7 +783,7 @@
     rig.lowerBody.rotation.z = KC.lerp(rig.lowerBody.rotation.z, Math.cos(walkPhase) * 0.045 * Math.min(1, moveAmt), 0.25);
 
     /* 2. Spine Forward Pitch, Lean Roll & Counter-Rotation Twist */
-    const forwardRunLean = sliding ? -0.46 : (isSprinting ? 0.22 : moveAmt * 0.09) + (crouching ? 0.24 : 0);
+    const forwardRunLean = sliding ? -0.46 : (isSprinting ? 0.22 : moveAmt * 0.09) + (crouching ? 0.24 : 0) + (tuckedInCover ? 0.84 : 0);
     const targetSpineX = KC.lerp(-forwardRunLean + recoilKick * 0.14, -1.42 + recoilKick * 0.05, pB);
     /* Lying flat: pelvis and legs pitch back to horizontal around the hip pivot */
     rig.lowerBody.rotation.x = KC.lerp(rig.lowerBody.rotation.x, -1.5 * pB, 0.3);
@@ -857,10 +862,10 @@
       rHipZ = 0.13;
     } else if (crouching && moveAmt < 0.08) {
       /* Stationary tactical crouch: thighs pitched forward, knees bent back */
-      lHipX = 0.78;
-      lKneeX = -1.32;
-      rHipX = 0.52;
-      rKneeX = -1.18;
+      lHipX = tuckedInCover ? 1.43 : 0.78;
+      lKneeX = tuckedInCover ? -2.75 : -1.32;
+      rHipX = tuckedInCover ? 1.40 : 0.52;
+      rKneeX = tuckedInCover ? -2.72 : -1.18;
       lHipZ = -0.05;
       rHipZ = 0.05;
     } else {
@@ -1229,7 +1234,7 @@
     ctx.fillStyle = '#ffb13b';
     ctx.font = '700 13px Rajdhani, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText((cfg.callsign || 'KC_OUTLAW').toUpperCase(), cx, 29);
+    ctx.fillText((cfg.callsign || 'OUTLAW_26').toUpperCase(), cx, 29);
   };
 
   /* ============================================================
@@ -1237,12 +1242,12 @@
      ============================================================ */
   const VOICE_MAX_RANGE = 45;
   const VOICE_REF_RANGE = 5;
-  const PUBLIC_LOBBY_PEER_ID = 'heartland26-kc-lobby-v1';
+  const PUBLIC_LOBBY_PEER_ID = 'polygone-kc-lobby-v1';
 
   class MultiplayerManager {
     constructor() {
       this.clientId = 'p_' + Math.random().toString(36).slice(2, 9);
-      this.roomCode = this._readUrlRoom() || 'KC-2026';
+      this.roomCode = this._readUrlRoom() || 'POLYGONE-26';
       this.connected = false;
       this.transportName = 'LOCAL MESH';
       this.ws = null;
@@ -1341,7 +1346,7 @@
 
       if (typeof BroadcastChannel !== 'undefined') {
         try {
-          this.bc = new BroadcastChannel('heartland26_mp_session');
+          this.bc = new BroadcastChannel('polygone_mp_session');
           this.bc.onmessage = (ev) => this._onMessage(ev.data);
           this.connected = true;
         } catch (e) {}
@@ -1780,7 +1785,7 @@
 
     _roomSlotPeerId(slot = 0) {
       const safe = this.roomCode.replace(/[^A-Z0-9_-]/gi, '').toUpperCase() || 'KC2026';
-      return 'heartland26-kc-' + safe + '-s' + slot;
+      return 'polygone-kc-' + safe + '-s' + slot;
     }
 
     _closeWebRTC() {
@@ -1967,7 +1972,7 @@
       }
       this._closeWebRTC();
       this._clearRemotePeers();
-      this.roomCode = 'KC-2026';
+      this.roomCode = 'POLYGONE-26';
       this.sessionTeam = 'blue';
       this._syncUrlRoom();
       this.connected = !!this.bc;
@@ -2023,7 +2028,7 @@
     }
 
     joinRoom(code, options = {}) {
-      const cleaned = (code || 'KC-2026').trim().toUpperCase().slice(0, 12) || 'KC-2026';
+      const cleaned = (code || 'POLYGONE-26').trim().toUpperCase().slice(0, 12) || 'POLYGONE-26';
       if (!options.preserveSession && (cleaned !== this.roomCode || this.session)) {
         this._send({ type: 'leave', char: KC.charConfig });
         this._endSessionListing();
@@ -2102,13 +2107,16 @@
         return;
       }
 
-      if (msg.type === 'world_settings' && msg.settings && window.HEARTLAND && window.HEARTLAND.applyWorldSettings) {
-        window.HEARTLAND.applyWorldSettings(msg.settings, false);
+      if (msg.type === 'world_settings' && msg.settings && window.POLYGONE && window.POLYGONE.applyWorldSettings) {
+        window.POLYGONE.applyWorldSettings(msg.settings, false);
         return;
       }
 
       if (msg.type === 'state' || msg.type === 'join') {
         let peer = this.peers.get(msg.id);
+        if (this.sessionHost && (msg.type === 'join' || !peer) && window.POLYGONE && window.POLYGONE.worldSettings) {
+          this.broadcastWorldSettings(window.POLYGONE.worldSettings);
+        }
         if (!peer) {
           const cfg = msg.char || DEFAULT_CHAR;
           const military = msg.gameMode === 'bf' || (!msg.gameMode && this.session && this.session.mode === 'bf');
@@ -2129,6 +2137,7 @@
             yaw: msg.yaw || 0,
             pitch: msg.pitch || 0,
             crouching: !!msg.crouching,
+            inCover: !!msg.inCover,
             prone: !!msg.prone,
             sliding: !!msg.sliding,
             vaulting: !!msg.vaulting,
@@ -2165,6 +2174,7 @@
             peer.yaw = msg.yaw || 0;
             peer.pitch = msg.pitch || 0;
             peer.crouching = !!msg.crouching;
+            peer.inCover = !!msg.inCover;
             peer.prone = !!msg.prone;
             peer.sliding = !!msg.sliding;
             peer.vaulting = !!msg.vaulting;
@@ -2196,10 +2206,10 @@
       } else if (msg.type === 'weapon_fire') {
         const peer = this.peers.get(msg.id);
         if (peer) peer.fireTimer = 0.14;
-      } else if (msg.type === 'shot' && window.HEARTLAND && window.HEARTLAND.addTracer) {
+      } else if (msg.type === 'shot' && window.POLYGONE && window.POLYGONE.addTracer) {
         const f = new THREE.Vector3(msg.from[0], msg.from[1], msg.from[2]);
         const t = new THREE.Vector3(msg.to[0], msg.to[1], msg.to[2]);
-        window.HEARTLAND.addTracer(f, t, msg.color || 0xffd08a, 0.8);
+        window.POLYGONE.addTracer(f, t, msg.color || 0xffd08a, 0.8);
       } else if (msg.type === 'voice') {
         const peer = this.peers.get(msg.id);
         if (!peer) return;
@@ -2210,8 +2220,8 @@
     }
 
     _notify(tag, message) {
-      if (window.HEARTLAND && typeof window.HEARTLAND.notify === 'function') {
-        window.HEARTLAND.notify(tag, message);
+      if (window.POLYGONE && typeof window.POLYGONE.notify === 'function') {
+        window.POLYGONE.notify(tag, message);
       }
     }
 
@@ -2296,8 +2306,8 @@
     }
 
     _handleIncomingVoice(peer, samples) {
-      if (!window.HEARTLAND || !this.sound) return;
-      const player = window.HEARTLAND.player;
+      if (!window.POLYGONE || !this.sound) return;
+      const player = window.POLYGONE.player;
       const sp = this._computeSpatialVoice(peer.x, peer.z, player.pos, player.yaw);
       if (!sp.inRange) return;
       this.sound.playProximityVoiceFrame(samples, sp.pan, sp.gain);
@@ -2336,6 +2346,7 @@
           yaw: Math.round(localState.yaw * 100) / 100,
           pitch: Math.round(localState.pitch * 100) / 100,
           crouching: !!localState.crouching,
+          inCover: !!localState.inCover,
           prone: !!localState.prone,
           sliding: !!localState.sliding,
           vaulting: !!localState.vaulting,
@@ -2384,6 +2395,7 @@
           walkPhase: peer.walkPhase,
           speedRatio: moved / 4.5,
           crouching: peer.crouching || peer.prone,
+          inCover: !!peer.inCover,
           prone: !!peer.prone,
           sliding: peer.sliding,
           vaulting: peer.vaulting,
