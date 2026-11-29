@@ -29,6 +29,8 @@ function setup(saved = {}) {
     weatherMat: { color: { setHex() {} } },
     weatherGeo: { attributes: { position: {} } },
     WEATHER_COUNT: 0,
+    GRAPHICS_PRESETS: { balanced: { weatherCount: 0 } },
+    graphicsQuality: 'balanced',
     camera: { position: { x: 0, y: 0, z: 0 } },
     player: { shake: 0 },
     gameTime: 0

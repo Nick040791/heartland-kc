@@ -33,6 +33,8 @@ test('shadows refresh at most 30 times per second without stopping frame renderi
     player: { cameraMode: '3p' },
     state: { nightFactor: 0, visionMode: 'normal' },
     postUniforms: { uTime: {}, uNightFactor: {}, uVisionMode: {} },
+    GRAPHICS_PRESETS: { quality: { shadows: true, shadowRate: 30 } },
+    graphicsQuality: 'quality',
     updaterTime: 0
   };
   vm.createContext(ctx);

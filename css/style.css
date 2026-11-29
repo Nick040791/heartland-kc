@@ -848,6 +848,14 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 }
 .bf-class-btn small { font-size: 9px; letter-spacing: 0.1em; color: var(--cream-dim); margin-top: 2px; font-family: var(--ui); }
 .bf-class-btn.active, .rp-role-opt.active { border-color: var(--amber) !important; color: var(--amber) !important; background: rgba(255, 177, 59, 0.12) !important; }
+.map-pick-grid { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 6px; }
+.map-pick-btn {
+  display: flex; flex-direction: column; align-items: flex-start; padding: 7px 10px !important;
+  font-size: 12px !important; line-height: 1.15; text-align: left;
+}
+.map-pick-btn small { font-size: 9px; letter-spacing: 0.1em; color: var(--cream-dim); margin-top: 2px; font-family: var(--ui); }
+.map-pick-btn.active { border-color: var(--amber) !important; color: var(--amber) !important; background: rgba(255, 177, 59, 0.12) !important; }
+.map-pick-status { font-size: 9px; letter-spacing: 0.16em; color: var(--cream-dim); margin-top: 6px; }
 .spawn-list-grid { display: grid; grid-template-columns: 1fr; gap: 6px; max-height: 195px; overflow-y: auto; }
 .spawn-btn {
   display: flex !important; justify-content: space-between; align-items: center;

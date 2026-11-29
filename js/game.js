@@ -55,15 +55,28 @@ const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
 const dist2 = (x1, z1, x2, z2) => Math.hypot(x1 - x2, z1 - z2);
 const $ = (id) => document.getElementById(id);
 
+const GRAPHICS_PRESETS = {
+  performance: { scale: 2.5, pixelRatio: 0.75, shadows: false, shadowRate: 0, weatherCount: 350, bloom: false },
+  balanced: { scale: 1.75, pixelRatio: 1, shadows: true, shadowRate: 30, weatherCount: 700, bloom: true },
+  quality: { scale: 1.75, pixelRatio: 2, shadows: true, shadowRate: 30, weatherCount: 1100, bloom: true }
+};
+let graphicsQuality = 'balanced';
+try {
+  const saved = localStorage.getItem('polygone_graphics_quality');
+  if (Object.prototype.hasOwnProperty.call(GRAPHICS_PRESETS, saved)) graphicsQuality = saved;
+  else if (saved !== null) console.warn('Unknown graphics quality:', saved);
+} catch (error) {
+  console.warn('Could not load graphics settings:', error);
+}
+
 const viewportEl = $('viewport');
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 /* Authentic PS1-style WebGL RenderTarget + GLSL Bayer 15-bit Post-Processing */
-const PS1_SCALE = 1.75;
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, GRAPHICS_PRESETS[graphicsQuality].pixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.domElement.style.width = '100%';
 renderer.domElement.style.height = '100%';
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = GRAPHICS_PRESETS[graphicsQuality].shadows;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -76,8 +89,8 @@ viewportEl.appendChild(renderer.domElement);
 
 function getPS1Size() {
   return {
-    w: Math.max(420, Math.floor(window.innerWidth / PS1_SCALE)),
-    h: Math.max(240, Math.floor(window.innerHeight / PS1_SCALE))
+    w: Math.max(420, Math.floor(window.innerWidth / GRAPHICS_PRESETS[graphicsQuality].scale)),
+    h: Math.max(240, Math.floor(window.innerHeight / GRAPHICS_PRESETS[graphicsQuality].scale))
   };
 }
 const ps1Init = getPS1Size();
@@ -94,6 +107,7 @@ const postUniforms = {
   uResolution: { value: new THREE.Vector2(ps1Init.w, ps1Init.h) },
   uTime: { value: 0 },
   uChroma: { value: 0 },
+  uBloom: { value: GRAPHICS_PRESETS[graphicsQuality].bloom ? 1 : 0 },
   uScanlines: { value: 0.08 },
   uVisionMode: { value: 0 },
   uNightFactor: { value: 0.7 }
@@ -109,6 +123,7 @@ const postMat = new THREE.ShaderMaterial({
     'uniform vec2 uResolution;',
     'uniform float uTime;',
     'uniform float uChroma;',
+    'uniform float uBloom;',
     'uniform float uScanlines;',
     'uniform float uVisionMode;',
     'uniform float uNightFactor;',
@@ -148,12 +163,14 @@ const postMat = new THREE.ShaderMaterial({
     '    col = thermal;',
     '  }',
     '  /* Subtle 4-tap highlight halation / bloom for muzzle flash, lights & neon */',
-    '  vec3 b1 = texture2D(tDiffuse, clamp(pxUv + vec2(texel.x * 2.0, 0.0), 0.0, 1.0)).rgb;',
-    '  vec3 b2 = texture2D(tDiffuse, clamp(pxUv - vec2(texel.x * 2.0, 0.0), 0.0, 1.0)).rgb;',
-    '  vec3 b3 = texture2D(tDiffuse, clamp(pxUv + vec2(0.0, texel.y * 2.0), 0.0, 1.0)).rgb;',
-    '  vec3 b4 = texture2D(tDiffuse, clamp(pxUv - vec2(0.0, texel.y * 2.0), 0.0, 1.0)).rgb;',
-    '  vec3 bloom = max((b1 + b2 + b3 + b4) * 0.25 - vec3(0.68), vec3(0.0));',
-    '  col += bloom * 0.42;',
+    '  if (uBloom > 0.5) {',
+    '    vec3 b1 = texture2D(tDiffuse, clamp(pxUv + vec2(texel.x * 2.0, 0.0), 0.0, 1.0)).rgb;',
+    '    vec3 b2 = texture2D(tDiffuse, clamp(pxUv - vec2(texel.x * 2.0, 0.0), 0.0, 1.0)).rgb;',
+    '    vec3 b3 = texture2D(tDiffuse, clamp(pxUv + vec2(0.0, texel.y * 2.0), 0.0, 1.0)).rgb;',
+    '    vec3 b4 = texture2D(tDiffuse, clamp(pxUv - vec2(0.0, texel.y * 2.0), 0.0, 1.0)).rgb;',
+    '    vec3 bloom = max((b1 + b2 + b3 + b4) * 0.25 - vec3(0.68), vec3(0.0));',
+    '    col += bloom * 0.42;',
+    '  }',
     '  /* Authentic PS1 4x4 Bayer Ordered Dithering + 15-bit RGB (32 levels/channel) */',
     '  float dither = (bayer4(vUv * uResolution) - 0.5) / 31.0;',
     '  col = floor(clamp(col + dither, 0.0, 1.0) * 31.0 + 0.5) / 31.0;',
@@ -388,6 +405,12 @@ scene.add(sunSprite);
 const FX_GLOW_TEX = KC.makeGlowTexture(0.4);
 
 let city = null;
+/* Battlefield theatres are swapped in place (see js/maps.js), so every world
+   mesh hangs off this group instead of the bare scene. */
+const worldRoot = new THREE.Group();
+worldRoot.name = 'worldRoot';
+scene.add(worldRoot);
+let bfMapId = null;
 let activeVehicle = null;
 let activeSeat = 'driver'; // 'driver' | 'gunner' | 'passenger'
 let PLAYER_TEAM = 'blue';
@@ -1400,6 +1423,7 @@ for (let i = 0; i < WEATHER_COUNT; i++) {
 }
 const weatherGeo = new THREE.BufferGeometry();
 weatherGeo.setAttribute('position', new THREE.BufferAttribute(weatherPositions, 3));
+weatherGeo.setDrawRange(0, GRAPHICS_PRESETS[graphicsQuality].weatherCount);
 const weatherMat = new THREE.PointsMaterial({
   color: 0xaec8ee, size: 0.16, transparent: true, opacity: 0.65,
   depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false
@@ -1458,7 +1482,7 @@ function updateWeather(dt) {
   const fallSpeed = isSnow ? 3.8 : (state.weather === 'STORM' ? 24 : 18);
   const windX = isSnow ? Math.sin(gameTime * 0.7) * 1.5 : (state.weather === 'STORM' ? 4.5 : 1.2);
 
-  for (let i = 0; i < WEATHER_COUNT; i++) {
+  for (let i = 0; i < GRAPHICS_PRESETS[graphicsQuality].weatherCount; i++) {
     const i3 = i * 3;
     const v = weatherVelocities[i];
     weatherPositions[i3] += windX * v * dt;
@@ -4382,6 +4406,7 @@ function findVehicleSpawn(spot, maxDistance = 24) {
 }
 
 function spawnCars() {
+  if (!city || city.noVehicles) return;
   for (const [spots, kind] of [[city.parkedSpots, 'parked'], [city.trafficSpots, 'traffic']]) {
     for (const spot of spots) {
       const safe = findVehicleSpawn({ ...spot, kind });
@@ -4391,7 +4416,7 @@ function spawnCars() {
   }
 }
 function spawnVehicles() {
-  if (!city || !city.vehicleSpots) return;
+  if (!city || city.noVehicles || !city.vehicleSpots) return;
   for (const spot of city.vehicleSpots) {
     const safe = findVehicleSpawn(spot);
     if (!safe) {
@@ -8620,15 +8645,23 @@ function freeVehicleCandidates(faction) {
     if (!NPC_MILITARY_STYLES[v.style]) continue;
     if (dist2(v.x, v.z, player.pos.x, player.pos.z) < 30) continue;
     if (faction === 'ally' && PLAYER_RESERVED_VEHICLES.some((r) => dist2(v.x, v.z, r.x, r.z) < 12)) continue;
-    if (faction === 'enemy' && dist2(v.x, v.z, -50, -185) > 75) continue; /* OPFOR columns launch from ALPHA */
+    if (faction === 'enemy' && dist2(v.x, v.z, bfBasePoint('enemy').x, bfBasePoint('enemy').z) > 75) continue; /* OPFOR columns launch from their own camp */
     out.push(v);
   }
   return out;
 }
 
+/* Spawn/base anchor for a faction on whichever theatre is loaded */
+function bfBasePoint(faction) {
+  const sp = city && city.spawnPoints;
+  const list = faction === 'ally' ? (sp && sp.player) : (sp && sp.enemy);
+  return (list && list[0]) || { x: 0, z: 0 };
+}
+
 function spawnFreshConvoyVehicle(faction) {
-  const bx = faction === 'enemy' ? -46 : 120;
-  const bz = faction === 'enemy' ? -176 : 168;
+  const base = bfBasePoint(faction);
+  const bx = base.x;
+  const bz = base.z;
   for (let i = 0; i < 26; i++) {
     const a = rand(0, Math.PI * 2);
     const r = rand(6, 20);
@@ -8641,7 +8674,7 @@ function spawnFreshConvoyVehicle(faction) {
 }
 
 function launchNpcVehicleAssault(faction) {
-  if (G.gameMode !== 'bf' || !bfZones.length) return null;
+  if (G.gameMode !== 'bf' || !bfZones.length || !city || city.noVehicles) return null;
   const tickets = faction === 'ally' ? bfTickets.player : bfTickets.enemy;
   if (tickets < 15) return null;
   let v = null;
@@ -8670,12 +8703,13 @@ function launchNpcVehicleAssault(faction) {
 }
 
 function launchNpcHeliAssault(faction) {
-  if (G.gameMode !== 'bf') return null;
+  if (G.gameMode !== 'bf' || !city || city.noVehicles) return null;
   const tickets = faction === 'ally' ? bfTickets.player : bfTickets.enemy;
   if (tickets < 45) return null;
-  /* Each faction lifts from its own air pad: ALLIED west pad (84,152) · OPFOR fortress pad (-88,-192) */
-  const bx = faction === 'ally' ? 84 : -88;
-  const bz = faction === 'ally' ? 152 : -192;
+  /* Each faction lifts from its own air pad on the theatre it is fighting over */
+  const pad = faction === 'ally' ? { x: 84, z: 152 } : { x: -88, z: -192 };
+  const bx = pad.x;
+  const bz = pad.z;
   const candidates = helis.filter((v) => !v.wrecked && !v.controlled && !v.npcDriver && !v.driver
     && !isNpcCrewMember(v.gunner) && !(v.passengers && v.passengers.length)
     && !PLAYER_RESERVED_VEHICLES.some((r) => dist2(v.x, v.z, r.x, r.z) < 14)
@@ -8689,7 +8723,7 @@ function launchNpcHeliAssault(faction) {
 }
 
 function launchNpcBoatCrew(faction) {
-  if (G.gameMode !== 'bf') return null;
+  if (G.gameMode !== 'bf' || !city || city.noVehicles) return null;
   const tickets = faction === 'ally' ? bfTickets.player : bfTickets.enemy;
   if (tickets < 30) return null;
   const candidates = boats.filter((v) => !v.wrecked && !v.controlled && !v.npcDriver && !v.driver
@@ -8702,7 +8736,7 @@ function launchNpcBoatCrew(faction) {
 }
 
 function seedNpcVehicleWar() {
-  if (G.gameMode !== 'bf') return;
+  if (G.gameMode !== 'bf' || !city || city.noVehicles) return;
   bfConvoyTimer = rand(20, 30);
   launchNpcVehicleAssault('enemy');
   launchNpcVehicleAssault('ally');
@@ -9774,7 +9808,7 @@ function updateBattlefield(dt) {
     const livingEnemies = thugs.filter((t) => t.alive).length;
     if (livingEnemies < 14 && bfTickets.enemy > 10) {
       const eZones = bfZones.filter((z) => z.owner === 'enemy');
-      const src = eZones.length ? KC.pick(eZones) : { x: -50, z: -185 };
+      const src = eZones.length ? KC.pick(eZones) : bfBasePoint('enemy');
       for (let i = 0; i < 3; i++) {
         const p = findClearSpotNear(src.x, src.z, 5, 14);
         makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
@@ -9783,7 +9817,7 @@ function updateBattlefield(dt) {
     const livingAllies = allies.filter((a) => a.alive).length;
     if (livingAllies < 9 && bfTickets.player > 10) {
       const pZones = bfZones.filter((z) => z.owner === 'player');
-      const src = pZones.length ? KC.pick(pZones) : { x: 120, z: 145 };
+      const src = pZones.length ? KC.pick(pZones) : bfBasePoint('ally');
       for (let i = 0; i < 2; i++) {
         const p = findClearSpotNear(src.x, src.z, 5, 14);
         makeAlly(p.x, p.z);
@@ -9795,14 +9829,16 @@ function updateBattlefield(dt) {
   bfConvoyTimer -= dt;
   if (bfConvoyTimer <= 0) {
     bfConvoyTimer = rand(16, 26);
-    if (countNpcDrivenVehicles() < 6) {
-      launchNpcVehicleAssault('enemy');
-      launchNpcVehicleAssault('ally');
-      if (Math.random() < 0.5) launchNpcVehicleAssault('ally'); /* blue fields a real war */
-      if (Math.random() < 0.4) launchNpcHeliAssault('enemy');
-      if (Math.random() < 0.4) launchNpcHeliAssault('ally');
-      if (Math.random() < 0.3) launchNpcBoatCrew('enemy');
-      if (Math.random() < 0.3) launchNpcBoatCrew('ally');
+    if (!city || !city.noVehicles) {
+      if (countNpcDrivenVehicles() < 6) {
+        launchNpcVehicleAssault('enemy');
+        launchNpcVehicleAssault('ally');
+        if (Math.random() < 0.5) launchNpcVehicleAssault('ally'); /* blue fields a real war */
+        if (Math.random() < 0.4) launchNpcHeliAssault('enemy');
+        if (Math.random() < 0.4) launchNpcHeliAssault('ally');
+        if (Math.random() < 0.3) launchNpcBoatCrew('enemy');
+        if (Math.random() < 0.3) launchNpcBoatCrew('ally');
+      }
     }
   }
 
@@ -9816,7 +9852,7 @@ function updateBattlefield(dt) {
 
   if (bfTickets.enemy <= 0) {
     bfTickets.enemy = 0;
-    showBanner('VICTORY', 'MISSOURI RIVERFRONT SECURED');
+    showBanner('VICTORY', currentBfMap().name + ' SECURED');
     notify('BATTLEFIELD', playerFaction + ' VICTORY!', 'money');
     die();
     const dtEl = document.querySelector('.death-title');
@@ -10727,11 +10763,15 @@ function updateGamepadMenu(dt, gp, screen = activeMenuScreen()) {
   const right = gamepadActionPressed('uiRight', gp) || gamepadState.moveX > 0.65;
   menuNavigationRepeat = Math.max(0, menuNavigationRepeat - dt);
   if (menuNavigationRepeat === 0) {
-    if (up || left) {
-      if (!adjustMenuControl(-1)) moveMenuFocus(-1, screen);
+    if (up) {
+      moveMenuFocus(-1, screen);
       menuNavigationRepeat = 0.22;
-    } else if (down || right) {
-      if (!adjustMenuControl(1)) moveMenuFocus(1, screen);
+    } else if (down) {
+      moveMenuFocus(1, screen);
+      menuNavigationRepeat = 0.22;
+    } else if (left || right) {
+      const direction = left ? -1 : 1;
+      if (!adjustMenuControl(direction)) moveMenuFocus(direction, screen);
       menuNavigationRepeat = 0.22;
     }
   }
@@ -11488,7 +11528,8 @@ function updateArea() {
   if (label) label.textContent = name;
 }
 
-const MM_EXTENT = 262;
+let MM_EXTENT = 262;
+
 let minimapBase = null;
 
 function buildMinimap() {
@@ -12119,6 +12160,8 @@ function resetCars() {
 function startGame() {
   if (!city || G.mode === 'starting') return;
   G.mode = 'starting';
+  /* Safety net: a session may hand us a map the page has not built yet */
+  if (G.gameMode === 'bf' && bfMapId !== currentBfMap().id) applyBfMap(currentBfMap().id);
   G.sound.init();
   G.sound.setMuted(G.muted);
   G.sound.stopEngine();
@@ -12217,7 +12260,8 @@ function startGame() {
     notify('ROLEPLAY', 'PRESS [H] FOR EMOTES, SUPPLIES & RP ROLES', 'money');
     G.sound.ui();
   } else {
-    bfTickets = { player: 200, enemy: 200 };
+    const bfMap = currentBfMap();
+    bfTickets = { player: bfMap.tickets, enemy: bfMap.tickets };
     bfReinforceTimer = 14;
     bfConvoyTimer = 10;
     clearThugs();
@@ -12468,9 +12512,9 @@ function drawDeployMap() {
 
 function updateDeployCamera(dt) {
   deployCamAngle += dt * 0.14;
-  const r = 175;
-  camera.position.set(Math.cos(deployCamAngle) * r + 15, 92, Math.sin(deployCamAngle) * r);
-  camera.lookAt(15, 2, 0);
+  const r = Math.min(200, Math.max(120, MM_EXTENT * 0.72));
+  camera.position.set(Math.cos(deployCamAngle) * r + 15, Math.min(92, r * 0.45), Math.sin(deployCamAngle) * r);
+  camera.lookAt(0, 2, 0);
   camera.rotation.order = 'YXZ';
   if (camera.fov !== 58) {
     camera.fov = 58;
@@ -12934,7 +12978,9 @@ function wireSessionModal() {
       const details = document.createElement('span');
       details.className = 'session-list-meta';
       const teams = session.teams || { blue: 0, red: 0 };
-      details.textContent = (session.host || 'PLAYER') + ' · ' + (session.players || 1) + ' PLAYERS · BLUE ' + (teams.blue || 0) + ' / RED ' + (teams.red || 0);
+      const mapName = session.mode === 'bf' ? KC.getBfMap(session.map).name : '';
+      details.textContent = (session.host || 'PLAYER') + ' · ' + (session.players || 1) + ' PLAYERS · BLUE ' + (teams.blue || 0) + ' / RED ' + (teams.red || 0)
+        + (mapName ? ' · ' + mapName : '');
       button.append(name, details);
       button.addEventListener('click', () => {
         selectedSession = session;
@@ -12963,6 +13009,11 @@ function wireSessionModal() {
       $('join-listed-session-btn')
     ];
     if (createField) createField.classList.toggle('hidden', !isMenu);
+    const mapField = $('session-map-field');
+    if (mapField) {
+      wireSessionMapPicker();
+      mapField.classList.toggle('hidden', !isMenu || G.gameMode !== 'bf');
+    }
     for (const element of browsing) {
       if (element) element.classList.toggle('hidden', !isMenu);
     }
@@ -13016,7 +13067,9 @@ function wireSessionModal() {
       }
       applyTeamSelection();
       try {
-        mp.hostSession(name, G.gameMode, PLAYER_TEAM);
+        const mapId = G.gameMode === 'bf' ? (bfMapId || storedBfMapId()) : null;
+        if (mapId) selectBfMap(mapId);
+        mp.hostSession(name, G.gameMode, PLAYER_TEAM, mapId);
         closeModal();
         startGame();
         if (G.gameMode !== 'bf') requestLock();
@@ -13032,6 +13085,7 @@ function wireSessionModal() {
       if (G.mode !== 'menu' || !selectedSession) return;
       applyTeamSelection();
       try {
+        if (G.gameMode === 'bf' && selectedSession.map) selectBfMap(selectedSession.map);
         mp.joinSession(selectedSession, PLAYER_TEAM);
         closeModal();
         startGame();
@@ -13211,6 +13265,43 @@ function wireModeScreen() {
   showModeSelectScreen(false);
 }
 
+function resizeGraphics() {
+  const size = getPS1Size();
+  ps1RT.setSize(size.w, size.h);
+  postUniforms.uResolution.value.set(size.w, size.h);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, GRAPHICS_PRESETS[graphicsQuality].pixelRatio));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.domElement.style.width = '100%';
+  renderer.domElement.style.height = '100%';
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  weaponCamera.aspect = window.innerWidth / window.innerHeight;
+  weaponCamera.updateProjectionMatrix();
+}
+
+function setGraphicsQuality(quality) {
+  if (!Object.prototype.hasOwnProperty.call(GRAPHICS_PRESETS, quality)) {
+    console.warn('Unknown graphics quality:', quality);
+    return;
+  }
+  graphicsQuality = quality;
+  const preset = GRAPHICS_PRESETS[quality];
+  renderer.shadowMap.enabled = preset.shadows;
+  renderer.shadowMap.needsUpdate = preset.shadows;
+  lastShadowUpdate = -Infinity;
+  postUniforms.uBloom.value = preset.bloom ? 1 : 0;
+  weatherGeo.setDrawRange(0, preset.weatherCount);
+  resizeGraphics();
+  const select = $('graphics-quality');
+  if (select) select.value = quality;
+  try {
+    localStorage.setItem('polygone_graphics_quality', quality);
+  } catch (error) {
+    console.warn('Could not save graphics settings:', error);
+    notify('GRAPHICS', 'COULD NOT SAVE GRAPHICS SETTINGS', 'danger');
+  }
+}
+
 function wireUI() {
   if (G.uiWired) return;
   G.uiWired = true;
@@ -13219,6 +13310,11 @@ function wireUI() {
   wireSessionModal();
   wireWorldSettingsModal();
   wireModeScreen();
+  const graphicsSelect = $('graphics-quality');
+  if (graphicsSelect) {
+    graphicsSelect.value = graphicsQuality;
+    graphicsSelect.addEventListener('change', () => setGraphicsQuality(graphicsSelect.value));
+  }
   ['open-controls-btn', 'pause-controls-btn'].forEach((id) => {
     const button = $(id);
     if (button) button.addEventListener('click', openControlsModal);
@@ -13551,19 +13647,7 @@ function wireUI() {
     if (document.hidden && G.mode === 'playing' && !rpMenuOpen) pauseGame();
   });
 
-  window.addEventListener('resize', () => {
-    const s = getPS1Size();
-    ps1RT.setSize(s.w, s.h);
-    postUniforms.uResolution.value.set(s.w, s.h);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    weaponCamera.aspect = window.innerWidth / window.innerHeight;
-    weaponCamera.updateProjectionMatrix();
-  });
+  window.addEventListener('resize', resizeGraphics);
 }
 
 /* ============================================================
@@ -13610,7 +13694,8 @@ let lastShadowUpdate = -Infinity;
 
 function renderFrame() {
   const now = performance.now();
-  if (now - lastShadowUpdate >= 1000 / 30) {
+  const preset = GRAPHICS_PRESETS[graphicsQuality];
+  if (preset.shadows && now - lastShadowUpdate >= 1000 / preset.shadowRate) {
     renderer.shadowMap.needsUpdate = true;
     lastShadowUpdate = now;
   }
@@ -13760,6 +13845,189 @@ function loop() {
   renderFrame();
 }
 
+/* ============================================================
+   Battlefield Theatre Selection & In-Place Map Swap
+   ------------------------------------------------------------
+   The session lobby picks a map (js/maps.js registry). Swapping
+   theatres does not reload the page: every world mesh lives under
+   worldRoot, so the old map is disposed and the new one is built
+   in its place while the player sits in the menu.
+   ============================================================ */
+function storedBfMapId() {
+  const known = (id) => !!id && (KC.BF_MAPS || []).some((m) => m.id === id);
+  let urlMap = '';
+  try { urlMap = new URLSearchParams(location.search).get('map') || ''; } catch (err) {}
+  if (known(urlMap)) return urlMap;
+  const saved = readStore('poly_bfMap', '');
+  if (known(saved)) return saved;
+  return KC.DEFAULT_BF_MAP;
+}
+
+function currentBfMap() {
+  return KC.getBfMap(bfMapId || storedBfMapId());
+}
+
+function buildWorldCity(map) {
+  /* World builders call scene.add(); route those through the swappable group */
+  const proxy = { add(...objects) { for (const o of objects) worldRoot.add(o); } };
+  KC.WORLD_LIMIT = map.limit;
+  MM_EXTENT = map.mmExtent;
+  bfMapId = map.id;
+  return map.build(proxy);
+}
+
+function disposeObject3D(root, disposed = new Set()) {
+  if (!root) return disposed;
+  root.traverse((o) => {
+    if (o.geometry && !disposed.has(o.geometry)) {
+      disposed.add(o.geometry);
+      o.geometry.dispose();
+    }
+    const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of mats) {
+      if (!m || disposed.has(m)) continue;
+      disposed.add(m);
+      if (m.map && m.map.dispose) m.map.dispose();
+      m.dispose();
+    }
+  });
+  return disposed;
+}
+
+function disposeWorldRoot() {
+  const disposed = new Set();
+  for (let i = worldRoot.children.length - 1; i >= 0; i--) {
+    const child = worldRoot.children[i];
+    worldRoot.remove(child);
+    disposeObject3D(child, disposed);
+  }
+}
+
+function teardownWorld() {
+  if (activeVehicle) {
+    activeVehicle.controlled = false;
+    activeVehicle.group.visible = true;
+    activeVehicle = null;
+  }
+  carLight.intensity = 0;
+  flashLight.intensity = 0;
+  /* Grab every actor/vehicle body before the arrays are cleared so their GPU
+     buffers are released too — otherwise each swap leaks a theatre's worth. */
+  const bodies = [];
+  for (const arr of [peds, cops, thugs, allies]) {
+    for (const a of arr) if (a.group) bodies.push(a.group);
+  }
+  for (const c of corpses) if (c.group) bodies.push(c.group);
+  for (const arr of [cars, helis, planes, boats]) {
+    for (const v of arr) if (v.group) bodies.push(v.group);
+  }
+  removeCorpses();
+  clearThugs();
+  clearAllies();
+  for (const arr of [peds, cops]) {
+    for (const a of arr) {
+      if (a.model) removeCharacterTargets(a);
+      scene.remove(a.group);
+    }
+    arr.length = 0;
+  }
+  for (const car of cars) scene.remove(car.group);
+  for (const heli of helis) scene.remove(heli.group);
+  for (const plane of planes) scene.remove(plane.group);
+  for (const boat of boats) scene.remove(boat.group);
+  cars.length = 0;
+  helis.length = 0;
+  planes.length = 0;
+  boats.length = 0;
+  carHitMeshes.length = 0;
+  disposeWorldRoot();
+  const disposed = new Set();
+  for (const group of bodies) {
+    scene.remove(group);
+    disposeObject3D(group, disposed);
+  }
+  city = null;
+  G.city = null;
+  bfZones.length = 0;
+  bfZoneLayout = null;
+  bfSpawnLayout = null;
+}
+
+/* Swap theatres. Returns true when a rebuild actually happened. */
+function applyBfMap(mapId, opts = {}) {
+  const map = KC.getBfMap(mapId);
+  if (!opts.force && city && bfMapId === map.id) return false;
+  if (G.mode === 'playing' && !opts.force) {
+    /* Never pull the floor out from under a live match */
+    notify('THEATRE', map.name + ' APPLIES NEXT MATCH', 'danger');
+    return false;
+  }
+  const wasDeploying = G.mode === 'deploying';
+  teardownWorld();
+  city = buildWorldCity(map);
+  G.city = city;
+  writeStore('poly_bfMap', map.id);
+  bfTickets = { player: map.tickets, enemy: map.tickets };
+  bfScores = { player: 0, enemy: 0 };
+  if (city.zones) for (const z of city.zones) bfZones.push(z);
+  spawnCars();
+  spawnVehicles();
+  spawnBattlefieldEnemies();
+  spawnBattlefieldAllies(8);
+  buildMinimap();
+  updateBattlefieldHUD();
+  if (wasDeploying) showSpawnSelect((base) => spawnAtBase(base));
+  if (opts.announce) notify('THEATRE', map.name + ' // ' + map.tag, 'money');
+  return true;
+}
+
+function selectBfMap(mapId, opts = {}) {
+  if (G.gameMode !== 'bf') return false;
+  const map = KC.getBfMap(mapId);
+  const changed = applyBfMap(map.id, opts);
+  syncSessionMapPicker();
+  if (changed && G.mode === 'menu') updateMenuCamera(0);
+  return changed;
+}
+
+function syncSessionMapPicker() {
+  const list = $('session-map-list');
+  if (!list) return;
+  const active = KC.getBfMap(bfMapId || storedBfMapId()).id;
+  list.querySelectorAll('.map-pick-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.map === active);
+  });
+  const note = $('session-map-status');
+  if (note) {
+    const map = KC.getBfMap(active);
+    note.textContent = map.name + ' · ' + map.tag + ' · ' + map.blurb;
+  }
+}
+
+function wireSessionMapPicker() {
+  const list = $('session-map-list');
+  if (!list || list.dataset.wired === '1') return;
+  list.dataset.wired = '1';
+  list.innerHTML = '';
+  for (const map of KC.BF_MAPS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-secondary map-pick-btn';
+    btn.dataset.map = map.id;
+    const title = document.createElement('strong');
+    title.textContent = map.name;
+    const sub = document.createElement('small');
+    sub.textContent = map.tag + ' · ' + map.blurb;
+    btn.append(title, sub);
+    btn.addEventListener('click', () => {
+      G.sound.ui();
+      selectBfMap(map.id, { announce: false });
+    });
+    list.appendChild(btn);
+  }
+  syncSessionMapPicker();
+}
+
 function init() {
   G.gameMode = readStore('poly_gameMode', 'gtb');
   rpRole = readStore('poly_rpRole', 'runner');
@@ -13772,10 +14040,11 @@ function init() {
   G.sound.setMuted(storedMuted);
 
   if (G.gameMode === 'bf') {
-    KC.WORLD_LIMIT = 340;
-    city = KC.buildBattlefield(scene);
+    bfMapId = storedBfMapId();
+    city = buildWorldCity(KC.getBfMap(bfMapId));
   } else {
     KC.WORLD_LIMIT = 260;
+    MM_EXTENT = 262;
     city = KC.buildCity(scene);
   }
   G.city = city;
@@ -13783,7 +14052,7 @@ function init() {
     bfZones.length = 0;
     if (city.zones) for (const z of city.zones) bfZones.push(z);
     bfScores = { player: 0, enemy: 0 };
-    bfTickets = { player: 200, enemy: 200 };
+    bfTickets = { player: currentBfMap().tickets, enemy: currentBfMap().tickets };
   }
   setupWeapons();
   rebuildPlayerRig();
@@ -13914,6 +14183,10 @@ window.POLYGONE = {
   worldSettings,
   WORLD_SETTINGS_OPTIONS,
   applyWorldSettings,
+  applyBfMap,
+  selectBfMap,
+  get bfMapId() { return bfMapId || storedBfMapId(); },
+  get bfMap() { return currentBfMap(); },
   syncWorldSettingsUI,
   addTracer,
   enterCar,

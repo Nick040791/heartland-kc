@@ -226,9 +226,9 @@
             <span class="mode-card-index">02</span>
             <span class="mode-card-kicker">COMBINED ARMS</span>
             <span class="mode-card-title">BATTLEFIELD</span>
-            <span class="mode-card-sub">RIVERFRONT CONQUEST</span>
-            <span class="mode-card-desc">Six capturable sectors with land, sea and air warfare. Five combat classes, ticket bleed and reinforcement waves.</span>
-            <span class="mode-card-stat"><i>SECTORS 06</i><i>TICKETS 200</i></span>
+            <span class="mode-card-sub">THREE THEATRES</span>
+            <span class="mode-card-desc">Three selectable theatres — close-quarters quarry, mid-range crossroads and the full riverfront. Five combat classes, ticket bleed and reinforcement waves.</span>
+            <span class="mode-card-stat"><i>3 MAPS</i><i>TICKETS 90-200</i></span>
             <span class="mode-card-foot">SELECT MODE →</span>
           </button>
         </div>
@@ -380,6 +380,11 @@
             <button id="create-session-btn" class="btn btn-primary">CREATE &amp; START</button>
           </div>
         </div>
+        <div class="char-field session-map-field" id="session-map-field">
+          <label>BATTLEFIELD THEATRE</label>
+          <div class="map-pick-grid" id="session-map-list"></div>
+          <div class="map-pick-status" id="session-map-status">MISSOURI RIVERFRONT · FULL SCALE</div>
+        </div>
         <div class="session-join-as">
           <label for="session-team-select">TEAM / ROLE</label>
           <select id="session-team-select" class="text-input"></select>
@@ -452,9 +457,18 @@
 
     <section id="controls-modal" class="screen overlay-screen hidden" style="z-index: 48;">
       <div class="overlay-panel modal-panel controls-panel">
-        <div class="overlay-kicker">INPUT CONFIGURATION // KEYBOARD + XINPUT</div>
-        <h2>CONTROLS</h2>
+        <div class="overlay-kicker">GRAPHICS // KEYBOARD + XINPUT</div>
+        <h2>SETTINGS</h2>
         <div class="panel-rule"></div>
+        <div class="char-field" style="margin-bottom: 10px;">
+          <label for="graphics-quality">GRAPHICS QUALITY</label>
+          <select id="graphics-quality" class="text-input" aria-describedby="graphics-help">
+            <option value="performance">PERFORMANCE</option>
+            <option value="balanced">BALANCED</option>
+            <option value="quality">QUALITY</option>
+          </select>
+        </div>
+        <p id="graphics-help" class="controls-help">PERFORMANCE REDUCES RESOLUTION, WEATHER EFFECTS AND DISABLES SHADOWS AND BLOOM. QUALITY RESTORES FULL DETAIL. CHANGES ARE SAVED LOCALLY. CONTROLLER: UP/DOWN MOVES, LEFT/RIGHT ADJUSTS.</p>
         <p class="controls-help">Select a binding, then press a key or controller input. Hold BACK first to bind a combination. BACK + RIGHT STICK LEFT interacts, UP cycles optics; RIGHT STICK CLICK sounds the vehicle horn. B switches ground-vehicle seats; D-PAD LEFT / RIGHT selects vehicle weapons. All bindings are listed below.</p>
         <div class="settings" style="margin: 0 0 10px;">
           <label for="fov-slider">FIELD OF VIEW <output id="fov-value">75°</output></label>
@@ -511,7 +525,7 @@
           <button id="pause-char-btn" class="btn btn-ghost">CHARACTER</button>
           <button id="pause-session-btn" class="btn btn-ghost">MULTIPLAYER &amp; VOICE</button>
         </div>
-        <button id="pause-controls-btn" class="btn btn-ghost">CONTROLS / INPUT SETUP</button>
+        <button id="pause-controls-btn" class="btn btn-ghost">GRAPHICS / CONTROLS</button>
         <button id="pause-event-btn" class="btn btn-ghost" style="border-color: rgba(255,95,143,0.45); color: #ff5f8f;">⚡ SPAWN RANDOM EVENT [J]</button>
         <button id="pause-aimassist-btn" class="btn btn-ghost">AIM ASSIST: ON</button>
         <button id="resume-btn" class="btn btn-primary btn-small">RESUME <span>→</span></button>
@@ -614,9 +628,10 @@
   <script src="vendor/peerjs.min.js"></script>
   <script src="js/audio.js?v=20261128z"></script>
   <script src="js/world.js?v=20261128w"></script>
+  <script src="js/maps.js?v=20261129a"></script>
   <script src="js/landmarks.js?v=20261128q"></script>
   <script src="js/props.js?v=20261128q"></script>
-  <script src="js/multiplayer.js?v=20261129i"></script>
-  <script src="js/game.js?v=20261129n"></script>
+  <script src="js/multiplayer.js?v=20261129j"></script>
+  <script src="js/game.js?v=20261129p"></script>
 </body>
 </html>

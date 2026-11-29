@@ -1275,6 +1275,8 @@
         if (window.history && window.history.replaceState && location.protocol !== 'file:') {
           const u = new URL(window.location.href);
           u.searchParams.set('room', this.roomCode);
+          if (this.session && this.session.mode === 'bf' && this.session.map) u.searchParams.set('map', this.session.map);
+          else u.searchParams.delete('map');
           window.history.replaceState({}, '', u.toString());
         }
       } catch (e) {}
@@ -1284,6 +1286,8 @@
       try {
         const u = new URL(window.location.href);
         u.searchParams.set('room', this.roomCode);
+        if (this.session && this.session.mode === 'bf' && this.session.map) u.searchParams.set('map', this.session.map);
+        else u.searchParams.delete('map');
         return u.toString();
       } catch (e) {
         return location.origin + '/?room=' + encodeURIComponent(this.roomCode);
@@ -1568,6 +1572,7 @@
         room,
         name,
         mode: session.mode,
+        map: session.map || null,
         host: String(session.host || 'PLAYER').slice(0, 14),
         ownerId: String(session.ownerId || ''),
         teams: {
@@ -1716,6 +1721,7 @@
             char: KC.charConfig,
             team: this.sessionTeam,
             gameMode: this.session && this.session.mode,
+            map: this.session && this.session.map,
             sessionName: this.session && this.session.name
           });
           if (this.sessionHost) this._publishSession();
@@ -1960,7 +1966,7 @@
       return (prefix + '-' + Math.random().toString(36).slice(2, 6).toUpperCase()).slice(0, 12);
     }
 
-    hostSession(name, mode, team = 'blue') {
+    hostSession(name, mode, team = 'blue', mapId = null) {
       this.leaveSession();
       const sessionName = String(name || '').trim().slice(0, 32);
       if (!sessionName) throw new Error('Enter a session name before starting.');
@@ -1970,6 +1976,7 @@
       this.session = {
         name: sessionName,
         mode,
+        map: mode === 'bf' ? (mapId || (window.KC && KC.DEFAULT_BF_MAP) || 'heartland') : null,
         room,
         ownerId: this.clientId,
         host: KC.charConfig.callsign || 'PLAYER',
@@ -1991,12 +1998,17 @@
       this.sessionTeam = team === 'red' ? 'red' : 'blue';
       this.session = { ...session };
       this.sessionHost = false;
+      /* Match the host's theatre before the match starts */
+      if (session.mode === 'bf' && session.map && window.POLYGONE && window.POLYGONE.applyBfMap) {
+        window.POLYGONE.applyBfMap(session.map);
+      }
       this.joinRoom(session.room, { preserveSession: true });
       this._send({
         type: 'join',
         char: KC.charConfig,
         team: this.sessionTeam,
         gameMode: session.mode,
+        map: session.map || null,
         sessionName: session.name
       });
       return session;
@@ -2024,6 +2036,7 @@
         char: KC.charConfig,
         team: this.sessionTeam,
         gameMode: this.session && this.session.mode,
+        map: this.session && this.session.map,
         sessionName: this.session && this.session.name
       });
       this.updateSessionUI();
@@ -2065,6 +2078,15 @@
       });
     }
 
+    /* Host's theatre choice: late joiners and reconnecting peers rebuild to match */
+    broadcastMap(mapId) {
+      if (!mapId) return;
+      this._send({
+        type: 'map_apply',
+        map: mapId
+      });
+    }
+
     _onMessage(msg) {
       if (!msg || msg.id === this.clientId || msg.room !== this.roomCode) return;
 
@@ -2082,6 +2104,12 @@
         return;
       }
 
+      if (msg.type === 'map_apply' && msg.map && window.POLYGONE && window.POLYGONE.applyBfMap) {
+        if (this.session) this.session.map = msg.map;
+        window.POLYGONE.applyBfMap(msg.map);
+        return;
+      }
+
       if (msg.type === 'world_settings' && msg.settings && window.POLYGONE && window.POLYGONE.applyWorldSettings) {
         window.POLYGONE.applyWorldSettings(msg.settings, false);
         return;
@@ -2091,6 +2119,7 @@
         let peer = this.peers.get(msg.id);
         if (this.sessionHost && (msg.type === 'join' || !peer) && window.POLYGONE && window.POLYGONE.worldSettings) {
           this.broadcastWorldSettings(window.POLYGONE.worldSettings);
+          if (this.session && this.session.mode === 'bf') this.broadcastMap(this.session.map);
         }
         if (!peer) {
           const cfg = msg.char || DEFAULT_CHAR;

@@ -52,10 +52,12 @@ function cleanSession(session, room) {
   if (!mode || !name || !room) return null;
   const blue = Math.max(0, Number(session.teams && session.teams.blue) || 0);
   const red = Math.max(0, Number(session.teams && session.teams.red) || 0);
+  const map = typeof session.map === 'string' ? session.map.slice(0, 24) : null;
   return {
     room,
     name,
     mode,
+    map,
     ownerId: String(session.ownerId || '').slice(0, 48),
     host: String(session.host || 'PLAYER').slice(0, 14),
     teams: { blue, red },
@@ -116,6 +118,7 @@ const server = http.createServer((req, res) => {
         room: session.room,
         name: session.name,
         mode: session.mode,
+        map: session.map || null,
         host: session.host,
         ownerId: session.ownerId,
         teams: session.teams,

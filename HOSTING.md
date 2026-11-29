@@ -11,9 +11,9 @@ Even without running a Node.js server, polyGONE includes a **Serverless Global W
    - **GitHub Pages** (`Settings -> Pages -> Deploy from branch`)
    - **Cloudflare Pages** or **Netlify Drop** (`app.netlify.com/drop`)
    - **Vercel** or **itch.io**
-2. On the mode screen pick **GTB** or **BATTLEFIELD**, then choose **HOST** and enter a session name.
-3. Friends select the same mode, choose **JOIN GAME**, select an active session, and pick a team (or an RP role).
-4. Existing room-code invites are still available under **SESSION OPTIONS / INVITES**.
+2. On the mode screen pick **GTB** or **BATTLEFIELD**. For BATTLEFIELD, the session lobby also carries a **BATTLEFIELD THEATRE** picker (Cinder Quarry close-quarters with no vehicles, Riverbend Crossroads mid-range armour, or the full Missouri Riverfront); choose a map, then enter a session name and host.
+3. Friends select the same mode, choose **JOIN GAME**, select an active session (the listing shows the host's theatre), and pick a team (or an RP role). Joiners rebuild the host's theatre automatically.
+4. Existing room-code invites are still available under **SESSION OPTIONS / INVITES**; invite links carry `&map=<id>` so a fresh browser boots straight into the right theatre.
 
 The first connected browser provides a temporary PeerJS session directory; hosts refresh their listing while playing. The static-host directory is peer-to-peer rather than persistent: if all browsers providing it close, active hosts republish when the next directory peer connects. For a continuously available directory, run the Node server or use a hosted WebSocket deployment.
 
