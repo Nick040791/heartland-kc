@@ -110,7 +110,8 @@ const postUniforms = {
   uBloom: { value: GRAPHICS_PRESETS[graphicsQuality].bloom ? 1 : 0 },
   uScanlines: { value: 0.08 },
   uVisionMode: { value: 0 },
-  uNightFactor: { value: 0.7 }
+  uNightFactor: { value: 0.7 },
+  uExposure: { value: 1.1 }
 };
 const postMat = new THREE.ShaderMaterial({
   depthTest: false,
@@ -127,7 +128,18 @@ const postMat = new THREE.ShaderMaterial({
     'uniform float uScanlines;',
     'uniform float uVisionMode;',
     'uniform float uNightFactor;',
+    'uniform float uExposure;',
     'varying vec2 vUv;',
+    '/* ACES approximation: the world pass renders into a linear HDR target with no',
+    '   tone mapping or sRGB encoding, so both are applied here instead. */',
+    'vec3 acesFilm(vec3 x){',
+    '  const float a = 2.51; const float b = 0.03; const float c = 2.43;',
+    '  const float d = 0.59; const float e = 0.14;',
+    '  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);',
+    '}',
+    'vec3 linearToSRGB(vec3 c){',
+    '  return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(0.41666)) - 0.055, step(vec3(0.0031308), c));',
+    '}',
     'float bayer4(vec2 p){',
     '  vec2 c = mod(floor(p), 4.0);',
     '  int x = int(c.x); int y = int(c.y);',
@@ -171,6 +183,11 @@ const postMat = new THREE.ShaderMaterial({
     '    vec3 bloom = max((b1 + b2 + b3 + b4) * 0.25 - vec3(0.68), vec3(0.0));',
     '    col += bloom * 0.42;',
     '  }',
+    '  /* Scene-referred to display-referred: exposure, filmic curve, sRGB transfer. */',
+    '  if (uVisionMode < 0.5) {',
+    '    col = acesFilm(col * uExposure);',
+    '    col = linearToSRGB(col);',
+    '  }',
     '  /* Authentic PS1 4x4 Bayer Ordered Dithering + 15-bit RGB (32 levels/channel) */',
     '  float dither = (bayer4(vUv * uResolution) - 0.5) / 31.0;',
     '  col = floor(clamp(col + dither, 0.0, 1.0) * 31.0 + 0.5) / 31.0;',
@@ -188,7 +205,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05070d);
 scene.fog = new THREE.FogExp2(0x070b14, 0.0042);
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 620);
+/* Far plane sized for the real Downtown KC map (~3.2 km) plus the skyline. */
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 2400);
 camera.rotation.order = 'YXZ';
 
 /* ============================================================
@@ -203,12 +221,12 @@ const sunMoonLight = new THREE.DirectionalLight(0xb9ccff, 1.7);
 sunMoonLight.position.set(78, 128, 52);
 sunMoonLight.castShadow = true;
 sunMoonLight.shadow.mapSize.set(1024, 1024);
-sunMoonLight.shadow.camera.left = -95;
-sunMoonLight.shadow.camera.right = 95;
-sunMoonLight.shadow.camera.top = 95;
-sunMoonLight.shadow.camera.bottom = -95;
+sunMoonLight.shadow.camera.left = -150;
+sunMoonLight.shadow.camera.right = 150;
+sunMoonLight.shadow.camera.top = 150;
+sunMoonLight.shadow.camera.bottom = -150;
 sunMoonLight.shadow.camera.near = 5;
-sunMoonLight.shadow.camera.far = 320;
+sunMoonLight.shadow.camera.far = 560;
 sunMoonLight.shadow.bias = -0.00045;
 sunMoonLight.shadow.normalBias = 0.03;
 scene.add(sunMoonLight);
@@ -911,8 +929,10 @@ const allies = [];
 const BF_CLASSES = {
   assault: { name: 'ASSAULT', weapon: 1, armor: 60, grenades: 3, attachments: ['grip'] },
   recon: { name: 'RECON', weapon: 3, armor: 40, grenades: 2, attachments: ['scope', 'silencer'] },
-  breacher: { name: 'BREACHER', weapon: 2, armor: 80, grenades: 4, attachments: ['extmag'] },
-  support: { name: 'SUPPORT', weapon: 1, armor: 100, grenades: 3, attachments: ['extmag', 'grip'] },
+  breacher: { name: 'BREACHER', weapon: 6, armor: 85, grenades: 4, attachments: ['laser', 'extmag'] },
+  support: { name: 'SUPPORT', weapon: 7, armor: 100, grenades: 3, attachments: ['heavy_barrel', 'fmj'] },
+  specops: { name: 'SPEC-OPS', weapon: 5, armor: 55, grenades: 3, attachments: ['silencer', 'laser'] },
+  marksman: { name: 'MARKSMAN', weapon: 8, armor: 50, grenades: 2, attachments: ['scope', 'angled_grip'] },
   antiarmor: { name: 'ANTI-ARMOR', weapon: 4, armor: 70, grenades: 2, attachments: [] }
 };
 
@@ -974,6 +994,7 @@ const DEFAULT_CONTROL_BINDINGS = {
   mapOrMute: { label: 'Battlefield map / mute', category: 'ACTIONS', key: 'KeyM', pad: { kind: 'button', index: 9, modifier: 8 } },
   voiceMode: { label: 'Voice mode', category: 'ACTIONS', key: 'KeyY', pad: { kind: 'button', index: 6, modifier: 8 } },
   voicePushToTalk: { label: 'Push to talk', category: 'ACTIONS', key: 'KeyT', pad: { kind: 'button', index: 7, modifier: 8 } },
+  gunsmith: { label: 'In-game Gunsmith', category: 'ACTIONS', key: 'Backquote', pad: { kind: 'axis', index: 3, direction: 1, modifier: 8 } },
   pause: { label: 'Pause', category: 'MENUS', key: 'Escape', pad: { kind: 'button', index: 9 } },
   uiConfirm: { label: 'Menu confirm', category: 'MENUS', key: 'Enter', pad: { kind: 'button', index: 0 } },
   uiBack: { label: 'Menu back', category: 'MENUS', key: 'Escape', pad: { kind: 'button', index: 1 } },
@@ -1229,7 +1250,8 @@ const WEAPONS = [
   { name: '9MM PISTOL', slot: '01', mag: 12, damage: 42, rate: 0.17, spread: 0.011, adsSpread: 0.0035, moveSpread: 0.022, range: 110, falloff: 0.55, velocity: 380, damageTiers: [[16, 40], [30, 30], [Infinity, 22]], hitMults: { head: 1.6, upperTorso: 1.05, lowerTorso: 1.0, limb: 0.9 }, penetration: 0.48, recoil: 0.013, recoilH: 0.005, reload: 1.25, sound: 'pistol', headMult: 2.8, torsoMult: 0.88, limbMult: 0.45 },
   { name: 'VECTOR CARBINE', slot: '02', mag: 24, damage: 55, rate: 0.095, spread: 0.007, adsSpread: 0.002, moveSpread: 0.016, range: 175, falloff: 0.72, velocity: 780, damageTiers: [[26, 28], [46, 23], [Infinity, 19]], hitMults: { head: 1.6, upperTorso: 1.0, lowerTorso: 1.0, limb: 0.92 }, penetration: 0.60, recoil: 0.0085, recoilH: 0.0038, reload: 1.6, sound: 'rifle', headMult: 2.8, torsoMult: 0.95, limbMult: 0.50 },
   { name: 'PUMP SHOTGUN', slot: '03', mag: 8, damage: 240, rate: 0.82, spread: 0.026, adsSpread: 0.018, moveSpread: 0.04, range: 48, falloff: 0.18, velocity: 420, damageTiers: [[11, 200], [22, 112], [Infinity, 56]], hitMults: { head: 1.5, upperTorso: 1.1, lowerTorso: 1.0, limb: 0.85 }, penetration: 0.42, recoil: 0.024, recoilH: 0.010, reload: 2.2, sound: 'shotgun', headMult: 2.2, torsoMult: 0.95, limbMult: 0.65, pellets: 8 },
-  { name: 'SNIPER RIFLE', slot: '04', mag: 5, damage: 118, rate: 0.85, spread: 0.0012, adsSpread: 0.0003, moveSpread: 0.010, range: 300, falloff: 0.88, velocity: 1020, damageTiers: [[65, 90], [120, 80], [Infinity, 72]], hitMults: { head: 2.8, upperTorso: 1.25, lowerTorso: 1.0, limb: 0.85 }, penetration: 0.85, recoil: 0.025, recoilH: 0.007, reload: 2.6, sound: 'sniper', headMult: 3.5, torsoMult: 0.96, limbMult: 0.55, scoped: true }
+  { name: 'SNIPER RIFLE', slot: '04', mag: 5, damage: 118, rate: 0.85, spread: 0.0012, adsSpread: 0.0003, moveSpread: 0.010, range: 300, falloff: 0.88, velocity: 1020, damageTiers: [[65, 90], [120, 80], [Infinity, 72]], hitMults: { head: 2.8, upperTorso: 1.25, lowerTorso: 1.0, limb: 0.85 }, penetration: 0.85, recoil: 0.025, recoilH: 0.007, reload: 2.6, sound: 'sniper', headMult: 3.5, torsoMult: 0.96, limbMult: 0.55, scoped: true },
+  { name: 'MICRO-UZI SMG', slot: '05', mag: 32, damage: 34, rate: 0.068, spread: 0.010, adsSpread: 0.003, moveSpread: 0.018, range: 135, falloff: 0.6, velocity: 420, damageTiers: [[16, 26], [30, 20], [Infinity, 16]], hitMults: { head: 1.55, upperTorso: 1.0, lowerTorso: 1.0, limb: 0.9 }, penetration: 0.46, recoil: 0.0085, recoilH: 0.0045, reload: 1.45, sound: 'rifle', headMult: 2.5, torsoMult: 0.92, limbMult: 0.50 }
 ];
 
 const BF_WEAPONS = [
@@ -1237,7 +1259,11 @@ const BF_WEAPONS = [
   { ...WEAPONS[1], name: 'M4A1 CARBINE', mag: 30, damage: 28, rate: 0.075, spread: 0.008, adsSpread: 0.0018, range: 190, velocity: 840, damageTiers: [[28, 28], [48, 23], [Infinity, 19]], hitMults: { head: 1.6, upperTorso: 1.0, lowerTorso: 1.0, limb: 0.92 }, penetration: 0.62, reload: 1.7 },
   { ...WEAPONS[2], name: 'AK-47 ASSAULT RIFLE', mag: 30, damage: 35, rate: 0.107, spread: 0.011, adsSpread: 0.0035, moveSpread: 0.022, range: 185, velocity: 715, damageTiers: [[32, 35], [55, 30], [Infinity, 26]], hitMults: { head: 1.6, upperTorso: 1.15, lowerTorso: 1.0, limb: 0.9 }, penetration: 0.72, recoil: 0.012, reload: 1.9, pellets: 1 },
   { ...WEAPONS[3], name: 'M24 MARKSMAN RIFLE', mag: 5, damage: 90, rate: 0.85, velocity: 1020, damageTiers: [[65, 90], [120, 80], [Infinity, 72]], hitMults: { head: 2.8, upperTorso: 1.25, lowerTorso: 1.0, limb: 0.85 }, penetration: 0.85 },
-  { name: 'RPG-7 ROCKET LAUNCHER', slot: '05', mag: 3, damage: 190, rate: 0.9, spread: 0, adsSpread: 0, moveSpread: 0, range: 220, falloff: 0.72, velocity: 46, damageTiers: [[Infinity, 190]], hitMults: { head: 1, upperTorso: 1, lowerTorso: 1, limb: 1 }, penetration: 1.0, recoil: 0.065, recoilH: 0.02, reload: 2.8, sound: 'rocket', headMult: 1, torsoMult: 1, limbMult: 1, kind: 'rocket', blastRadius: 9.5 }
+  { name: 'RPG-7 ROCKET LAUNCHER', slot: '05', mag: 3, damage: 190, rate: 0.9, spread: 0, adsSpread: 0, moveSpread: 0, range: 220, falloff: 0.72, velocity: 46, damageTiers: [[Infinity, 190]], hitMults: { head: 1, upperTorso: 1, lowerTorso: 1, limb: 1 }, penetration: 1.0, recoil: 0.065, recoilH: 0.02, reload: 2.8, sound: 'rocket', headMult: 1, torsoMult: 1, limbMult: 1, kind: 'rocket', blastRadius: 9.5 },
+  { name: 'MP7A1 PDW', slot: '06', mag: 40, damage: 25, rate: 0.063, spread: 0.0065, adsSpread: 0.0018, moveSpread: 0.012, range: 145, falloff: 0.62, velocity: 620, damageTiers: [[16, 25], [28, 20], [Infinity, 16]], hitMults: { head: 1.55, upperTorso: 1.0, lowerTorso: 1.0, limb: 0.9 }, penetration: 0.52, recoil: 0.0072, recoilH: 0.0035, reload: 1.45, sound: 'rifle', headMult: 2.6, torsoMult: 0.92, limbMult: 0.50 },
+  { name: 'M870 BREACHER', slot: '07', mag: 8, damage: 208, rate: 0.78, spread: 0.024, adsSpread: 0.015, moveSpread: 0.036, range: 52, falloff: 0.22, velocity: 430, damageTiers: [[10, 208], [19, 120], [Infinity, 56]], hitMults: { head: 1.5, upperTorso: 1.1, lowerTorso: 1.0, limb: 0.85 }, penetration: 0.44, recoil: 0.023, recoilH: 0.009, reload: 2.0, sound: 'shotgun', headMult: 2.2, torsoMult: 0.95, limbMult: 0.65, pellets: 8 },
+  { name: 'M249 SAW LMG', slot: '08', mag: 75, damage: 30, rate: 0.08, spread: 0.010, adsSpread: 0.0026, moveSpread: 0.024, range: 210, falloff: 0.78, velocity: 880, damageTiers: [[36, 30], [60, 25], [Infinity, 22]], hitMults: { head: 1.6, upperTorso: 1.08, lowerTorso: 1.0, limb: 0.92 }, penetration: 0.80, recoil: 0.0105, recoilH: 0.005, reload: 2.9, sound: 'rifle', headMult: 2.8, torsoMult: 0.98, limbMult: 0.55 },
+  { name: 'MK14 EBR DMR', slot: '09', mag: 15, damage: 58, rate: 0.24, spread: 0.004, adsSpread: 0.0008, moveSpread: 0.014, range: 260, falloff: 0.85, velocity: 960, damageTiers: [[45, 58], [85, 48], [Infinity, 42]], hitMults: { head: 2.0, upperTorso: 1.2, lowerTorso: 1.0, limb: 0.9 }, penetration: 0.84, recoil: 0.018, recoilH: 0.0055, reload: 2.1, sound: 'sniper', headMult: 3.2, torsoMult: 0.98, limbMult: 0.55, scoped: true }
 ];
 
 const MP_RULESETS = {
@@ -1262,7 +1288,14 @@ function setMpRuleset(id) {
 /* Barrel/suppressor attachments extend discrete range drop-off thresholds cleanly without inflating base damage. */
 function getRangeMultiplier(attachments = []) {
   const list = Array.isArray(attachments) ? attachments : [];
-  return (list.includes('silencer') ? 1.15 : 1.0) * (list.includes('scope') ? 1.10 : 1.0);
+  return (list.includes('silencer') ? 1.15 : 1.0)
+    * (list.includes('scope') ? 1.10 : 1.0)
+    * (list.includes('heavy_barrel') ? 1.20 : 1.0);
+}
+
+function getBulletVelocity(weapon, attachments = []) {
+  const list = Array.isArray(attachments) ? attachments : [];
+  return Math.max(1, (weapon && weapon.velocity) || 800) * (list.includes('heavy_barrel') ? 1.18 : 1.0);
 }
 
 /* CoD step-function range damage lookup: flat max damage within each meter tier, discrete drop past threshold. */
@@ -1292,11 +1325,13 @@ function resolveHitZone(rawPart, hitY = 1.2, targetBaseY = 0, crouching = false)
 /* Core CoD impact formula: BaseDamage(Distance) * StoppingPower * HitboxMult * PenetrationModifier. */
 function computeWeaponDamage({ weapon, distance = 0, zone = 'upperTorso', attachments = [], penetrated = false, stoppingPower = false }) {
   if (!weapon) return 0;
-  const base = getTieredBaseDamage(weapon, distance, attachments);
+  const list = Array.isArray(attachments) ? attachments : [];
+  const base = getTieredBaseDamage(weapon, distance, list);
   const hitMults = weapon.hitMults || { head: 1.6, upperTorso: 1.05, lowerTorso: 1.0, limb: 0.9 };
   const zoneMult = hitMults[zone] ?? hitMults.lowerTorso ?? 1.0;
   const spMult = stoppingPower ? 1.30 : 1.0;
-  const penMult = penetrated ? (weapon.penetration ?? 0.6) : 1.0;
+  const basePen = weapon.penetration ?? 0.6;
+  const penMult = penetrated ? Math.min(0.96, basePen * (list.includes('fmj') ? 1.35 : 1.0)) : 1.0;
   const pellets = Math.max(1, weapon.pellets || 1);
   return (base * spMult * zoneMult * penMult) / pellets;
 }
@@ -1308,7 +1343,7 @@ function computeWeaponMetrics(weapon, distance = 0, zone = 'upperTorso', targetH
   const rate = Math.max(0.01, weapon.rate || 0.1);
   const rpm = 60 / rate;
   const ttkBaseMs = (stk - 1) * (60000 / rpm);
-  const velocity = Math.max(1, weapon.velocity || 800);
+  const velocity = getBulletVelocity(weapon, attachments);
   const travelMs = (Math.max(0, distance) / velocity) * 1000;
   return {
     damage: dmgPerShot,
@@ -1329,41 +1364,60 @@ function getWeaponAttachments(index = state.weapon) {
   return configured === null ? player.attachments : configured;
 }
 
+function getWeaponOpticSetting(index = state.weapon) {
+  const configured = KC.getWeaponCustomization(KC.charConfig, G.gameMode, index);
+  return (configured && configured.optic && configured.optic !== 'default') ? configured.optic : null;
+}
+
 function getMagazineCapacity(index = state.weapon) {
   const weapon = getWeaponSpec(index);
   return Math.round(weapon.mag * (getWeaponAttachments(index).includes('extmag') ? 1.5 : 1));
 }
 
-function weaponHasScope(weapon = getWeaponSpec()) {
-  return !!weapon && (weapon.scoped || getWeaponAttachments().includes('scope'));
+function weaponHasScope(weapon = getWeaponSpec(), index = state.weapon) {
+  const savedOptic = (typeof KC !== 'undefined' && typeof G !== 'undefined') ? getWeaponOpticSetting(index) : null;
+  const hasScopedOptic = savedOptic === 'acog' || savedOptic === 'thermal_scope' || savedOptic === 'mag';
+  return !!weapon && (weapon.scoped || getWeaponAttachments(index).includes('scope') || hasScopedOptic);
 }
 
 const ZOOM_LEVELS = [1.25, 2.0, 3.2];
 
-/* First-person optics: reticle style + per-optic ADS magnification. Cycle with [P] */
+/* First-person optics & scopes: reticle style, color & ADS magnification. Select in Gunsmith or cycle with [P] */
 const OPTICS = {
+  iron: {
+    id: 'iron', name: 'REFLEX OPEN', zoom: 1.0, desc: '1.0x',
+    reticle: 'holo', overlay: 'none', spreadMult: 0.78, variable: false, color: 0x38ff8c
+  },
   holo: {
-    id: 'holo', name: 'HOLO SIGHT', zoom: 1.0, desc: '1.0x',
-    reticle: 'holo', overlay: 'none', spreadMult: 0.72, variable: false
+    id: 'holo', name: 'EOTECH HOLO', zoom: 1.1, desc: '1.1x',
+    reticle: 'holo', overlay: 'none', spreadMult: 0.72, variable: false, color: 0xffb13b
   },
   reddot: {
-    id: 'reddot', name: 'RED DOT', zoom: 1.45, desc: '1.45x',
-    reticle: 'reddot', overlay: 'none', spreadMult: 0.66, variable: false
+    id: 'reddot', name: 'AIMPOINT RED DOT', zoom: 1.45, desc: '1.45x',
+    reticle: 'reddot', overlay: 'none', spreadMult: 0.66, variable: false, color: 0xff3326
+  },
+  acog: {
+    id: 'acog', name: 'ACOG 2.5x PRISM', zoom: 2.5, desc: '2.5x',
+    reticle: 'acog', overlay: 'none', spreadMult: 0.56, variable: false, color: 0x57e6c2, isScope: true
+  },
+  thermal_scope: {
+    id: 'thermal_scope', name: 'FLIR THERMAL 3x', zoom: 3.0, desc: '3.0x',
+    reticle: 'thermal', overlay: 'none', spreadMult: 0.52, variable: false, color: 0x62f4ff, isScope: true, thermalTint: true
   },
   mag: {
-    id: 'mag', name: 'MARKSMAN', zoom: 2.4, desc: '2.4-7.7x',
-    reticle: 'lens', overlay: 'lens', spreadMult: 0.5, variable: true
+    id: 'mag', name: 'MARKSMAN 4-8x', zoom: 2.4, desc: '2.4-7.7x',
+    reticle: 'lens', overlay: 'lens', spreadMult: 0.46, variable: true, color: 0xff3326, isScope: true
   }
 };
 
-function getOpticPool(weapon = getWeaponSpec()) {
-  const pool = ['holo', 'reddot'];
-  if (weaponHasScope(weapon)) pool.push('mag');
+function getOpticPool(weapon = getWeaponSpec(), index = state.weapon) {
+  const pool = ['iron', 'holo', 'reddot', 'acog'];
+  if (weaponHasScope(weapon, index)) pool.push('thermal_scope', 'mag');
   return pool;
 }
 
-function getOptic(weapon = getWeaponSpec()) {
-  const pool = getOpticPool(weapon);
+function getOptic(weapon = getWeaponSpec(), index = state.weapon) {
+  const pool = getOpticPool(weapon, index);
   if (pool.indexOf(player.opticId) === -1) {
     player.opticId = pool[pool.length - 1];
   }
@@ -1377,10 +1431,15 @@ function getOpticZoom(weapon = getWeaponSpec()) {
 }
 
 const ATTACHMENTS = {
-  scope: { name: 'SCOPE', spreadMult: 0.5, zoomBonus: 1.5, color: 0x4a90d9 },
-  grip: { name: 'GRIP', recoilMult: 0.6, color: 0x57e6c2 },
-  silencer: { name: 'SILENCER', flashHide: true, soundMult: 0.5, color: 0x888888 },
-  extmag: { name: 'EXT MAG', magBonus: 1.5, color: 0xffb13b }
+  scope: { name: 'LONG SCOPE', spreadMult: 0.5, zoomBonus: 1.5, color: 0x4a90d9 },
+  grip: { name: 'VERT GRIP', recoilMult: 0.6, color: 0x57e6c2 },
+  angled_grip: { name: 'ANGLED GRIP', recoilMult: 0.88, adsSpeedMult: 1.4, color: 0x67e8a8 },
+  silencer: { name: 'SUPPRESSOR', flashHide: true, rangeMult: 1.15, soundMult: 0.5, color: 0x888888 },
+  muzzle_brake: { name: 'MUZZLE BRAKE', recoilMult: 0.78, color: 0xaab4c0 },
+  heavy_barrel: { name: 'HEAVY BARREL', rangeMult: 1.20, velocityMult: 1.18, color: 0x8ea4b8 },
+  extmag: { name: 'EXT MAG', magBonus: 1.5, color: 0xffb13b },
+  laser: { name: 'TAC LASER', hipSpreadMult: 0.72, color: 0xff4b4b },
+  fmj: { name: 'FMJ ROUNDS', penMult: 1.35, vehicleMult: 1.25, color: 0xe6a157 }
 };
 
 const player = {
@@ -1505,7 +1564,7 @@ const state = {
   policeTimer: 1.5,
   lastPoliceCar: -99,
   weapon: 0,
-  ammo: [12, 24, 8, 5],
+  ammo: [12, 24, 8, 5, 32],
   fireTimer: 0,
   reloading: false,
   reloadTimer: 0,
@@ -1612,7 +1671,12 @@ function updateDayNightCycle(dt) {
   let baseFog = isFog ? 0.012 : isStorm ? 0.0068 : isRain ? 0.0052 : isSnow ? 0.0058 : lerp(0.0034, 0.0020, dayFactor);
   /* The real Downtown KC map is roughly 3.5x larger than the legacy grid, so the
      same exponential density would swallow the skyline. Scale it to the map. */
-  if (city && city.mapData && city.mapData.real) baseFog *= 0.42;
+  if (city && city.mapData && city.mapData.real) {
+    /* Downtown KC is ~3.2 km across; keep the same visual falloff by scaling the
+       exponential density with the actual map size rather than a magic number. */
+    const half = Math.max(200, city.mapData.bounds || 900);
+    baseFog = baseFog * (262 / half);
+  }
   scene.fog.density = lerp(scene.fog.density, baseFog, Math.min(1, dt * 3));
 
   /* Sun & Moon positions */
@@ -2757,20 +2821,150 @@ function buildBattlefieldRPGView(camo) {
   return g;
 }
 
+function buildBattlefieldSMGView(camo = null) {
+  const g = new THREE.Group();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1d2128, roughness: 0.45, metalness: 0.45, flatShading: true });
+  const bodyMat = camo
+    ? new THREE.MeshStandardMaterial({ map: camo, color: 0xc2bfa8, roughness: 0.85, flatShading: true })
+    : new THREE.MeshStandardMaterial({ color: 0x4b535e, roughness: 0.4, metalness: 0.35, flatShading: true });
+  const polymer = new THREE.MeshStandardMaterial({ color: 0x262a31, roughness: 0.82, flatShading: true });
+  gunBox(g, 0.21, 0.19, 0.62, bodyMat, 0, 0.035, -0.22);
+  gunBox(g, 0.15, 0.045, 0.56, dark, 0, 0.145, -0.22);
+  gunBox(g, 0.19, 0.14, 0.30, polymer, 0, 0.03, -0.62);
+  gunCylinder(g, 0.038, 0.32, dark, 0, 0.04, -0.84);
+  gunBox(g, 0.16, 0.18, 0.26, polymer, 0, 0.02, 0.20);
+  gunBox(g, 0.13, 0.27, 0.16, polymer, 0, -0.18, 0.02, -0.18);
+  const magazine = gunBox(g, 0.115, 0.34, 0.14, dark, 0, -0.24, -0.22, -0.08);
+  addOpticSight(g, 0.255, -0.24, { radius: 0.074, tube: 0.009, mount: 0.016, dotSize: 0.019 });
+  const muzzle = new THREE.Vector3(0, 0.04, -1.0);
+  const flash = addMuzzleFlash(g, muzzle);
+  g.userData = {
+    basePos: new THREE.Vector3(0.36, -0.27, -0.96),
+    adsPos: new THREE.Vector3(0.0, -0.1683, -0.18),
+    baseRot: new THREE.Euler(0.015, 0.18, 0.01),
+    adsRot: new THREE.Euler(0.0, 0.0, 0.0),
+    flash, muzzle, magazine, finishMaterials: [bodyMat, dark]
+  };
+  g.position.copy(g.userData.basePos);
+  g.rotation.copy(g.userData.baseRot);
+  g.scale.setScalar(0.66);
+  return g;
+}
+
+function buildBattlefieldShotgunView(camo = null) {
+  const g = new THREE.Group();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.48, metalness: 0.6, flatShading: true });
+  const bodyMat = camo
+    ? new THREE.MeshStandardMaterial({ map: camo, color: 0xbcb9a2, roughness: 0.86, flatShading: true })
+    : new THREE.MeshStandardMaterial({ color: 0x3b404c, roughness: 0.4, metalness: 0.65, flatShading: true });
+  const polymer = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.88, flatShading: true });
+  const shellRed = new THREE.MeshStandardMaterial({ color: 0xb82424, roughness: 0.6, flatShading: true });
+  gunBox(g, 0.23, 0.24, 0.72, bodyMat, 0, 0.02, -0.18);
+  gunCylinder(g, 0.054, 1.10, dark, 0, 0.085, -0.98);
+  gunCylinder(g, 0.048, 0.94, polymer, 0, -0.015, -0.90);
+  gunBox(g, 0.21, 0.16, 0.44, dark, 0, -0.03, -0.84);
+  for (let i = 0; i < 4; i++) gunBox(g, 0.038, 0.125, 0.05, shellRed, -0.125, 0.02, -0.08 - i * 0.08);
+  gunBox(g, 0.18, 0.25, 0.46, polymer, 0, -0.07, 0.30, -0.16);
+  addOpticSight(g, 0.23, -0.22, { radius: 0.078, tube: 0.009, mount: 0.016, dotSize: 0.02 });
+  const muzzle = new THREE.Vector3(0, 0.085, -1.55);
+  const flash = addMuzzleFlash(g, muzzle);
+  g.userData = {
+    basePos: new THREE.Vector3(0.38, -0.28, -0.96),
+    adsPos: new THREE.Vector3(0.0, -0.1564, -0.20),
+    baseRot: new THREE.Euler(0.015, 0.16, 0.01),
+    adsRot: new THREE.Euler(0.0, 0.0, 0.0),
+    flash, muzzle, finishMaterials: [bodyMat, dark, polymer]
+  };
+  g.position.copy(g.userData.basePos);
+  g.rotation.copy(g.userData.baseRot);
+  g.scale.setScalar(0.68);
+  return g;
+}
+
+function buildBattlefieldLMGView(camo = null) {
+  const g = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.46, metalness: 0.58, flatShading: true });
+  const olive = camo
+    ? new THREE.MeshStandardMaterial({ map: camo, color: 0xb0ad94, roughness: 0.88, flatShading: true })
+    : new THREE.MeshStandardMaterial({ color: 0x434f39, roughness: 0.85, flatShading: true });
+  const ammoBoxMat = new THREE.MeshStandardMaterial({ color: 0x3b4d32, roughness: 0.86, flatShading: true });
+  gunBox(g, 0.26, 0.23, 0.88, metal, 0, 0.03, -0.28);
+  gunBox(g, 0.18, 0.055, 0.62, metal, 0, 0.165, -0.28);
+  gunBox(g, 0.23, 0.18, 0.56, olive, 0, 0.035, -0.82);
+  gunCylinder(g, 0.05, 0.64, metal, 0, 0.045, -1.24);
+  gunBox(g, 0.19, 0.25, 0.42, olive, 0, -0.02, 0.30);
+  gunBox(g, 0.14, 0.27, 0.18, metal, 0, -0.21, 0.05, -0.16);
+  const magazine = gunBox(g, 0.28, 0.29, 0.32, ammoBoxMat, 0, -0.23, -0.26);
+  gunBox(g, 0.044, 0.044, 0.36, metal, -0.11, -0.09, -0.96);
+  gunBox(g, 0.044, 0.044, 0.36, metal, 0.11, -0.09, -0.96);
+  addOpticSight(g, 0.285, -0.30, { radius: 0.082, tube: 0.01, mount: 0.018, dotSize: 0.02 });
+  const muzzle = new THREE.Vector3(0, 0.045, -1.58);
+  const flash = addMuzzleFlash(g, muzzle);
+  g.userData = {
+    basePos: new THREE.Vector3(0.41, -0.30, -1.06),
+    adsPos: new THREE.Vector3(0.0, -0.1938, -0.18),
+    baseRot: new THREE.Euler(0.015, 0.16, 0.01),
+    adsRot: new THREE.Euler(0.0, 0.0, 0.0),
+    flash, muzzle, magazine, finishMaterials: [metal, olive, ammoBoxMat]
+  };
+  g.position.copy(g.userData.basePos);
+  g.rotation.copy(g.userData.baseRot);
+  g.scale.setScalar(0.68);
+  return g;
+}
+
+function buildBattlefieldDMRView(camo = null) {
+  const g = new THREE.Group();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1b2026, roughness: 0.48, metalness: 0.65, flatShading: true });
+  const chassis = camo
+    ? new THREE.MeshStandardMaterial({ map: camo, color: 0xbfbca8, roughness: 0.85, flatShading: true })
+    : new THREE.MeshStandardMaterial({ color: 0x5c6066, roughness: 0.45, metalness: 0.55, flatShading: true });
+  gunBox(g, 0.22, 0.21, 0.98, chassis, 0, -0.01, -0.24);
+  gunCylinder(g, 0.044, 1.24, dark, 0, 0.055, -1.08);
+  gunBox(g, 0.12, 0.10, 0.20, dark, 0, 0.055, -1.72);
+  gunBox(g, 0.18, 0.23, 0.44, dark, 0, -0.02, 0.34);
+  const magazine = gunBox(g, 0.135, 0.27, 0.21, dark, 0, -0.20, -0.22);
+  gunBox(g, 0.14, 0.26, 0.17, dark, 0, -0.20, 0.09, -0.16);
+  gunBox(g, 0.11, 0.07, 0.36, dark, 0, 0.125, -0.34);
+  const scope = buildOpticScope({ radius: 0.084, length: 0.40 });
+  scope.position.set(0, 0.245, -0.40);
+  g.add(scope);
+  scope.userData.dot.scale.setScalar(0.02);
+  g.sight = scope;
+  const muzzle = new THREE.Vector3(0, 0.055, -1.84);
+  const flash = addMuzzleFlash(g, muzzle);
+  g.userData = {
+    basePos: new THREE.Vector3(0.39, -0.28, -1.04),
+    adsPos: new THREE.Vector3(0.0, -0.1666, -0.20),
+    baseRot: new THREE.Euler(0.012, 0.15, 0.008),
+    adsRot: new THREE.Euler(0.0, 0.0, 0.0),
+    flash, muzzle, magazine, finishMaterials: [chassis, dark]
+  };
+  g.position.copy(g.userData.basePos);
+  g.rotation.copy(g.userData.baseRot);
+  g.scale.setScalar(0.68);
+  return g;
+}
+
 function setupWeapons() {
   if (weaponGroups.length) return;
   const pistol = buildPistolView();
   const rifle = buildRifleView();
   const shotgun = buildShotgunView();
   const sniper = buildSniperView();
-  weaponGroups.push(pistol, rifle, shotgun, sniper);
+  const uzi = buildBattlefieldSMGView(null);
+  weaponGroups.push(pistol, rifle, shotgun, sniper, uzi);
   const camo = makeBattlefieldCamoTexture();
   battlefieldWeaponGroups.push(
     buildBattlefieldPistolView(camo),
     buildBattlefieldM4View(camo),
     buildBattlefieldAKView(camo),
     buildSniperView(),
-    buildBattlefieldRPGView(camo)
+    buildBattlefieldRPGView(camo),
+    buildBattlefieldSMGView(camo),
+    buildBattlefieldShotgunView(camo),
+    buildBattlefieldLMGView(camo),
+    buildBattlefieldDMRView(camo)
   );
   const glove = new THREE.MeshStandardMaterial({ color: 0x8c8068, roughness: 0.95, flatShading: true });
   const sleeve = new THREE.MeshStandardMaterial({ map: camo, color: 0xc3c1a8, roughness: 0.9, flatShading: true });
@@ -2787,7 +2981,7 @@ function setupWeapons() {
       const g = groups[i];
       if (g.userData.supportHand) continue;
       const support = new THREE.Group();
-      support.position.set(-0.11, -0.15, i === 0 ? 0.10 : i === 4 ? -0.44 : -0.54);
+      support.position.set(-0.11, -0.15, i === 0 ? 0.10 : (groups === battlefieldWeaponGroups && i === 4) ? -0.44 : i === 5 ? -0.36 : -0.54);
       gunBox(support, 0.18, 0.15, 0.22, gloveMat, 0, 0, 0);
       gunBox(support, 0.19, 0.19, 0.48, sleeveMat, -0.06, -0.12, 0.27, 0.12, -0.24);
       g.add(support);
@@ -2800,17 +2994,49 @@ function setupWeapons() {
     g.visible = false;
     g.userData.originalFinishColors = g.userData.finishMaterials.map(material => material.color.getHex());
     const material = new THREE.MeshStandardMaterial({ color: 0x252b2b, roughness: 0.75, metalness: 0.45, flatShading: true });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x626b75, roughness: 0.5, metalness: 0.65, flatShading: true });
     const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.32, 6), material);
     suppressor.rotation.x = Math.PI / 2;
     suppressor.position.copy(g.userData.muzzle).add(new THREE.Vector3(0, 0, -0.15));
+    const muzzleBrake = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.18), steelMat);
+    muzzleBrake.position.copy(g.userData.muzzle).add(new THREE.Vector3(0, 0, -0.08));
+    const heavyBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.062, 0.34, 6), steelMat);
+    heavyBarrel.rotation.x = Math.PI / 2;
+    heavyBarrel.position.copy(g.userData.muzzle).add(new THREE.Vector3(0, 0, 0.12));
     const scope = buildOpticScope({ radius: 0.062, length: 0.3 });
     scope.position.set(0, 0.24, -0.2);
+    const acog = buildOpticScope({ radius: 0.068, length: 0.22 });
+    acog.position.set(0, 0.24, -0.2);
+    acog.visible = false;
     const grip = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.24, 0.11), material);
     grip.position.set(0, -0.2, -0.56);
+    const angledGrip = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.11, 0.24), material);
+    angledGrip.rotation.x = 0.45;
+    angledGrip.position.set(0, -0.14, -0.54);
+    const laserGroup = new THREE.Group();
+    laserGroup.position.set(0.125, 0.04, -0.50);
+    const laserBody = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.068, 0.18), material);
+    const laserBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.005, 0.005, 1.2, 4),
+      new THREE.MeshBasicMaterial({ color: 0xff2b2b, transparent: true, opacity: 0.55, toneMapped: false })
+    );
+    laserBeam.rotation.x = Math.PI / 2;
+    laserBeam.position.z = -0.68;
+    laserGroup.add(laserBody, laserBeam);
     const extmag = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.2, 0.11), material);
     extmag.position.set(0, -0.3, -0.18);
-    g.add(suppressor, scope, grip, extmag);
-    g.userData.customAttachments = { silencer: suppressor, scope, grip, extmag };
+    g.add(suppressor, muzzleBrake, heavyBarrel, scope, acog, grip, angledGrip, laserGroup, extmag);
+    g.userData.customAttachments = {
+      silencer: suppressor,
+      muzzle_brake: muzzleBrake,
+      heavy_barrel: heavyBarrel,
+      scope,
+      grip,
+      angled_grip: angledGrip,
+      laser: laserGroup,
+      extmag
+    };
+    g.userData.acogOptic = acog;
     const sight = getWeaponSight(g);
     if (sight) g.userData.sight = sight;
     /* Mount the scope on the same sight line as the red-dot sight so ADS zoom
@@ -2822,6 +3048,9 @@ function setupWeapons() {
       scope.scale.set(sightRadius / 0.062, sightRadius / 0.062, 1);
       scope.position.copy(sight.position);
       scope.position.z -= 0.15;
+      acog.scale.set(sightRadius / 0.068, sightRadius / 0.068, 1);
+      acog.position.copy(sight.position);
+      acog.position.z -= 0.09;
     }
     weaponRoot.add(g);
   }
@@ -2838,11 +3067,24 @@ function applyWeaponViewCustomization() {
         material.color.setHex(finish.color === null ? group.userData.originalFinishColors[i] : finish.color);
       });
       const attachments = config.attachments === null ? player.attachments : config.attachments;
-      const scoped = attachments.includes('scope') && index !== 3;
+      const builtInScope = index === 3 || (mode === 'bf' && index === 8);
+      const isRpg = mode === 'bf' && index === 4;
+      const scoped = attachments.includes('scope') && !builtInScope && !isRpg;
+      const savedOptic = (config.optic && config.optic !== 'default') ? config.optic : null;
+      const useAcogTube = !isRpg && !builtInScope && !scoped && (savedOptic === 'acog' || savedOptic === 'thermal_scope');
       for (const [name, mesh] of Object.entries(group.userData.customAttachments)) {
-        mesh.visible = attachments.includes(name) && !(name === 'scope' && index === 3);
+        if (isRpg) {
+          mesh.visible = false;
+        } else if (name === 'scope') {
+          mesh.visible = scoped;
+        } else if (name === 'muzzle_brake') {
+          mesh.visible = attachments.includes('muzzle_brake') && !attachments.includes('silencer');
+        } else {
+          mesh.visible = attachments.includes(name);
+        }
       }
-      if (group.userData.sight) group.userData.sight.visible = !scoped;
+      if (group.userData.acogOptic) group.userData.acogOptic.visible = useAcogTube;
+      if (group.userData.sight) group.userData.sight.visible = !scoped && !useAcogTube;
     });
   }
 }
@@ -2853,8 +3095,17 @@ function saveWeaponCustomization(index, config) {
   if (!loadouts || typeof loadouts !== 'object' || Array.isArray(loadouts)) KC.charConfig.weaponLoadouts = {};
   const modeLoadouts = KC.charConfig.weaponLoadouts[mode];
   if (!modeLoadouts || typeof modeLoadouts !== 'object' || Array.isArray(modeLoadouts)) KC.charConfig.weaponLoadouts[mode] = {};
-  KC.charConfig.weaponLoadouts[mode][index] = { finish: config.finish, attachments: config.attachments };
+  const prev = KC.charConfig.weaponLoadouts[mode][index] || {};
+  const nextOptic = config.optic !== undefined ? config.optic : (prev.optic || 'default');
+  KC.charConfig.weaponLoadouts[mode][index] = {
+    finish: config.finish,
+    optic: nextOptic,
+    attachments: config.attachments
+  };
   KC.saveCharConfig(KC.charConfig);
+  if (index === state.weapon && nextOptic && nextOptic !== 'default' && OPTICS[nextOptic]) {
+    player.opticId = nextOptic;
+  }
   if (state.ammo[index] !== undefined) state.ammo[index] = Math.min(state.ammo[index], getMagazineCapacity(index));
   applyWeaponViewCustomization();
   rebuildPlayerRig();
@@ -3404,8 +3655,26 @@ function updateWeaponView(dt) {
   const opticReticle = $('optic-reticle');
   /* Weapons with a real 3D optic aim through their own sight, so the flat HUD ring
      is only a fallback for iron-sight weapons. */
-  const activeSight = activeWeaponGroups[state.weapon] && activeWeaponGroups[state.weapon].userData.sight;
-  const usingSightModel = !!activeSight && activeSight.visible;
+  const activeGroup = activeWeaponGroups[state.weapon];
+  const activeSight = activeGroup && activeGroup.userData.sight;
+  const activeAcog = activeGroup && activeGroup.userData.acogOptic;
+  const activeScopeAtt = activeGroup && activeGroup.userData.customAttachments && activeGroup.userData.customAttachments.scope;
+  const isRpg = G.gameMode === 'bf' && state.weapon === 4;
+  const builtInScope = state.weapon === 3 || (G.gameMode === 'bf' && state.weapon === 8);
+  const usingAcog = !!activeAcog && !isRpg && !builtInScope && (optic.id === 'acog' || optic.id === 'thermal_scope') && (!activeScopeAtt || !activeScopeAtt.visible);
+  if (activeAcog && !isRpg && !builtInScope && (!activeScopeAtt || !activeScopeAtt.visible)) {
+    activeAcog.visible = usingAcog;
+    if (activeSight) activeSight.visible = !usingAcog;
+  }
+  const visibleOpticObj = (usingAcog ? activeAcog : (activeScopeAtt && activeScopeAtt.visible) ? activeScopeAtt : activeSight);
+  if (visibleOpticObj && visibleOpticObj.userData) {
+    if (visibleOpticObj.userData.dot && optic.color) visibleOpticObj.userData.dot.material.color.setHex(optic.color);
+    if (visibleOpticObj.userData.glass) {
+      visibleOpticObj.userData.glass.material.color.setHex(optic.thermalTint ? 0x3ec8ff : 0xa9dcf3);
+      visibleOpticObj.userData.glass.material.opacity = optic.thermalTint ? 0.16 : 0.11;
+    }
+  }
+  const usingSightModel = (!!activeSight && activeSight.visible) || usingAcog || (!!activeScopeAtt && activeScopeAtt.visible);
   const opticAiming = show && player.aiming && player.adsBlend > 0.35 && !useLensOptic && !usingSightModel;
   if (opticReticle) {
     opticReticle.classList.toggle('hidden', !opticAiming);
@@ -5933,9 +6202,30 @@ function pedHeading(axis, dir) {
   return dir > 0 ? -Math.PI / 2 : Math.PI / 2;
 }
 
+/* True on maps that ship real sidewalk data (Downtown Kansas City). */
+function hasRealWalkSpots() {
+  return !!(city && city.mapData && city.mapData.real && city.pedSpots && city.pedSpots.length);
+}
+
+/* Pick a real sidewalk spot near a reference point, preferring 20-90 m away. */
+function pickWalkSpotNear(x, z, minD = 1, maxD = 1e9) {
+  const spots = city.pedSpots;
+  for (let i = 0; i < 24; i++) {
+    const spot = spots[Math.floor(Math.random() * spots.length)];
+    if (!spot) break;
+    const d = dist2(spot.x, spot.z, x, z);
+    if (d >= minD && d <= maxD) return { x: spot.x, z: spot.z };
+  }
+  const fallback = spots[Math.floor(Math.random() * spots.length)];
+  return fallback ? { x: fallback.x, z: fallback.z } : { x, z };
+}
+
 const INNER_ROAD_LINES = [-64, -18, 28, 74];
 
 function spawnStorefrontNpcs() {
+  /* Storefront patrons are authored against the legacy city grid; on the real
+     Downtown KC map they are replaced by pedestrians on actual sidewalks. */
+  if (hasRealWalkSpots()) return;
   /* Notable Kansas City business storefront patrons, diners, commuters & jazz buskers */
   const spots = [
     /* Power & Light / Midland Theatre / Charlie Hustle */
@@ -5975,7 +6265,7 @@ function spawnStorefrontNpcs() {
   for (const s of spots) {
     if (collidesCircle(s.x, s.z, 0.32)) continue;
     const model = makePerson({ type: 'ped', role: s.role, prop: s.prop });
-    model.group.position.set(s.x, 0.14, s.z);
+    model.group.position.set(s.x, groundHeightAt(s.x, s.z) + 0.14, s.z);
     model.group.rotation.y = s.heading;
     scene.add(model.group);
     const ped = {
@@ -5990,26 +6280,36 @@ function spawnStorefrontNpcs() {
 }
 
 function spawnPeds(count = 82) {
+  const real = hasRealWalkSpots();
+  const focus = player.pos;
   for (let i = 0; i < count; i++) {
-    const innerBias = i < count * 0.68;
-    const axis = Math.random() < 0.5 ? 'v' : 'h';
-    const line = innerBias ? KC.pick(INNER_ROAD_LINES) : KC.pick(KC.ROAD_LINES);
-    const side = Math.random() < 0.5 ? 1 : -1;
-    const dir = Math.random() < 0.5 ? 1 : -1;
-    const along = innerBias ? rand(-95, 105) : rand(-170, 170);
-    const offset = 5.75 + rand(-0.35, 0.35);
-    const x = axis === 'v' ? line + side * offset : along;
-    const z = axis === 'v' ? along : line + side * offset;
+    let x, z, axis = 'v', line = 0, side = 1, dir = Math.random() < 0.5 ? 1 : -1, heading;
+    if (real) {
+      /* Real Downtown KC: spawn on actual sidewalks near the player. */
+      const spot = pickWalkSpotNear(focus.x, focus.z, 0, 320);
+      x = spot.x; z = spot.z;
+      heading = rand(0, Math.PI * 2);
+    } else {
+      const innerBias = i < count * 0.68;
+      axis = Math.random() < 0.5 ? 'v' : 'h';
+      line = innerBias ? KC.pick(INNER_ROAD_LINES) : KC.pick(KC.ROAD_LINES);
+      side = Math.random() < 0.5 ? 1 : -1;
+      const along = innerBias ? rand(-95, 105) : rand(-170, 170);
+      const offset = 5.75 + rand(-0.35, 0.35);
+      x = axis === 'v' ? line + side * offset : along;
+      z = axis === 'v' ? along : line + side * offset;
+      heading = pedHeading(axis, dir);
+    }
     if (collidesCircle(x, z, 0.35)) continue;
     const model = makePerson({ type: 'ped' });
-    const heading = pedHeading(axis, dir);
-    model.group.position.set(x, 0.14, z);
+    model.group.position.set(x, groundHeightAt(x, z) + 0.14, z);
     model.group.rotation.y = heading;
     scene.add(model.group);
     const ped = {
       type: 'ped', kind: 'ped', alive: true, hp: 30, model, group: model.group,
       axis, line, side, dir, heading, speed: rand(1.05, 1.65), scared: 0,
-      fleeX: 0, fleeZ: 0, turnCooldown: 0, phase: rand(0, 10), stationary: false
+      fleeX: 0, fleeZ: 0, turnCooldown: 0, phase: rand(0, 10), stationary: false,
+      realWalk: real
     };
     addCharacterTargets(ped);
     peds.push(ped);
@@ -6019,6 +6319,15 @@ function spawnPeds(count = 82) {
 
 /* Recycle distant roaming pedestrians back onto a sidewalk 32m-92m from the player */
 function recyclePedNearPlayer(p, px, pz) {
+  if (hasRealWalkSpots()) {
+    const spot = pickWalkSpotNear(px, pz, 26, 96);
+    p.scared = 0;
+    p.heading = rand(0, Math.PI * 2);
+    p.group.position.set(spot.x, groundHeightAt(spot.x, spot.z) + 0.14, spot.z);
+    p.group.rotation.y = p.heading;
+    p.group.visible = true;
+    return;
+  }
   for (let attempt = 0; attempt < 10; attempt++) {
     const axis = Math.random() < 0.5 ? 'v' : 'h';
     /* Pick a road line within 85m of the player's transverse coordinate */
@@ -6060,14 +6369,18 @@ function updatePeds(dt) {
     const distSq = (pos.x - px) * (pos.x - px) + (pos.z - pz) * (pos.z - pz);
 
     /* Recycle roaming pedestrians that drift >128m away back into a 30m-90m ring around the player */
-    if (!p.stationary && G.mode === 'playing' && distSq > 128 * 128) {
+    const recycleR = city && city.mapData && city.mapData.real ? 300 : 128;
+    if (!p.stationary && G.mode === 'playing' && distSq > recycleR * recycleR) {
       recyclePedNearPlayer(p, px, pz);
       continue;
     }
 
     /* Distance cull distant pedestrians (> 150m) */
-    p.group.visible = distSq <= 150 * 150;
-    if (distSq > 165 * 165) continue;
+    const pedView = city && city.mapData && city.mapData.real ? 220 : 150;
+    p.group.visible = distSq <= pedView * pedView;
+    /* The real map is ~3.2 km across, so distant peds stay simulated and simply
+       stop being drawn rather than being frozen mid-stride. */
+    if (distSq > (city && city.mapData && city.mapData.real ? 260 * 260 : 165 * 165)) continue;
 
     p.turnCooldown = Math.max(0, p.turnCooldown - dt);
 
@@ -7335,7 +7648,8 @@ function resolveBulletHit(h, bullet, originPos) {
     addImpactFlash(h.point, 0xff4b4b, 0.55);
     G.sound.impact();
     showHitmarker(false);
-    damageEwJammer(dmg);
+    const jamDmg = dmg * (Array.isArray(bullet.attachments) && bullet.attachments.includes('fmj') ? 1.25 : 1.0);
+    damageEwJammer(jamDmg);
     return true;
   }
   if (h.object.userData.car) {
@@ -7343,7 +7657,7 @@ function resolveBulletHit(h, bullet, originPos) {
     spawnParticles(h.point.x, h.point.y, h.point.z, 0xffe08a, 7, 4.2, 0.28, 10);
     addImpactFlash(h.point, 0xffb13b, 0.55);
     G.sound.impact();
-    const vehDmg = dmg * 0.72;
+    const vehDmg = dmg * 0.72 * (Array.isArray(bullet.attachments) && bullet.attachments.includes('fmj') ? 1.25 : 1.0);
     const penetrated = damageVehicle(hitCar, vehDmg, h.point, 'small_arms');
     if (penetrated && !hitCar.wrecked) showHitmarker(hitCar.hp <= vehDmg);
     return true;
@@ -7415,7 +7729,7 @@ function originStepDist(a, b) {
 }
 
 function spawnBallisticBullet({ origin, dir, weapon, attachments, stoppingPower, min3PDist }) {
-  const speed = weapon.velocity || 800;
+  const speed = getBulletVelocity(weapon, attachments);
   const bullet = {
     pos: origin.clone(),
     vel: dir.clone().multiplyScalar(speed),
@@ -7619,13 +7933,18 @@ function tryShoot() {
   const equipped = getWeaponAttachments();
   const hasScope = equipped.includes('scope');
   const hasGrip = equipped.includes('grip');
+  const hasAngledGrip = equipped.includes('angled_grip');
+  const hasMuzzleBrake = equipped.includes('muzzle_brake');
+  const hasLaser = equipped.includes('laser');
+  const hasFmj = equipped.includes('fmj');
   const hasSilencer = equipped.includes('silencer');
-  const recoilMult = hasGrip ? 0.6 : 1.0;
+  const recoilMult = (hasGrip ? 0.6 : 1.0) * (hasMuzzleBrake ? 0.78 : 1.0) * (hasAngledGrip ? 0.88 : 1.0);
   /* ADS accuracy now scales with the equipped optic; scope attachment keeps its flat bonus */
   const opticSpread = player.adsBlend > 0.5 ? getOptic().spreadMult : 1.0;
   const spreadMult = Math.min(hasScope ? 0.5 : 1.0, opticSpread);
+  const laserSpreadMult = hasLaser ? (player.adsBlend < 0.5 ? 0.72 : 0.88) : 1.0;
   const effRecoil = w.recoil * adsMult * crouchMult * recoilMult;
-  const effSpread = (w.spread * adsMult * crouchMult * spreadMult) * (activeVehicle ? 1.4 : moveMult);
+  const effSpread = (w.spread * adsMult * crouchMult * spreadMult * laserSpreadMult) * (activeVehicle ? 1.4 : moveMult);
 
   state.recoilPitch += effRecoil + rand(0, 0.004);
   state.recoilYaw += rand(-0.004, 0.004) * adsMult;
@@ -7693,13 +8012,13 @@ function tryShoot() {
         addImpactFlash(h.point, 0xff4b4b, 0.55);
         G.sound.impact();
         showHitmarker(false);
-        damageEwJammer(w.damage / pellets);
+        damageEwJammer((w.damage / pellets) * (hasFmj ? 1.25 : 1.0));
       } else if (h.object.userData.car) {
         const hitCar = h.object.userData.car;
         spawnParticles(h.point.x, h.point.y, h.point.z, 0xffe08a, 7, 4.2, 0.28, 10);
         addImpactFlash(h.point, 0xffb13b, 0.55);
         G.sound.impact();
-        const vehDmg = (w.damage / pellets) * (pellets > 1 ? 0.65 : 0.72);
+        const vehDmg = (w.damage / pellets) * (pellets > 1 ? 0.65 : 0.72) * (hasFmj ? 1.25 : 1.0);
         const penetrated = damageVehicle(hitCar, vehDmg, h.point, 'small_arms');
         if (penetrated && !hitCar.wrecked) showHitmarker(hitCar.hp <= vehDmg);
         if (hitCar.isEventCar && randomEvent.active) {
@@ -8433,6 +8752,8 @@ function switchWeapon(index) {
   const weaponCount = (G.gameMode === 'bf' ? BF_WEAPONS : WEAPONS).length;
   if (activeVehicle || index === state.weapon || index < 0 || index >= weaponCount) return;
   state.weapon = index;
+  const savedOptic = getWeaponOpticSetting(index);
+  if (savedOptic && OPTICS[savedOptic]) player.opticId = savedOptic;
   applyWeaponViewCustomization();
   state.reloading = false;
   state.fireTimer = 0.18;
@@ -11799,10 +12120,12 @@ function updateContract(dt) {
 }
 
 function contractDistance() {
-  if (!state.contract.marker) return 0;
+  const m = state.contract.marker;
+  if (!m || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return 0;
   const px = activeVehicle ? activeVehicle.x : player.pos.x;
   const pz = activeVehicle ? activeVehicle.z : player.pos.z;
-  return dist2(px, pz, state.contract.marker.x, state.contract.marker.z);
+  const d = dist2(px, pz, m.x, m.z);
+  return Number.isFinite(d) ? d : 0;
 }
 
 function updateObjective() {
@@ -11971,6 +12294,13 @@ function findRandomEventSpot() {
   const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
 
   /* Prefer a road or sidewalk spot 34m-68m ahead of the player so it's immediately visible */
+  if (hasRealWalkSpots()) {
+    /* Real Downtown KC: drop the event on an actual sidewalk ahead of the player. */
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const spot = pickWalkSpotNear(px, pz, 30, 90);
+      if (!collidesCircle(spot.x, spot.z, 1.8)) return { x: spot.x, z: spot.z };
+    }
+  }
   for (let attempt = 0; attempt < 35; attempt++) {
     const spread = attempt < 15 ? rand(-1.0, 1.0) : rand(-Math.PI, Math.PI);
     const baseAng = Math.atan2(fwdZ, fwdX) + spread;
@@ -11996,7 +12326,7 @@ function findRandomEventSpot() {
 
 function buildRandomEventBeacon(x, z, colorHex) {
   const g = new THREE.Group();
-  g.position.set(x, 0.14, z);
+  g.position.set(x, groundHeightAt(x, z) + 0.02, z);
 
   const beamMat = new THREE.MeshBasicMaterial({
     color: colorHex, transparent: true, opacity: 0.14, side: THREE.DoubleSide,
@@ -13160,6 +13490,8 @@ function setStickDeadzone(value) {
   if (output) output.textContent = player.stickDeadzone.toFixed(2);
 }
 
+const PLAYER_SPRINT_SPEED = 9.0;
+
 function updatePlayer(dt) {
   state.damageTimer += dt;
   /* Realistic bleeding trauma & crouch-in-cover bandaging */
@@ -13213,7 +13545,8 @@ function updatePlayer(dt) {
   /* Aim Down Sights (ADS) state */
   player.aiming = !player.climbing && !state.reloading && !state.weaponLowered && state.meleeTimer <= 0 && (pointer.aiming || gamepadState.aim || isControlDown(activeVehicle ? 'vehicleAim' : 'aim'));
   const targetAds = player.aiming ? 1 : 0;
-  player.adsBlend = lerp(player.adsBlend, targetAds, 1 - Math.exp(-dt * 15));
+  const adsRate = getWeaponAttachments().includes('angled_grip') ? 21 : 15;
+  player.adsBlend = lerp(player.adsBlend, targetAds, 1 - Math.exp(-dt * adsRate));
 
   /* Lean Left / Lean Right: Q/Z = left (-1), E/X = right (+1) */
   const nearInteractable = (state.contract.stage === 'travel' && state.contract.marker && contractDistance() < 7) || !!findNearestShop() || !!findNearestVendorCart() || !!findNearestInteriorDoor();
@@ -13258,14 +13591,14 @@ function updatePlayer(dt) {
 
   if (player.slideTimer > 0) {
     player.slideTimer -= dt;
-    const slideSpd = 8.8 * clamp(player.slideTimer / 0.62, 0.3, 1);
+    const slideSpd = 9.8 * clamp(player.slideTimer / 0.62, 0.3, 1);
     player.vel.x = player.slideDir.x * slideSpd;
     player.vel.z = player.slideDir.z * slideSpd;
   } else if (player.vaultTimer > 0) {
     /* Vault commitment: horizontal carry velocity holds until the obstacle is cleared */
   } else {
     let baseSpeed = 4.6;
-    if (sprint) baseSpeed = 7.8;
+    if (sprint) baseSpeed = PLAYER_SPRINT_SPEED;
     else if (player.prone) baseSpeed = 1.1;
     else if (player.crouching) baseSpeed = 2.65;
     else if (player.aiming) baseSpeed = 3.1;
@@ -14265,31 +14598,29 @@ function updateHUD() {
   if ($('ammo')) $('ammo').textContent = String(state.ammo[state.weapon]);
   if ($('reserve')) $('reserve').textContent = '∞';
   if ($('weapon-bar-fill')) $('weapon-bar-fill').style.width = clamp(state.ammo[state.weapon] / getMagazineCapacity() * 100, 0, 100) + '%';
-  if ($('slot-1')) $('slot-1').classList.toggle('active', state.weapon === 0);
-  if ($('slot-2')) $('slot-2').classList.toggle('active', state.weapon === 1);
-  if ($('slot-3')) $('slot-3').classList.toggle('active', state.weapon === 2);
-  if ($('slot-4')) $('slot-4').classList.toggle('active', state.weapon === 3);
-  if ($('slot-5')) {
-    $('slot-5').classList.toggle('active', state.weapon === 4);
-    $('slot-5').classList.toggle('hidden', G.gameMode !== 'bf');
-  }
-  const slotNames = G.gameMode === 'bf' ? ['1·M1911', '2·M4A1', '3·AK-47', '4·M24', '5·RPG'] : ['1·PISTOL', '2·CARBINE', '3·SHOTGUN', '4·SNIPER'];
-  for (let i = 0; i < slotNames.length; i++) {
+  const slotNames = G.gameMode === 'bf'
+    ? ['1·M1911', '2·M4A1', '3·AK-47', '4·M24', '5·RPG', '6·MP7', '7·M870', '8·M249', '9·MK14']
+    : ['1·PISTOL', '2·CARBINE', '3·SHOTGUN', '4·SNIPER', '5·UZI'];
+  for (let i = 0; i < 9; i++) {
     const slot = $('slot-' + (i + 1));
-    if (slot) slot.textContent = slotNames[i];
+    if (!slot) continue;
+    const activeInMode = i < slotNames.length;
+    slot.classList.toggle('hidden', !activeInMode);
+    slot.classList.toggle('active', activeInMode && state.weapon === i);
+    if (activeInMode) slot.textContent = slotNames[i];
   }
   const reloadHint = $('reload-hint');
   if (reloadHint) {
     reloadHint.classList.toggle('reloading', state.reloading);
-    reloadHint.textContent = state.reloading ? 'RELOADING...' : 'R // RELOAD';
+    reloadHint.textContent = state.reloading ? 'RELOADING...' : 'R // RELOAD · F2 // GUNSMITH';
   }
   const attEl = $('attachments');
   const equipped = getWeaponAttachments();
   if (attEl) {
-    let txt = 'ATTACHMENTS: ' + (equipped.length ? equipped.map((a) => ATTACHMENTS[a].name).join(' · ') : 'NONE');
+    let txt = 'ATTACHMENTS: ' + (equipped.length ? equipped.map((a) => (ATTACHMENTS[a] ? ATTACHMENTS[a].name : a)).join(' · ') : 'NONE');
     if (G.gameMode === 'bf') {
       if (state.stoppingPowerAmmo > 0) txt += ' · ⚡ STOPPING POWER x' + state.stoppingPowerAmmo;
-      else if (state.stoppingPowerCooldown <= 0) txt += ' · [6] STOPPING POWER READY';
+      else if (state.stoppingPowerCooldown <= 0) txt += ' · [0] STOPPING POWER READY';
       else txt += ' · SP ' + Math.ceil(state.stoppingPowerCooldown) + 'S';
     }
     attEl.textContent = txt;
@@ -14406,18 +14737,26 @@ function writeStore(key, value) {
 }
 
 function findSafeSpawn() {
-  const candidates = [
-    [2, 10], [0, 17], [-5, 16], [8, 17], [5, 2], [24, 8],
-    [-24, 8], [0, 24], [24, -6], [40, 66], [0, 66], [0, -24]
-  ];
-  for (const c of candidates) {
+  /* Prefer the map's own authored spawn point (real Downtown KC uses its
+     Power & Light plaza), then fall back to scanning outward. */
+  const authored = city && city.spawnPoints && city.spawnPoints.player;
+  const list = [];
+  if (authored && authored.length) {
+    for (const p of authored) list.push([p.x, p.z]);
+  }
+  for (const [dx, dz] of [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3], [6, 6], [-6, 6], [6, -6], [-6, -6], [12, 0], [0, 12]]) {
+    const base = list[0] || [2, 10];
+    list.push([base[0] + dx, base[1] + dz]);
+  }
+  list.push([2, 10], [0, 17], [-5, 16], [8, 17], [5, 2], [24, 8], [-24, 8], [0, 24]);
+  for (const c of list) {
     if (!collidesCircle(c[0], c[1], 0.55)) return { x: c[0], z: c[1] };
   }
   return { x: 2, z: 10 };
 }
 
 function resetPlayer(spawn) {
-  player.pos.set(spawn.x, 0, spawn.z);
+  player.pos.set(spawn.x, groundHeightAt(spawn.x, spawn.z), spawn.z);
   player.vel.set(0, 0, 0);
   player.yaw = -2.35;
   player.pitch = 0;
@@ -14540,7 +14879,7 @@ function startGame() {
   state.policeTimer = 1.5;
   state.lastPoliceCar = -99;
   state.weapon = 0;
-  state.ammo = [12, 24, 8, 5];
+  state.ammo = WEAPONS.map((w, index) => getMagazineCapacity(index));
   state.fireTimer = 0;
   state.reloading = false;
   state.reloadTimer = 0;
@@ -14959,6 +15298,8 @@ function spawnAtBase(base) {
   state.grenades = cls.grenades;
   state.weapon = cls.weapon;
   player.attachments = cls.attachments.slice();
+  const classOptic = getWeaponOpticSetting(cls.weapon);
+  if (classOptic && OPTICS[classOptic]) player.opticId = classOptic;
   applyWeaponViewCustomization();
   rebuildPlayerRig();
   state.ammo = BF_WEAPONS.map((w, index) => getMagazineCapacity(index));
@@ -15207,6 +15548,7 @@ function interact() {
 }
 
 let closeCharacterCustomizer = null;
+let openGunsmithModal = null;
 function hideCharacterModal() {
   if (closeCharacterCustomizer) closeCharacterCustomizer();
   else if ($('char-modal')) $('char-modal').classList.add('hidden');
@@ -15220,6 +15562,8 @@ function wireCharacterModal() {
   const canvas = $('char-preview-canvas');
   const weaponSelect = $('custom-weapon');
   const finishSelect = $('custom-finish');
+  const opticSelect = $('custom-optic');
+  const statsBox = $('gunsmith-stats');
   const attachmentInputs = Array.from($('custom-attachments').querySelectorAll('input'));
   let tab = 'appearance';
   let previewRenderer = null;
@@ -15229,6 +15573,7 @@ function wireCharacterModal() {
   let previewAngle = 0.3;
   let returnFocus = null;
   let dragX = null;
+  let resumePlayingOnClose = false;
 
   const selectedWeapon = () => Number(weaponSelect.value) || 0;
   const renderPreview = () => {
@@ -15260,22 +15605,51 @@ function wireCharacterModal() {
     $('military-pattern-row').classList.toggle('hidden', G.gameMode !== 'bf');
     $('char-preview-tag').textContent = cfg.callsign || 'Rookie';
   };
+  const renderGunsmithStats = (index, attachments, opticId) => {
+    if (!statsBox) return;
+    const weapon = (G.gameMode === 'bf' ? BF_WEAPONS : WEAPONS)[index];
+    if (!weapon) { statsBox.innerHTML = ''; return; }
+    const tiers = Array.isArray(weapon.damageTiers) ? weapon.damageTiers : [[Infinity, weapon.damage || 25]];
+    const rMult = getRangeMultiplier(attachments);
+    const tierTxt = tiers.map((t, i) => {
+      const lim = t[0] === Infinity ? '+' : Math.round(t[0] * rMult) + 'm';
+      return (i === 0 ? '0-' + lim : lim) + ': <b>' + t[1] + '</b>';
+    }).join(' · ');
+    const core = computeWeaponMetrics(weapon, 15, 'upperTorso', 100, attachments, false);
+    const hc = computeWeaponMetrics(weapon, 15, 'upperTorso', 30, attachments, false);
+    const vel = Math.round(getBulletVelocity(weapon, attachments));
+    const cap = getMagazineCapacity(index);
+    const penPct = Math.round(Math.min(0.96, (weapon.penetration || 0.5) * (attachments.includes('fmj') ? 1.35 : 1.0)) * 100);
+    const opticName = opticId && opticId !== 'default' && OPTICS[opticId] ? OPTICS[opticId].name : 'DEFAULT';
+    statsBox.innerHTML =
+      '<div><span>DAMAGE TIERS</span><strong>' + tierTxt + '</strong></div>' +
+      '<div><span>RPM // VELOCITY</span><strong>' + Math.round(core.rpm) + ' RPM · ' + vel + ' m/s</strong></div>' +
+      '<div><span>CORE (100 HP)</span><strong>' + core.stk + ' STK · ' + Math.round(core.ttkBaseMs) + 'ms TTK</strong></div>' +
+      '<div><span>HARDCORE / PEN</span><strong>' + hc.stk + ' STK · ' + penPct + '% PEN · ' + cap + ' RDS · ' + opticName + '</strong></div>';
+  };
   const syncWeapon = () => {
     const index = selectedWeapon();
     const config = KC.getWeaponCustomization(cfg, G.gameMode, index);
     const attachments = config.attachments === null ? player.attachments : config.attachments;
     const isRpg = G.gameMode === 'bf' && index === 4;
     finishSelect.value = config.finish;
+    if (opticSelect) {
+      opticSelect.value = config.optic || 'default';
+      opticSelect.disabled = isRpg;
+    }
     for (const input of attachmentInputs) {
       input.checked = attachments.includes(input.value);
       input.disabled = isRpg;
     }
     $('custom-weapon-help').textContent = isRpg
-      ? 'The RPG supports finishes but not attachments.'
+      ? 'The RPG supports finishes but not attachments or optics.'
       : config.attachments === null
-        ? 'Class or collected attachments apply until you customize this weapon.'
-        : 'Attachments are free and saved separately for this weapon.';
-    if (!isRpg && index === 3) $('custom-weapon-help').textContent += ' The sniper rifle has a built-in scope.';
+        ? 'Live changes apply immediately in-match. Attachments are free and saved per weapon.'
+        : 'Saved custom Gunsmith build — changes apply live to your active weapon.';
+    if (!isRpg && (index === 3 || (G.gameMode === 'bf' && index === 8))) {
+      $('custom-weapon-help').textContent += ' Precision marksman chassis includes an integrated scope.';
+    }
+    renderGunsmithStats(index, attachments, config.optic);
   };
   const saveAppearance = () => {
     syncAppearance();
@@ -15308,8 +15682,19 @@ function wireCharacterModal() {
     $('char-random-btn').classList.toggle('hidden', tab !== 'appearance');
     updatePreview();
   };
-  const open = () => {
-    returnFocus = document.activeElement;
+  const open = (initialTab = 'appearance', options = {}) => {
+    const inGame = !!options.inGame || G.mode === 'playing';
+    resumePlayingOnClose = inGame && G.mode === 'playing';
+    if (resumePlayingOnClose) {
+      G.mode = 'paused';
+      state.firing = false;
+      pointer.firing = false;
+      pointer.aiming = false;
+      player.aiming = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+      $('pointer-hint').classList.add('hidden');
+    }
+    returnFocus = resumePlayingOnClose ? null : document.activeElement;
     modal.classList.remove('hidden');
     weaponSelect.replaceChildren();
     (G.gameMode === 'bf' ? BF_WEAPONS : WEAPONS).forEach((weapon, index) => {
@@ -15338,11 +15723,12 @@ function wireCharacterModal() {
       previewScene = null;
       previewCamera = null;
     }
-    setTab('appearance');
+    setTab(typeof initialTab === 'string' ? initialTab : 'appearance');
     menuFocusScreen = null;
     focusMenuDefault(modal);
     G.sound.ui();
   };
+  openGunsmithModal = () => open('weapons', { inGame: G.mode === 'playing' });
   closeCharacterCustomizer = () => {
     modal.classList.add('hidden');
     if (previewRig) KC.disposeCharacterRig(previewRig);
@@ -15354,18 +15740,40 @@ function wireCharacterModal() {
     previewScene = null;
     previewCamera = null;
     dragX = null;
+    if (resumePlayingOnClose) {
+      resumePlayingOnClose = false;
+      G.mode = 'playing';
+      applyWeaponViewCustomization();
+      rebuildPlayerRig();
+      updateHUD();
+      updateWeaponView(0);
+      requestLock();
+      return;
+    }
     if (returnFocus && returnFocus.isConnected) focusMenuElement(returnFocus);
     returnFocus = null;
     menuFocusScreen = null;
   };
-  bindBtn('open-char-btn', open);
-  bindBtn('pause-char-btn', open);
+  bindBtn('open-char-btn', () => open('appearance'));
+  bindBtn('pause-char-btn', () => open('appearance'));
+  bindBtn('pause-gunsmith-btn', () => open('weapons'));
+  bindBtn('deploy-gunsmith-btn', () => open('weapons'));
   bindBtn('close-char-btn', () => { hideCharacterModal(); G.sound.ui(); });
   modal.querySelectorAll('[data-custom-tab]').forEach(button => button.addEventListener('click', () => {
     setTab(button.dataset.customTab);
     G.sound.ui();
   }));
   KC.WEAPON_FINISHES.forEach(finish => finishSelect.add(new Option(finish.label, finish.id)));
+  if (opticSelect && Array.isArray(KC.WEAPON_OPTICS)) {
+    opticSelect.replaceChildren();
+    KC.WEAPON_OPTICS.forEach(opt => opticSelect.add(new Option(opt.label, opt.id)));
+    opticSelect.addEventListener('change', () => {
+      const config = KC.getWeaponCustomization(cfg, G.gameMode, selectedWeapon());
+      saveWeaponCustomization(selectedWeapon(), { ...config, optic: opticSelect.value });
+      syncWeapon();
+      updatePreview();
+    });
+  }
   weaponSelect.addEventListener('change', () => { syncWeapon(); updatePreview(); });
   finishSelect.addEventListener('change', () => {
     const config = KC.getWeaponCustomization(cfg, G.gameMode, selectedWeapon());
@@ -15381,7 +15789,7 @@ function wireCharacterModal() {
     updatePreview();
   });
   bindBtn('custom-weapon-reset', () => {
-    saveWeaponCustomization(selectedWeapon(), { finish: 'default', attachments: null });
+    saveWeaponCustomization(selectedWeapon(), { finish: 'default', optic: 'default', attachments: null });
     syncWeapon();
     updatePreview();
     G.sound.ui();
@@ -16216,6 +16624,11 @@ function wireUI() {
 
     const screen = activeMenuScreen();
     if (screen) {
+      if (screen.id === 'char-modal' && (hasControlKey(e.code, 'gunsmith') || e.code === 'F2') && !e.repeat) {
+        e.preventDefault();
+        hideCharacterModal();
+        return;
+      }
       if (screen.id === 'rp-menu' && hasControlKey(e.code, 'roleplayMenu')) {
         e.preventDefault();
         if (!e.repeat) toggleRPMenu();
@@ -16308,9 +16721,15 @@ function wireUI() {
       else switchWeapon(1);
     } else if (hasControlKey(e.code, 'weapon3')) switchWeapon(2);
     else if (hasControlKey(e.code, 'weapon4')) switchWeapon(3);
-    else if (hasControlKey(e.code, 'weapon5') && G.gameMode === 'bf') switchWeapon(4);
-    else if (e.code === 'Digit6' && G.gameMode === 'bf') activateStoppingPower();
-    else if (hasControlKey(e.code, 'pause')) pauseGame();
+    else if (hasControlKey(e.code, 'weapon5')) switchWeapon(4);
+    else if (e.code === 'Digit6' && G.gameMode === 'bf') switchWeapon(5);
+    else if (e.code === 'Digit7' && G.gameMode === 'bf') switchWeapon(6);
+    else if (e.code === 'Digit8' && G.gameMode === 'bf') switchWeapon(7);
+    else if (e.code === 'Digit9' && G.gameMode === 'bf') switchWeapon(8);
+    else if (e.code === 'Digit0' && G.gameMode === 'bf') activateStoppingPower();
+    else if (hasControlKey(e.code, 'gunsmith') || e.code === 'F2') {
+      if (typeof openGunsmithModal === 'function') openGunsmithModal();
+    } else if (hasControlKey(e.code, 'pause')) pauseGame();
   });
 
   document.addEventListener('keyup', (e) => {
@@ -16675,9 +17094,19 @@ function buildWorldCity(map) {
 function buildGtbCity() {
   const proxy = { add(...objects) { for (const o of objects) worldRoot.add(o); } };
   KC.WORLD_LIMIT = 260;
-  MM_EXTENT = 262;
+  const built = KC.buildCity(proxy);
+  /* The real Downtown KC map is far larger than the legacy 30 m grid, so the
+     minimap extent, world limit and minimap base all follow its true size. */
+  if (built && built.mapData && built.mapData.real) {
+    const half = built.mapData.bounds || KC.WORLD_LIMIT;
+    KC.WORLD_LIMIT = half + 6;
+    MM_EXTENT = half;
+    minimapBase = null;
+  } else {
+    MM_EXTENT = 262;
+  }
   mpMapId = 'gtb';
-  return KC.buildCity(proxy);
+  return built;
 }
 
 function disposeObject3D(root, disposed = new Set()) {
@@ -17123,10 +17552,15 @@ window.POLYGONE = {
   getMpRuleset,
   setMpRuleset,
   getRangeMultiplier,
+  getBulletVelocity,
   getTieredBaseDamage,
   resolveHitZone,
   computeWeaponDamage,
   computeWeaponMetrics,
+  PLAYER_SPRINT_SPEED,
+  OPTICS,
+  ATTACHMENTS,
+  openGunsmith: () => openGunsmithModal && openGunsmithModal(),
   activateStoppingPower,
   applyRemoteHit,
   activeBullets,

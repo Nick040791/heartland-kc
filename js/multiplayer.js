@@ -84,6 +84,11 @@
       { id: 'chain', label: 'GOLD CHAIN' },
       { id: 'backpack', label: 'LOOT PACK' },
       { id: 'bandana', label: 'FACE BANDANA' },
+      { id: 'nvg_goggles', label: 'QUAD NVG MOUNT' },
+      { id: 'tac_headset', label: 'COMMS HEADSET' },
+      { id: 'gas_mask', label: 'CBRN GAS MASK' },
+      { id: 'ammo_rig', label: 'CHEST MAG RIG' },
+      { id: 'ghillie_hood', label: 'RECON HOOD' },
       { id: 'none', label: 'NONE' }
     ]
   };
@@ -107,18 +112,34 @@
     { id: 'black', label: 'CARBON', color: 0x252b2b },
     { id: 'tan', label: 'DESERT TAN', color: 0xa38b64 },
     { id: 'olive', label: 'FIELD OLIVE', color: 0x566348 },
-    { id: 'steel', label: 'STEEL', color: 0x929da2 }
+    { id: 'steel', label: 'STEEL', color: 0x929da2 },
+    { id: 'multicam', label: 'MULTICAM FDE', color: 0x8c7f5a },
+    { id: 'arctic', label: 'ARCTIC WHITE', color: 0xd6dce2 },
+    { id: 'crimson', label: 'CRIMSON OPS', color: 0x8e242a },
+    { id: 'gold', label: 'GOLD PLATED', color: 0xd4a63a }
   ];
-  KC.WEAPON_ATTACHMENTS = ['scope', 'grip', 'silencer', 'extmag'];
+  KC.WEAPON_OPTICS = [
+    { id: 'default', label: 'DEFAULT OPTIC' },
+    { id: 'iron', label: 'REFLEX OPEN (1.0x)' },
+    { id: 'holo', label: 'EOTECH HOLO (1.1x)' },
+    { id: 'reddot', label: 'AIMPOINT RED DOT (1.45x)' },
+    { id: 'acog', label: 'ACOG 2.5x PRISM' },
+    { id: 'thermal_scope', label: 'FLIR THERMAL (3.0x)' },
+    { id: 'mag', label: 'MARKSMAN 4-8x LENS' }
+  ];
+  KC.WEAPON_ATTACHMENTS = ['scope', 'grip', 'silencer', 'extmag', 'heavy_barrel', 'muzzle_brake', 'laser', 'angled_grip', 'fmj'];
   KC.getWeaponCustomization = function (cfg, mode, index) {
-    const validSlot = (mode === 'gtb' && Number.isInteger(index) && index >= 0 && index < 4)
-      || (mode === 'bf' && Number.isInteger(index) && index >= 0 && index < 5);
+    const validSlot = (mode === 'gtb' && Number.isInteger(index) && index >= 0 && index < 5)
+      || (mode === 'bf' && Number.isInteger(index) && index >= 0 && index < 9);
     const raw = validSlot && cfg && cfg.weaponLoadouts && cfg.weaponLoadouts[mode] && cfg.weaponLoadouts[mode][index];
     const finish = raw && KC.WEAPON_FINISHES.some(item => item.id === raw.finish) ? raw.finish : 'default';
+    const optic = (mode === 'bf' && index === 4)
+      ? 'default'
+      : (raw && KC.WEAPON_OPTICS.some(item => item.id === raw.optic) ? raw.optic : 'default');
     const attachments = raw && Array.isArray(raw.attachments)
       ? KC.WEAPON_ATTACHMENTS.filter(item => raw.attachments.includes(item))
       : null;
-    return { finish, attachments: mode === 'bf' && index === 4 ? [] : attachments };
+    return { finish, optic, attachments: mode === 'bf' && index === 4 ? [] : attachments };
   };
 
   KC.loadCharConfig = function () {
@@ -424,6 +445,65 @@
       const mask = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.135, 0.13, 7), accentMat);
       mask.position.set(0, 0.10, -0.01);
       headPivot.add(mask);
+    } else if (cfg.accessory === 'nvg_goggles') {
+      const mount = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.06), darkMat);
+      mount.position.set(0, 0.28, -0.19);
+      const nvgLensMat = new THREE.MeshBasicMaterial({ color: 0x38ff8c, toneMapped: false });
+      headPivot.add(mount);
+      for (const nx of [-0.082, -0.032, 0.032, 0.082]) {
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.022, 0.095, 6), darkMat);
+        tube.rotation.x = Math.PI / 2 - 0.12;
+        tube.position.set(nx, 0.235, -0.225);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.016, 6), nvgLensMat);
+        lens.rotation.y = Math.PI;
+        lens.position.set(nx, 0.230, -0.274);
+        headPivot.add(tube, lens);
+      }
+    } else if (cfg.accessory === 'tac_headset') {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.014, 4, 10, Math.PI), darkMat);
+      band.position.set(0, 0.22, 0.0);
+      headPivot.add(band);
+      for (const sx of [-0.185, 0.185]) {
+        const cup = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.11, 0.09), darkMat);
+        cup.position.set(sx, 0.185, 0.01);
+        headPivot.add(cup);
+      }
+      const boom = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.015, 0.15), steelMat);
+      boom.position.set(-0.15, 0.11, -0.09);
+      boom.rotation.y = -0.35;
+      headPivot.add(boom);
+    } else if (cfg.accessory === 'gas_mask') {
+      const maskVisorMat = new THREE.MeshStandardMaterial({ color: 0x101820, roughness: 0.18, metalness: 0.85, flatShading: true });
+      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.13, 0.11), darkMat);
+      snout.position.set(0, 0.11, -0.155);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.085, 0.06), maskVisorMat);
+      visor.position.set(0, 0.205, -0.16);
+      headPivot.add(snout, visor);
+      for (const cx of [-0.09, 0.09]) {
+        const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, 0.06, 6), armorMat);
+        canister.rotation.x = Math.PI / 2;
+        canister.position.set(cx, 0.095, -0.20);
+        headPivot.add(canister);
+      }
+    } else if (cfg.accessory === 'ammo_rig') {
+      const placard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.34), armorMat);
+      placard.position.set(0, 0.34, -0.02);
+      chestGroup.add(placard);
+      for (const px of [-0.12, 0, 0.12]) {
+        const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.15, 0.06), darkMat);
+        pouch.position.set(px, 0.31, -0.19);
+        chestGroup.add(pouch);
+      }
+      const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.34, 4), darkMat);
+      whip.position.set(-0.20, 0.64, 0.14);
+      chestGroup.add(whip);
+    } else if (cfg.accessory === 'ghillie_hood') {
+      const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.23, 0.34, 7), armorMat);
+      hood.position.set(0, 0.23, 0.03);
+      const mantle = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.38), armorMat);
+      mantle.position.set(0, 0.61, 0.03);
+      headPivot.add(hood);
+      chestGroup.add(mantle);
     }
 
     /* Two-Segment Tapered PS1 Articulated Arms */
@@ -634,8 +714,55 @@
     rpgMesh.visible = false;
     weaponAnchor.add(rpgMesh);
 
-    const weaponMeshes = [pistolMesh, rifleMesh, isMilitary ? akMesh : shotgunMesh, sniperMesh, rpgMesh];
-    const muzzlePositions = [-0.25, -0.75, isMilitary ? -0.81 : -0.78, -0.93, -0.76];
+    /* 5. MP7A1 PDW / Micro-Uzi SMG */
+    const smgMesh = new THREE.Group();
+    addWeaponBox(smgMesh, [0.056, 0.082, 0.30], darkMat, [0, 0.015, -0.10]);
+    const smgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.22, 6), steelMat);
+    smgBarrel.rotation.x = Math.PI / 2;
+    smgBarrel.position.set(0, 0.025, -0.34);
+    smgMesh.add(smgBarrel);
+    const smgMagazine = addWeaponBox(smgMesh, [0.036, 0.16, 0.048], steelMat, [0, -0.09, -0.04]);
+    addWeaponBox(smgMesh, [0.046, 0.085, 0.16], armorMat, [0, 0.01, 0.10]);
+    smgMesh.visible = false;
+    weaponAnchor.add(smgMesh);
+
+    /* 6. M249 SAW LMG */
+    const lmgMesh = new THREE.Group();
+    addWeaponBox(lmgMesh, [0.082, 0.105, 0.42], darkMat, [0, 0.01, -0.14]);
+    addWeaponBox(lmgMesh, [0.072, 0.085, 0.28], armorMat, [0, 0.015, -0.44]);
+    const lmgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.36, 6), steelMat);
+    lmgBarrel.rotation.x = Math.PI / 2;
+    lmgBarrel.position.set(0, 0.028, -0.72);
+    lmgMesh.add(lmgBarrel);
+    const lmgBoxMat = new THREE.MeshStandardMaterial({ color: 0x3b4a32, roughness: 0.85, flatShading: true });
+    const lmgMagazine = addWeaponBox(lmgMesh, [0.11, 0.135, 0.14], lmgBoxMat, [0, -0.09, -0.18]);
+    addWeaponBox(lmgMesh, [0.064, 0.10, 0.24], darkMat, [0, -0.01, 0.18]);
+    addWeaponBox(lmgMesh, [0.025, 0.025, 0.18], darkMat, [-0.045, -0.045, -0.48]);
+    addWeaponBox(lmgMesh, [0.025, 0.025, 0.18], darkMat, [0.045, -0.045, -0.48]);
+    lmgMesh.visible = false;
+    weaponAnchor.add(lmgMesh);
+
+    /* 7. MK14 EBR Marksman Rifle */
+    const dmrMesh = new THREE.Group();
+    addWeaponBox(dmrMesh, [0.062, 0.088, 0.44], armorMat, [0, 0.008, -0.14]);
+    const dmrBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.017, 0.48, 6), steelMat);
+    dmrBar.rotation.x = Math.PI / 2;
+    dmrBar.position.set(0, 0.026, -0.58);
+    const dmrScope = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.022, 0.24, 7), darkMat);
+    dmrScope.rotation.x = Math.PI / 2;
+    dmrScope.position.set(0, 0.085, -0.14);
+    dmrMesh.add(dmrBar, dmrScope);
+    const dmrMagazine = addWeaponBox(dmrMesh, [0.044, 0.125, 0.075], darkMat, [0, -0.085, -0.17]);
+    addWeaponBox(dmrMesh, [0.054, 0.10, 0.24], armorMat, [0, -0.01, 0.18]);
+    dmrMesh.visible = false;
+    weaponAnchor.add(dmrMesh);
+
+    const weaponMeshes = isMilitary
+      ? [pistolMesh, rifleMesh, akMesh, sniperMesh, rpgMesh, smgMesh, shotgunMesh, lmgMesh, dmrMesh]
+      : [pistolMesh, rifleMesh, shotgunMesh, sniperMesh, smgMesh];
+    const muzzlePositions = isMilitary
+      ? [-0.25, -0.75, -0.81, -0.93, -0.76, -0.49, -0.78, -0.90, -0.86]
+      : [-0.25, -0.75, -0.78, -0.93, -0.49];
     weaponMeshes.forEach((weapon, index) => {
       const customization = KC.getWeaponCustomization(cfg, isMilitary ? 'bf' : 'gtb', index);
       const finish = KC.WEAPON_FINISHES.find(item => item.id === customization.finish);
@@ -647,13 +774,25 @@
         });
       }
       const attachments = customization.attachments === null ? (opts.defaultAttachments || []) : customization.attachments;
+      const isRpgSlot = isMilitary && index === 4;
+      if (isRpgSlot) return;
       if (attachments.includes('silencer')) {
         const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.19, 6), darkMat);
         suppressor.rotation.x = Math.PI / 2;
         suppressor.position.set(0, 0.025, muzzlePositions[index] - 0.08);
         weapon.add(suppressor);
+      } else if (attachments.includes('muzzle_brake')) {
+        const brake = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.044, 0.08), steelMat);
+        brake.position.set(0, 0.025, muzzlePositions[index] - 0.03);
+        weapon.add(brake);
       }
-      if (attachments.includes('scope') && index !== 3) {
+      if (attachments.includes('heavy_barrel')) {
+        const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.22, 6), steelMat);
+        sleeve.rotation.x = Math.PI / 2;
+        sleeve.position.set(0, 0.025, muzzlePositions[index] + 0.09);
+        weapon.add(sleeve);
+      }
+      if (attachments.includes('scope') && index !== 3 && !(isMilitary && index === 8)) {
         const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.15, 6), darkMat);
         scope.rotation.x = Math.PI / 2;
         scope.position.set(0, 0.12, -0.12);
@@ -663,6 +802,16 @@
         const foregrip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.05), darkMat);
         foregrip.position.set(0, -0.08, -0.39);
         weapon.add(foregrip);
+      } else if (attachments.includes('angled_grip')) {
+        const angled = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.05, 0.11), darkMat);
+        angled.rotation.x = 0.45;
+        angled.position.set(0, -0.055, -0.38);
+        weapon.add(angled);
+      }
+      if (attachments.includes('laser')) {
+        const laserBox = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.032, 0.08), darkMat);
+        laserBox.position.set(0.045, 0.025, -0.34);
+        weapon.add(laserBox);
       }
       if (attachments.includes('extmag')) {
         const extended = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.06), darkMat);
@@ -734,12 +883,18 @@
       sniperMesh,
       akMesh,
       rpgMesh,
+      smgMesh,
+      lmgMesh,
+      dmrMesh,
       military: isMilitary,
       rifleMagazine: rMag,
       akMagazine: akMag,
       pistolMagazine,
       pistolSlide: pSlide,
       sniperMagazine,
+      smgMagazine,
+      lmgMagazine,
+      dmrMagazine,
       muzzleFlash3P,
       shadow,
       tagSprite,
@@ -844,23 +999,35 @@
     rig.bladeYaw = KC.lerp(rig.bladeYaw || 0, bladeTarget, 0.2);
     const blade = rig.bladeYaw;
 
-    /* Battlefield and roleplay use different weapons in slot 3. */
+    /* Battlefield and roleplay use different weapons per slot. */
     const isLongGun = weaponIndex >= 1;
     if (rig.pistolMesh) rig.pistolMesh.visible = hasWeapon && weaponIndex === 0;
-    if (rig.rifleMesh) rig.rifleMesh.visible = hasWeapon && (weaponIndex === 1 || (!rig.military && weaponIndex >= 4));
-    if (rig.shotgunMesh) rig.shotgunMesh.visible = hasWeapon && !rig.military && weaponIndex === 2;
+    if (rig.rifleMesh) rig.rifleMesh.visible = hasWeapon && (weaponIndex === 1 || (!rig.military && weaponIndex >= 5));
+    if (rig.shotgunMesh) rig.shotgunMesh.visible = hasWeapon && (rig.military ? weaponIndex === 6 : weaponIndex === 2);
     if (rig.sniperMesh) rig.sniperMesh.visible = hasWeapon && weaponIndex === 3;
     if (rig.akMesh) rig.akMesh.visible = hasWeapon && rig.military && weaponIndex === 2;
     if (rig.rpgMesh) rig.rpgMesh.visible = hasWeapon && rig.military && weaponIndex === 4;
+    if (rig.smgMesh) rig.smgMesh.visible = hasWeapon && (rig.military ? weaponIndex === 5 : weaponIndex === 4);
+    if (rig.lmgMesh) rig.lmgMesh.visible = hasWeapon && rig.military && weaponIndex === 7;
+    if (rig.dmrMesh) rig.dmrMesh.visible = hasWeapon && rig.military && weaponIndex === 8;
     const reloadWave = reloading ? Math.sin(KC.clamp(reloadProgress, 0, 1) * Math.PI) : 0;
     if (rig.rifleMagazine) rig.rifleMagazine.position.y = -0.095 - (weaponIndex === 1 ? reloadWave * 0.09 : 0);
     if (rig.akMagazine) rig.akMagazine.position.y = -0.10 - (weaponIndex === 2 ? reloadWave * 0.09 : 0);
     if (rig.pistolMagazine) rig.pistolMagazine.position.y = -0.11 - (weaponIndex === 0 ? reloadWave * 0.09 : 0);
     if (rig.sniperMagazine) rig.sniperMagazine.position.y = -0.075 - (weaponIndex === 3 ? reloadWave * 0.09 : 0);
+    if (rig.smgMagazine) rig.smgMagazine.position.y = -0.09 - ((rig.military ? weaponIndex === 5 : weaponIndex === 4) ? reloadWave * 0.09 : 0);
+    if (rig.lmgMagazine) rig.lmgMagazine.position.y = -0.09 - (rig.military && weaponIndex === 7 ? reloadWave * 0.09 : 0);
+    if (rig.dmrMagazine) rig.dmrMagazine.position.y = -0.085 - (rig.military && weaponIndex === 8 ? reloadWave * 0.09 : 0);
     if (rig.pistolSlide) rig.pistolSlide.position.z = -0.11 + (weaponIndex === 0 ? recoilKick * 0.025 : 0);
     if (rig.muzzleFlash3P) {
       rig.muzzleFlash3P.visible = !!firing;
-      rig.muzzleFlash3P.position.z = weaponIndex === 0 ? -0.25 : weaponIndex === 3 ? -0.93 : rig.military && weaponIndex === 4 ? -0.76 : -0.81;
+      rig.muzzleFlash3P.position.z = weaponIndex === 0 ? -0.25
+        : weaponIndex === 3 ? -0.93
+        : (rig.military && weaponIndex === 4) ? -0.76
+        : (rig.military ? weaponIndex === 5 : weaponIndex === 4) ? -0.49
+        : (rig.military && weaponIndex === 7) ? -0.90
+        : (rig.military && weaponIndex === 8) ? -0.86
+        : -0.81;
       if (firing) {
         const s = 0.42 + Math.random() * 0.25;
         rig.muzzleFlash3P.scale.set(s, s, 1);
@@ -1280,7 +1447,7 @@
     /* Keep only the sidearm cops/thugs actually carry; drop the rest of the
        weapon rack so a street NPC costs about what the old proxy did. */
     const carried = isLaw || isThug;
-    for (const weapon of [rig.rifleMesh, rig.shotgunMesh, rig.sniperMesh, rig.akMesh, rig.rpgMesh, rig.muzzleFlash3P]) {
+    for (const weapon of [rig.rifleMesh, rig.shotgunMesh, rig.sniperMesh, rig.akMesh, rig.rpgMesh, rig.smgMesh, rig.lmgMesh, rig.dmrMesh, rig.muzzleFlash3P]) {
       if (weapon) rig.weaponAnchor.remove(weapon);
     }
     if (rig.pistolMesh) rig.pistolMesh.visible = carried;

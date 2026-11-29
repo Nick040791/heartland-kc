@@ -43,6 +43,7 @@ function loadViewmodels() {
   vm.runInContext(
     source.slice(start, end) + '\nthis.builders = { buildPistolView, buildRifleView, buildShotgunView, buildSniperView,' +
     ' buildBattlefieldPistolView, buildBattlefieldM4View, buildBattlefieldAKView, buildBattlefieldRPGView,' +
+    ' buildBattlefieldSMGView, buildBattlefieldShotgunView, buildBattlefieldLMGView, buildBattlefieldDMRView,' +
     ' buildOpticSight, buildOpticScope, makeBattlefieldCamoTexture };',
     ctx
   );
@@ -75,7 +76,11 @@ test('every first-person weapon sight is hollow glass with a reticle dot', () =>
     ['sniper', B.buildSniperView()],
     ['bf pistol', B.buildBattlefieldPistolView(camo)],
     ['bf carbine', B.buildBattlefieldM4View(camo)],
-    ['bf rifle', B.buildBattlefieldAKView(camo)]
+    ['bf rifle', B.buildBattlefieldAKView(camo)],
+    ['bf smg', B.buildBattlefieldSMGView(camo)],
+    ['bf shotgun', B.buildBattlefieldShotgunView(camo)],
+    ['bf lmg', B.buildBattlefieldLMGView(camo)],
+    ['bf dmr', B.buildBattlefieldDMRView(camo)]
   ];
   for (const [name, view] of views) {
     const sight = view.sight;
@@ -124,7 +129,11 @@ test('aiming down the sights puts the reticle dot on the camera axis', () => {
     ['sniper', B.buildSniperView()],
     ['bf pistol', B.buildBattlefieldPistolView(camo)],
     ['bf carbine', B.buildBattlefieldM4View(camo)],
-    ['bf rifle', B.buildBattlefieldAKView(camo)]
+    ['bf rifle', B.buildBattlefieldAKView(camo)],
+    ['bf smg', B.buildBattlefieldSMGView(camo)],
+    ['bf shotgun', B.buildBattlefieldShotgunView(camo)],
+    ['bf lmg', B.buildBattlefieldLMGView(camo)],
+    ['bf dmr', B.buildBattlefieldDMRView(camo)]
   ];
   for (const [name, view] of views) {
     const ud = view.userData;
@@ -170,7 +179,11 @@ test('leaning while aiming keeps every 3D sight reticle locked on the camera axi
   const bfViews = [
     vmBuilders.buildBattlefieldPistolView(camo),
     vmBuilders.buildBattlefieldM4View(camo),
-    vmBuilders.buildBattlefieldAKView(camo)
+    vmBuilders.buildBattlefieldAKView(camo),
+    vmBuilders.buildBattlefieldSMGView(camo),
+    vmBuilders.buildBattlefieldShotgunView(camo),
+    vmBuilders.buildBattlefieldLMGView(camo),
+    vmBuilders.buildBattlefieldDMRView(camo)
   ];
   const weaponRoot = new THREE.Group();
   for (const v of [...gtbViews, ...bfViews]) weaponRoot.add(v);
@@ -236,7 +249,11 @@ test('leaning while aiming keeps every 3D sight reticle locked on the camera axi
     ['gtb', 3, 'sniper', gtbViews[3]],
     ['bf', 0, 'bf pistol', bfViews[0]],
     ['bf', 1, 'bf carbine', bfViews[1]],
-    ['bf', 2, 'bf rifle', bfViews[2]]
+    ['bf', 2, 'bf rifle', bfViews[2]],
+    ['bf', 3, 'bf smg', bfViews[3]],
+    ['bf', 4, 'bf shotgun', bfViews[4]],
+    ['bf', 5, 'bf lmg', bfViews[5]],
+    ['bf', 6, 'bf dmr', bfViews[6]]
   ];
 
   for (const [mode, idx, name, view] of cases) {
@@ -281,7 +298,11 @@ test('weapon viewmodels are stoutly proportioned relative to their sights', () =
     ['sniper', B.buildSniperView()],
     ['bf pistol', B.buildBattlefieldPistolView(camo)],
     ['bf carbine', B.buildBattlefieldM4View(camo)],
-    ['bf rifle', B.buildBattlefieldAKView(camo)]
+    ['bf rifle', B.buildBattlefieldAKView(camo)],
+    ['bf smg', B.buildBattlefieldSMGView(camo)],
+    ['bf shotgun', B.buildBattlefieldShotgunView(camo)],
+    ['bf lmg', B.buildBattlefieldLMGView(camo)],
+    ['bf dmr', B.buildBattlefieldDMRView(camo)]
   ];
   for (const [name, view] of views) {
     assert.ok(view.scale.x >= 0.64, `${name} viewmodel scale too small: ${view.scale.x}`);

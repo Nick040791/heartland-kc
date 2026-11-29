@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0a0a0d">
   <title>polyGONE — Multiplayer Open-World Sandbox</title>
-  <link rel="stylesheet" href="css/style.css?v=20261130b">
+  <link rel="stylesheet" href="css/style.css?v=20261130c">
 </head>
 <body>
   <div id="app">
@@ -174,6 +174,10 @@
             <span class="slot" id="slot-3">3·SHOTGUN</span>
             <span class="slot" id="slot-4">4·SNIPER</span>
             <span class="slot hidden" id="slot-5">5·RPG</span>
+            <span class="slot hidden" id="slot-6">6·MP7</span>
+            <span class="slot hidden" id="slot-7">7·M870</span>
+            <span class="slot hidden" id="slot-8">8·M249</span>
+            <span class="slot hidden" id="slot-9">9·MK14</span>
           </div>
           <div class="reload-hint" id="reload-hint">R // RELOAD · G // GRENADE</div>
           <div id="attachments" style="margin-top:4px;font-size:9px;letter-spacing:0.14em;color:var(--cream-dim);">ATTACHMENTS: NONE</div>
@@ -471,7 +475,7 @@
     </section>
 
     <!-- Character Customization Modal -->
-    <section id="char-modal" class="screen overlay-screen hidden" style="z-index: 45;">
+    <section id="char-modal" class="screen overlay-screen hidden" style="z-index: 52;">
       <div class="overlay-panel modal-panel char-modal-panel">
         <div class="overlay-kicker">PERSONALIZE YOUR OPERATOR</div>
         <h2>CUSTOMIZE</h2>
@@ -509,17 +513,29 @@
               <label for="custom-weapon">WEAPON</label>
               <select id="custom-weapon" class="text-input"></select>
             </div>
-            <div class="char-field">
-              <label for="custom-finish">FINISH</label>
-              <select id="custom-finish" class="text-input"></select>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <div class="char-field">
+                <label for="custom-finish">FINISH</label>
+                <select id="custom-finish" class="text-input"></select>
+              </div>
+              <div class="char-field">
+                <label for="custom-optic">SIGHT / SCOPE</label>
+                <select id="custom-optic" class="text-input"></select>
+              </div>
             </div>
             <fieldset id="custom-attachments" class="custom-attachments">
               <legend>ATTACHMENTS</legend>
-              <label><input type="checkbox" value="scope"> SCOPE</label>
-              <label><input type="checkbox" value="grip"> FOREGRIP</label>
+              <label><input type="checkbox" value="scope"> LONG SCOPE</label>
+              <label><input type="checkbox" value="grip"> VERTICAL GRIP</label>
+              <label><input type="checkbox" value="angled_grip"> ANGLED GRIP</label>
               <label><input type="checkbox" value="silencer"> SUPPRESSOR</label>
-              <label><input type="checkbox" value="extmag"> EXTENDED MAGAZINE</label>
+              <label><input type="checkbox" value="muzzle_brake"> MUZZLE BRAKE</label>
+              <label><input type="checkbox" value="heavy_barrel"> HEAVY BARREL</label>
+              <label><input type="checkbox" value="extmag"> EXTENDED MAG</label>
+              <label><input type="checkbox" value="laser"> TAC LASER</label>
+              <label><input type="checkbox" value="fmj"> FMJ ROUNDS</label>
             </fieldset>
+            <div id="gunsmith-stats" class="gunsmith-stats" aria-live="polite"></div>
             <p id="custom-weapon-help" class="customizer-help">Attachments are free and saved per weapon. Class defaults apply until you customize a weapon.</p>
             <button id="custom-weapon-reset" class="btn btn-ghost">RESTORE WEAPON DEFAULTS</button>
           </div>
@@ -724,8 +740,9 @@
         </div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
           <button id="pause-char-btn" class="btn btn-ghost">CHARACTER</button>
-          <button id="pause-session-btn" class="btn btn-ghost">MULTIPLAYER &amp; VOICE</button>
+          <button id="pause-gunsmith-btn" class="btn btn-ghost">⚙ GUNSMITH</button>
         </div>
+        <button id="pause-session-btn" class="btn btn-ghost">MULTIPLAYER &amp; VOICE</button>
         <button id="pause-controls-btn" class="btn btn-ghost">GRAPHICS / CONTROLS</button>
         <button id="pause-event-btn" class="btn btn-ghost" style="border-color: rgba(255,95,143,0.45); color: #ff5f8f;">⚡ SPAWN RANDOM EVENT [J]</button>
         <button id="pause-aimassist-btn" class="btn btn-ghost">AIM ASSIST: STANDARD</button>
@@ -781,10 +798,13 @@
             <div id="bf-class-list" class="bf-class-grid">
               <button class="btn btn-secondary bf-class-btn active" data-class="assault">ASSAULT<small>M4A1 · Grip</small></button>
               <button class="btn btn-secondary bf-class-btn" data-class="recon">RECON<small>M24 · Scope+Sil</small></button>
-              <button class="btn btn-secondary bf-class-btn" data-class="breacher">BREACHER<small>AK-47 · 4 Frag</small></button>
-              <button class="btn btn-secondary bf-class-btn" data-class="support">SUPPORT<small>M4A1 · ExtMag</small></button>
+              <button class="btn btn-secondary bf-class-btn" data-class="breacher">BREACHER<small>M870 · Laser+Ext</small></button>
+              <button class="btn btn-secondary bf-class-btn" data-class="support">SUPPORT<small>M249 · HvyBrl+FMJ</small></button>
+              <button class="btn btn-secondary bf-class-btn" data-class="specops">SPEC-OPS<small>MP7A1 · Sil+Laser</small></button>
+              <button class="btn btn-secondary bf-class-btn" data-class="marksman">MARKSMAN<small>MK14 · Scope+Ang</small></button>
               <button class="btn btn-secondary bf-class-btn" data-class="antiarmor" style="grid-column:1/-1;">ANTI-ARMOR<small>RPG-7 · 3 Rockets</small></button>
             </div>
+            <button id="deploy-gunsmith-btn" class="btn btn-primary btn-small" style="margin-top:8px;width:100%;">⚙ CUSTOMIZE WEAPONS (GUNSMITH)</button>
             <div class="deploy-section-label" style="margin-top:10px;">CONTROLLED SECTORS</div>
             <div id="spawn-list" class="spawn-list-grid"></div>
           </div>
@@ -828,12 +848,12 @@
   <script src="vendor/three.min.js"></script>
   <script src="vendor/peerjs.min.js"></script>
   <script src="js/audio.js?v=20261129a"></script>
-  <script src="js/kc-downtown-data.js?v=20261129a"></script>
-  <script src="js/world.js?v=20261130b"></script>
+  <script src="js/kc-downtown-data.js?v=20261129b"></script>
+  <script src="js/world.js?v=20261130d"></script>
   <script src="js/maps.js?v=20261130b"></script>
   <script src="js/landmarks.js?v=20261128q"></script>
   <script src="js/props.js?v=20261128q"></script>
-  <script src="js/multiplayer.js?v=20261130g"></script>
-  <script src="js/game.js?v=20261130m"></script>
+  <script src="js/multiplayer.js?v=20261130h"></script>
+  <script src="js/game.js?v=20261130q"></script>
 </body>
 </html>

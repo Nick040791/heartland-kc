@@ -409,7 +409,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #reserve { font-size: 27px; color: var(--cream-dim); }
 .weapon-bar { height: 3px; background: rgba(242,232,213,0.12); margin-top: 5px; overflow: hidden; }
 #weapon-bar-fill { height: 100%; width: 100%; background: var(--amber); transition: width 0.15s; }
-.weapon-slots { display: flex; justify-content: flex-end; gap: 12px; margin-top: 8px; font-size: 9px; letter-spacing: 0.15em; color: rgba(242,232,213,0.28); }
+.weapon-slots { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px 9px; max-width: 310px; margin-top: 8px; font-size: 9px; letter-spacing: 0.14em; color: rgba(242,232,213,0.28); }
 .weapon-slots .slot.active { color: var(--amber); }
 .reload-hint { margin-top: 4px; font-size: 9px; letter-spacing: 0.2em; color: var(--cream-dim); }
 .reload-hint.reloading { color: var(--amber); animation: wantedBlink 0.6s infinite; }
@@ -577,10 +577,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, .gamepad-focus 
 .customizer-tab { flex: 1; padding: 10px 6px; border: 1px solid rgba(242,232,213,0.2); color: var(--cream-dim); font-size: 10px; letter-spacing: 0.14em; }
 .customizer-tab:hover, .customizer-tab.active { border-color: var(--amber); color: var(--amber); background: rgba(255,177,59,0.08); }
 .customizer-help { color: var(--cream-dim); font-size: 10px; line-height: 1.5; margin: 4px 0; }
-.custom-attachments { display: grid; gap: 10px; border: 1px solid var(--line); padding: 12px; color: var(--cream); font-size: 10px; letter-spacing: 0.1em; }
+.custom-attachments { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 12px; border: 1px solid var(--line); padding: 10px 12px; color: var(--cream); font-size: 10px; letter-spacing: 0.08em; }
 .custom-attachments legend { color: var(--amber); font-size: 9px; letter-spacing: 0.2em; }
-.custom-attachments label { display: flex; align-items: center; gap: 8px; }
+.custom-attachments label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
 .custom-attachments input { accent-color: var(--amber); }
+.gunsmith-stats {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  border: 1px solid rgba(255,177,59,0.28); background: rgba(9,9,13,0.72);
+  padding: 8px 10px; font-size: 9px; letter-spacing: 0.12em; color: var(--cream-dim);
+}
+.gunsmith-stats > div { display: flex; flex-direction: column; gap: 2px; }
+.gunsmith-stats span { font-size: 8px; color: var(--amber); letter-spacing: 0.16em; }
+.gunsmith-stats strong { font-size: 10px; color: var(--cream); font-weight: 700; }
+.gunsmith-stats b { color: var(--teal); }
 .char-options-col select option { color: var(--ink); }
 .preview-rotate { display: flex; justify-content: center; align-items: center; gap: 12px; color: var(--cream-dim); font-size: 9px; letter-spacing: 0.14em; }
 .preview-tag { padding: 8px; border: 1px solid var(--amber); color: var(--cream); text-align: center; font-size: 11px; letter-spacing: 0.12em; overflow-wrap: anywhere; }
