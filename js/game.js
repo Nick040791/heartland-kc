@@ -456,6 +456,49 @@ function createTagSprite(text, color) {
   return { sprite, mat, tex };
 }
 
+function createIffSprite(label = 'ALLY', color = '#5bc4ff') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 180; canvas.height = 68;
+  const ctx = canvas.getContext('2d');
+  /* Military friendly IFF diamond chevron + callsign */
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+  ctx.beginPath();
+  ctx.moveTo(90, 6);
+  ctx.lineTo(106, 22);
+  ctx.lineTo(90, 38);
+  ctx.lineTo(74, 22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(90, 12);
+  ctx.lineTo(99, 22);
+  ctx.lineTo(90, 32);
+  ctx.lineTo(81, 22);
+  ctx.closePath();
+  ctx.fill();
+  if (label) {
+    ctx.font = 'bold 20px Rajdhani, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(0,0,0,0.88)';
+    ctx.fillText(label, 92, 54);
+    ctx.fillStyle = color;
+    ctx.fillText(label, 90, 52);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({
+    map: tex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(1.45, 0.54, 1);
+  return { sprite, mat, tex };
+}
+
 function ensureTag(entity, text, color, yOffset) {
   if (entity._tag) return entity._tag;
   const tag = createTagSprite(text, color);
@@ -463,45 +506,71 @@ function ensureTag(entity, text, color, yOffset) {
   if (entity.group) entity.group.add(tag.sprite);
   else scene.add(tag.sprite);
   entity._tag = tag;
-  entityTags.push({ entity, tag, yOffset });
+  entityTags.push({ entity, tag, yOffset, isFriendlyIff: false });
   return tag;
+}
+
+function ensureFriendlyIff(entity, label = 'ALLY', yOffset = 2.18, color = '#5bc4ff') {
+  if (entity._tag) return entity._tag;
+  const tag = createIffSprite(label, color);
+  tag.sprite.position.set(0, yOffset, 0);
+  if (entity.group) entity.group.add(tag.sprite);
+  else scene.add(tag.sprite);
+  entity._tag = tag;
+  entityTags.push({ entity, tag, yOffset, isFriendlyIff: true });
+  return tag;
+}
+
+function removeEntityTag(entity) {
+  if (!entity || !entity._tag) return;
+  if (entity._tag.sprite.parent) entity._tag.sprite.parent.remove(entity._tag.sprite);
+  entity._tag.mat.dispose();
+  entity._tag.tex.dispose();
+  entity._tag = null;
+  const idx = entityTags.findIndex((t) => t.entity === entity);
+  if (idx >= 0) entityTags.splice(idx, 1);
 }
 
 function updateVehicleTags(dt) {
   const allV = cars.concat(helis, planes, boats);
   for (const v of allV) {
-    /* Determine if vehicle is occupied */
+    /* Determine if vehicle is occupied by player, friendly ally crew, or hostiles */
     const playerDriving = (activeVehicle === v);
     let enemyNear = false;
     for (const t of thugs) {
       if (!t.alive) continue;
       if (Math.hypot(t.group.position.x - v.x, t.group.position.z - v.z) < 4) { enemyNear = true; break; }
     }
-    const occupied = playerDriving || enemyNear;
-    if (!occupied) {
-      /* remove tag if exists */
-      if (v._tag) {
-        if (v._tag.sprite.parent) scene.remove(v._tag.sprite);
-        v._tag.mat.dispose(); v._tag.tex.dispose();
-        v._tag = null;
-        const idx = entityTags.findIndex((t) => t.entity === v);
-        if (idx >= 0) entityTags.splice(idx, 1);
+    let allyNear = !!v.allyDriver || !!v.allyGunner;
+    if (!allyNear && !playerDriving && !enemyNear) {
+      for (const a of allies) {
+        if (!a.alive) continue;
+        if (Math.hypot(a.group.position.x - v.x, a.group.position.z - v.z) < 4.2) { allyNear = true; break; }
       }
+    }
+    const occupied = playerDriving || allyNear || enemyNear;
+    if (!occupied || v.wrecked) {
+      removeEntityTag(v);
       continue;
     }
-    const isEnemy = !playerDriving;
-    const color = playerDriving ? '#65b8ff' : '#ff3b3b';
-    const text = playerDriving ? 'YOU' : 'ENEMY';
+    const isFriendly = playerDriving || (!enemyNear && allyNear);
+    const desiredMode = playerDriving ? 'you' : isFriendly ? 'ally' : 'enemy';
+    if (v._tag && v._tagMode !== desiredMode) removeEntityTag(v);
     if (!v._tag) {
-      const tag = createTagSprite(text, color);
+      const yOff = v.type === 'heli' || v.type === 'plane' ? 2.8 : 2.2;
+      const tag = isFriendly
+        ? createIffSprite(playerDriving ? 'YOU' : 'ALLY VEH', '#5bc4ff')
+        : createTagSprite('ENEMY', '#ff3b3b');
       const pos = v.group ? v.group.position : { x: v.x, y: 0, z: v.z };
-      tag.sprite.position.set(pos.x, (pos.y || 0) + 2.0, pos.z);
+      tag.sprite.position.set(pos.x, (pos.y || 0) + yOff, pos.z);
       scene.add(tag.sprite);
       v._tag = tag;
-      entityTags.push({ entity: v, tag, yOffset: 2.0 });
+      v._tagMode = desiredMode;
+      entityTags.push({ entity: v, tag, yOffset: yOff, isFriendlyIff: isFriendly, worldAnchored: true });
     } else {
-      /* update color if changed */
-      v._tag.sprite.material.color.set(color);
+      const pos = v.group ? v.group.position : { x: v.x, y: 0, z: v.z };
+      const yOff = v.type === 'heli' || v.type === 'plane' ? 2.8 : 2.2;
+      v._tag.sprite.position.set(pos.x, (pos.y || 0) + yOff, pos.z);
     }
   }
 }
@@ -512,7 +581,7 @@ function updateEntityTags(dt) {
   const ewJammed = G.gameMode === 'bf' && typeof mpMatch !== 'undefined' && mpMatch.ew && mpMatch.ew.active;
   for (const t of entityTags) {
     const e = t.entity;
-    if (e.alive === false || !e.group || !e.group.parent) {
+    if (e.alive === false || e.wrecked === true || !e.group || !e.group.parent) {
       /* remove tag */
       if (t.tag.sprite.parent) t.tag.sprite.parent.remove(t.tag.sprite);
       t.tag.mat.dispose();
@@ -522,11 +591,17 @@ function updateEntityTags(dt) {
     }
     const pos = e.group.position;
     const d = Math.hypot(pos.x - px, pos.z - pz);
-    t.tag.mat.opacity = d < 60 ? Math.max(0.25, 1.1 - d / 40) : 0;
-    t.tag.sprite.visible = !ewJammed && d < 60 && d > 2;
+    if (t.isFriendlyIff) {
+      t.tag.mat.opacity = d < 95 ? 0.96 : clamp(1 - (d - 95) / 40, 0.28, 0.96);
+      t.tag.sprite.visible = !ewJammed && d < 135;
+    } else {
+      t.tag.mat.opacity = d < 60 ? Math.max(0.25, 1.1 - d / 40) : 0;
+      t.tag.sprite.visible = !ewJammed && d < 60 && d > 2;
+    }
   }
   for (let i = entityTags.length - 1; i >= 0; i--) {
-    if (entityTags[i].entity.alive === false || !entityTags[i].entity.group || !entityTags[i].entity.group.parent) {
+    const e = entityTags[i].entity;
+    if (e.alive === false || e.wrecked === true || !e.group || !e.group.parent) {
       entityTags.splice(i, 1);
     }
   }
@@ -633,7 +708,14 @@ function assignTacticalProfile(actor, doctrineId = 'coalition', role = null, squ
   actor.squadId = squadId | 0;
   actor.flankSign = (actor.squadId % 2 === 0) ? 1 : -1;
   actor.speed = clamp((actor.speed || 3.6) * doc.speedMult * (assignedRole === 'flanker' || assignedRole === 'runner' ? 1.08 : assignedRole === 'marksman' ? 0.94 : 1.0), 2.5, 5.2);
-  actor.maxHp = Math.round((actor.maxHp || 105) * doc.hpMult);
+  if (typeof BF_WEAPONS !== 'undefined' && G && G.gameMode === 'bf') {
+    const wepIdx = assignedRole === 'marksman' ? 3 : (doc.id === 'russia' || assignedRole === 'assaulter') ? 2 : 1;
+    actor.weaponSpec = BF_WEAPONS[wepIdx] || BF_WEAPONS[1];
+  }
+  const basePool = (typeof getMpRuleset === 'function' && G && G.gameMode === 'bf')
+    ? getMpRuleset().maxHealth
+    : (actor.maxHp || 105);
+  actor.maxHp = Math.round(basePool * doc.hpMult);
   actor.hp = actor.maxHp;
   actor.damage = Math.round((actor.damage || 22) * doc.damageMult);
   actor.accuracy = clamp((actor.accuracy || 0.42) + doc.accuracyBonus + (assignedRole === 'marksman' ? 0.08 : 0), 0.25, 0.78);
@@ -1037,6 +1119,7 @@ function setCameraFov(value) {
 const G = {
   gameMode: 'gtb',
   mpMode: 'conquest',
+  mpRuleset: 'core',
   mode: 'menu',
   sound: new SoundEngine(),
   city: null,
@@ -1045,19 +1128,99 @@ const G = {
 };
 
 const WEAPONS = [
-  { name: '9MM PISTOL', slot: '01', mag: 12, damage: 42, rate: 0.17, spread: 0.011, adsSpread: 0.0035, moveSpread: 0.022, range: 110, falloff: 0.55, recoil: 0.013, recoilH: 0.005, reload: 1.25, sound: 'pistol', headMult: 2.8, torsoMult: 0.88, limbMult: 0.45 },
-  { name: 'VECTOR CARBINE', slot: '02', mag: 24, damage: 55, rate: 0.095, spread: 0.007, adsSpread: 0.002, moveSpread: 0.016, range: 175, falloff: 0.72, recoil: 0.0085, recoilH: 0.0038, reload: 1.6, sound: 'rifle', headMult: 2.8, torsoMult: 0.95, limbMult: 0.50 },
-  { name: 'PUMP SHOTGUN', slot: '03', mag: 8, damage: 240, rate: 0.82, spread: 0.026, adsSpread: 0.018, moveSpread: 0.04, range: 48, falloff: 0.18, recoil: 0.024, recoilH: 0.010, reload: 2.2, sound: 'shotgun', headMult: 2.2, torsoMult: 0.95, limbMult: 0.65, pellets: 8 },
-  { name: 'SNIPER RIFLE', slot: '04', mag: 5, damage: 118, rate: 0.85, spread: 0.0012, adsSpread: 0.0003, moveSpread: 0.010, range: 300, falloff: 0.88, recoil: 0.025, recoilH: 0.007, reload: 2.6, sound: 'sniper', headMult: 3.5, torsoMult: 0.96, limbMult: 0.55, scoped: true }
+  { name: '9MM PISTOL', slot: '01', mag: 12, damage: 42, rate: 0.17, spread: 0.011, adsSpread: 0.0035, moveSpread: 0.022, range: 110, falloff: 0.55, velocity: 380, damageTiers: [[16, 40], [30, 30], [Infinity, 22]], hitMults: { head: 1.6, upperTorso: 1.05, lowerTorso: 1.0, limb: 0.9 }, penetration: 0.48, recoil: 0.013, recoilH: 0.005, reload: 1.25, sound: 'pistol', headMult: 2.8, torsoMult: 0.88, limbMult: 0.45 },
+  { name: 'VECTOR CARBINE', slot: '02', mag: 24, damage: 55, rate: 0.095, spread: 0.007, adsSpread: 0.002, moveSpread: 0.016, range: 175, falloff: 0.72, velocity: 780, damageTiers: [[26, 28], [46, 23], [Infinity, 19]], hitMults: { head: 1.6, upperTorso: 1.0, lowerTorso: 1.0, limb: 0.92 }, penetration: 0.60, recoil: 0.0085, recoilH: 0.0038, reload: 1.6, sound: 'rifle', headMult: 2.8, torsoMult: 0.95, limbMult: 0.50 },
+  { name: 'PUMP SHOTGUN', slot: '03', mag: 8, damage: 240, rate: 0.82, spread: 0.026, adsSpread: 0.018, moveSpread: 0.04, range: 48, falloff: 0.18, velocity: 420, damageTiers: [[11, 200], [22, 112], [Infinity, 56]], hitMults: { head: 1.5, upperTorso: 1.1, lowerTorso: 1.0, limb: 0.85 }, penetration: 0.42, recoil: 0.024, recoilH: 0.010, reload: 2.2, sound: 'shotgun', headMult: 2.2, torsoMult: 0.95, limbMult: 0.65, pellets: 8 },
+  { name: 'SNIPER RIFLE', slot: '04', mag: 5, damage: 118, rate: 0.85, spread: 0.0012, adsSpread: 0.0003, moveSpread: 0.010, range: 300, falloff: 0.88, velocity: 1020, damageTiers: [[65, 90], [120, 80], [Infinity, 72]], hitMults: { head: 2.8, upperTorso: 1.25, lowerTorso: 1.0, limb: 0.85 }, penetration: 0.85, recoil: 0.025, recoilH: 0.007, reload: 2.6, sound: 'sniper', headMult: 3.5, torsoMult: 0.96, limbMult: 0.55, scoped: true }
 ];
 
 const BF_WEAPONS = [
-  { ...WEAPONS[0], name: 'M1911 .45 PISTOL', mag: 8, damage: 48, rate: 0.24, reload: 1.4 },
-  { ...WEAPONS[1], name: 'M4A1 CARBINE', mag: 30, damage: 36, rate: 0.09, spread: 0.008, range: 190, reload: 1.7 },
-  { ...WEAPONS[2], name: 'AK-47 ASSAULT RIFLE', mag: 30, damage: 43, rate: 0.12, spread: 0.012, adsSpread: 0.004, moveSpread: 0.022, range: 175, falloff: 0.68, recoil: 0.012, reload: 1.9, pellets: 1 },
-  { ...WEAPONS[3], name: 'M24 MARKSMAN RIFLE', mag: 5, damage: 118 },
-  { name: 'RPG-7 ROCKET LAUNCHER', slot: '05', mag: 3, damage: 190, rate: 0.9, spread: 0, adsSpread: 0, moveSpread: 0, range: 220, falloff: 0.72, recoil: 0.065, recoilH: 0.02, reload: 2.8, sound: 'rocket', headMult: 1, torsoMult: 1, limbMult: 1, kind: 'rocket', blastRadius: 9.5 }
+  { ...WEAPONS[0], name: 'M1911 .45 PISTOL', mag: 8, damage: 42, rate: 0.20, spread: 0.011, adsSpread: 0.0032, range: 110, velocity: 360, damageTiers: [[16, 42], [30, 32], [Infinity, 24]], hitMults: { head: 1.6, upperTorso: 1.1, lowerTorso: 1.0, limb: 0.9 }, penetration: 0.50, reload: 1.4 },
+  { ...WEAPONS[1], name: 'M4A1 CARBINE', mag: 30, damage: 28, rate: 0.075, spread: 0.008, adsSpread: 0.0018, range: 190, velocity: 840, damageTiers: [[28, 28], [48, 23], [Infinity, 19]], hitMults: { head: 1.6, upperTorso: 1.0, lowerTorso: 1.0, limb: 0.92 }, penetration: 0.62, reload: 1.7 },
+  { ...WEAPONS[2], name: 'AK-47 ASSAULT RIFLE', mag: 30, damage: 35, rate: 0.107, spread: 0.011, adsSpread: 0.0035, moveSpread: 0.022, range: 185, velocity: 715, damageTiers: [[32, 35], [55, 30], [Infinity, 26]], hitMults: { head: 1.6, upperTorso: 1.15, lowerTorso: 1.0, limb: 0.9 }, penetration: 0.72, recoil: 0.012, reload: 1.9, pellets: 1 },
+  { ...WEAPONS[3], name: 'M24 MARKSMAN RIFLE', mag: 5, damage: 90, rate: 0.85, velocity: 1020, damageTiers: [[65, 90], [120, 80], [Infinity, 72]], hitMults: { head: 2.8, upperTorso: 1.25, lowerTorso: 1.0, limb: 0.85 }, penetration: 0.85 },
+  { name: 'RPG-7 ROCKET LAUNCHER', slot: '05', mag: 3, damage: 190, rate: 0.9, spread: 0, adsSpread: 0, moveSpread: 0, range: 220, falloff: 0.72, velocity: 46, damageTiers: [[Infinity, 190]], hitMults: { head: 1, upperTorso: 1, lowerTorso: 1, limb: 1 }, penetration: 1.0, recoil: 0.065, recoilH: 0.02, reload: 2.8, sound: 'rocket', headMult: 1, torsoMult: 1, limbMult: 1, kind: 'rocket', blastRadius: 9.5 }
 ];
+
+const MP_RULESETS = {
+  core: { id: 'core', name: 'CORE (100 HP)', shortName: 'CORE', maxHealth: 100, startArmor: 0, regenDelay: 5.0, regenRate: 18 },
+  hardcore: { id: 'hardcore', name: 'HARDCORE (30 HP)', shortName: 'HARDCORE', maxHealth: 30, startArmor: 0, regenDelay: 999, regenRate: 0 }
+};
+
+function getMpRuleset(id = null) {
+  let key = id || (typeof G !== 'undefined' && G.mpRuleset);
+  if (!key && typeof readStore === 'function') key = readStore('polygone_mp_ruleset', 'core');
+  return MP_RULESETS[key] || MP_RULESETS.core;
+}
+
+function setMpRuleset(id) {
+  const next = MP_RULESETS[id] ? id : 'core';
+  if (typeof G !== 'undefined') G.mpRuleset = next;
+  if (typeof writeStore === 'function') writeStore('polygone_mp_ruleset', next);
+  if (typeof syncMultiplayerSetupUI === 'function') syncMultiplayerSetupUI();
+  return MP_RULESETS[next];
+}
+
+/* Barrel/suppressor attachments extend discrete range drop-off thresholds cleanly without inflating base damage. */
+function getRangeMultiplier(attachments = []) {
+  const list = Array.isArray(attachments) ? attachments : [];
+  return (list.includes('silencer') ? 1.15 : 1.0) * (list.includes('scope') ? 1.10 : 1.0);
+}
+
+/* CoD step-function range damage lookup: flat max damage within each meter tier, discrete drop past threshold. */
+function getTieredBaseDamage(weapon, distance = 0, attachments = []) {
+  if (!weapon) return 0;
+  const tiers = Array.isArray(weapon.damageTiers) && weapon.damageTiers.length
+    ? weapon.damageTiers
+    : [[Infinity, weapon.damage || 25]];
+  const mult = getRangeMultiplier(attachments);
+  const d = Math.max(0, distance);
+  for (let i = 0; i < tiers.length; i++) {
+    const threshold = tiers[i][0] === Infinity ? Infinity : tiers[i][0] * mult;
+    if (d <= threshold) return tiers[i][1];
+  }
+  return tiers[tiers.length - 1][1];
+}
+
+/* Splits generic torso hits into upperTorso (chest) vs lowerTorso (stomach) by impact elevation. */
+function resolveHitZone(rawPart, hitY = 1.2, targetBaseY = 0, crouching = false) {
+  if (rawPart === 'head') return 'head';
+  if (rawPart === 'limb') return 'limb';
+  if (rawPart === 'upperTorso' || rawPart === 'lowerTorso') return rawPart;
+  const chestThreshold = crouching ? 0.78 : 1.08;
+  return (hitY - targetBaseY) >= chestThreshold ? 'upperTorso' : 'lowerTorso';
+}
+
+/* Core CoD impact formula: BaseDamage(Distance) * StoppingPower * HitboxMult * PenetrationModifier. */
+function computeWeaponDamage({ weapon, distance = 0, zone = 'upperTorso', attachments = [], penetrated = false, stoppingPower = false }) {
+  if (!weapon) return 0;
+  const base = getTieredBaseDamage(weapon, distance, attachments);
+  const hitMults = weapon.hitMults || { head: 1.6, upperTorso: 1.05, lowerTorso: 1.0, limb: 0.9 };
+  const zoneMult = hitMults[zone] ?? hitMults.lowerTorso ?? 1.0;
+  const spMult = stoppingPower ? 1.30 : 1.0;
+  const penMult = penetrated ? (weapon.penetration ?? 0.6) : 1.0;
+  const pellets = Math.max(1, weapon.pellets || 1);
+  return (base * spMult * zoneMult * penMult) / pellets;
+}
+
+/* Quantitative STK + base TTK + ballistic travel time calculator for any weapon/range/ruleset. */
+function computeWeaponMetrics(weapon, distance = 0, zone = 'upperTorso', targetHealth = 100, attachments = [], stoppingPower = false) {
+  const dmgPerShot = computeWeaponDamage({ weapon, distance, zone, attachments, penetrated: false, stoppingPower }) * Math.max(1, weapon.pellets || 1);
+  const stk = Math.max(1, Math.ceil(Math.max(1, targetHealth) / Math.max(0.01, dmgPerShot)));
+  const rate = Math.max(0.01, weapon.rate || 0.1);
+  const rpm = 60 / rate;
+  const ttkBaseMs = (stk - 1) * (60000 / rpm);
+  const velocity = Math.max(1, weapon.velocity || 800);
+  const travelMs = (Math.max(0, distance) / velocity) * 1000;
+  return {
+    damage: dmgPerShot,
+    stk,
+    rpm,
+    ttkBaseMs,
+    travelMs,
+    ttkActualMs: ttkBaseMs + travelMs
+  };
+}
 
 function getWeaponSpec(index = state.weapon) {
   return (G.gameMode === 'bf' ? BF_WEAPONS : WEAPONS)[index];
@@ -1249,6 +1412,8 @@ const state = {
   recoilPitch: 0,
   recoilYaw: 0,
   muzzleTimer: 0,
+  stoppingPowerAmmo: 0,
+  stoppingPowerCooldown: 0,
   weaponLowered: false,
   meleeTimer: 0,
   hornTimer: 0,
@@ -2174,37 +2339,37 @@ function buildPistolView() {
   const gripMat = new THREE.MeshStandardMaterial({ color: 0x22252c, roughness: 0.82, metalness: 0.05 });
   const skin = new THREE.MeshStandardMaterial({ color: 0xc08a66, roughness: 0.85 });
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x2b333e, roughness: 0.9 });
-  gunBox(g, 0.155, 0.135, 0.56, steel, 0, 0.045, -0.19);
-  gunBox(g, 0.11, 0.045, 0.5, dark, 0, 0.135, -0.2);
-  gunBox(g, 0.145, 0.075, 0.11, dark, 0, 0.02, 0.085);
-  gunCylinder(g, 0.042, 0.17, steel, 0, 0.045, -0.51);
-  gunBox(g, 0.035, 0.04, 0.035, dark, 0, 0.08, -0.485);
-  gunBox(g, 0.025, 0.03, 0.025, steel, 0, 0.095, 0.08);
-  gunBox(g, 0.12, 0.03, 0.03, dark, 0, 0.1, 0.04);
-  /* See-through red-dot sight: open frame + lens, target stays visible while aiming */
-  addOpticSight(g, 0.225, -0.2, { radius: 0.15, tube: 0.013, mount: 0.02, color: 0xff3326, dotSize: 0.04 });
-  gunBox(g, 0.145, 0.3, 0.19, gripMat, 0, -0.17, 0.055, -0.17);
-  gunBox(g, 0.055, 0.055, 0.14, dark, 0, -0.06, -0.13);
-  gunBox(g, 0.15, 0.13, 0.18, skin, 0.015, -0.21, 0.065, -0.08);
-  gunBox(g, 0.11, 0.1, 0.15, skin, -0.05, -0.245, 0.14, -0.32, 0.24, -0.12);
+  gunBox(g, 0.19, 0.165, 0.64, steel, 0, 0.045, -0.19);
+  gunBox(g, 0.14, 0.04, 0.56, dark, 0, 0.135, -0.2);
+  gunBox(g, 0.18, 0.085, 0.58, dark, 0, -0.025, -0.18);
+  gunCylinder(g, 0.048, 0.2, steel, 0, 0.045, -0.54);
+  gunBox(g, 0.036, 0.035, 0.04, dark, 0, 0.095, -0.51);
+  gunBox(g, 0.028, 0.03, 0.03, steel, 0, 0.105, 0.09);
+  gunBox(g, 0.14, 0.032, 0.035, dark, 0, 0.11, 0.045);
+  /* Proportionate hollow red-dot sight snugly mounted on the slide rail */
+  addOpticSight(g, 0.235, -0.18, { radius: 0.072, tube: 0.009, mount: 0.015, color: 0xff3326, dotSize: 0.019 });
+  gunBox(g, 0.175, 0.34, 0.22, gripMat, 0, -0.18, 0.055, -0.17);
+  gunBox(g, 0.065, 0.065, 0.16, dark, 0, -0.075, -0.13);
+  gunBox(g, 0.18, 0.15, 0.21, skin, 0.015, -0.22, 0.065, -0.08);
+  gunBox(g, 0.13, 0.12, 0.17, skin, -0.055, -0.255, 0.15, -0.32, 0.24, -0.12);
   for (let i = 0; i < 3; i++) {
-    gunBox(g, 0.045, 0.034, 0.11, skin, 0.083, -0.135 - i * 0.045, -0.025, 0.03, 0, 0.08);
+    gunBox(g, 0.05, 0.038, 0.125, skin, 0.095, -0.14 - i * 0.048, -0.025, 0.03, 0, 0.08);
   }
-  gunBox(g, 0.03, 0.075, 0.11, skin, -0.07, -0.165, -0.02, 0.1, 0, -0.2);
-  gunBox(g, 0.17, 0.18, 0.4, sleeve, 0.025, -0.32, 0.35, 0.1);
-  gunBox(g, 0.15, 0.16, 0.36, sleeve, -0.07, -0.35, 0.38, 0.18, 0.15, 0.05);
-  const muzzle = new THREE.Vector3(0, 0.045, -0.6);
+  gunBox(g, 0.035, 0.085, 0.125, skin, -0.085, -0.17, -0.02, 0.1, 0, -0.2);
+  gunBox(g, 0.2, 0.2, 0.44, sleeve, 0.028, -0.33, 0.37, 0.1);
+  gunBox(g, 0.17, 0.18, 0.4, sleeve, -0.08, -0.36, 0.4, 0.18, 0.15, 0.05);
+  const muzzle = new THREE.Vector3(0, 0.045, -0.64);
   const flash = addMuzzleFlash(g, muzzle);
   g.userData = {
-    basePos: new THREE.Vector3(0.34, -0.225, -1.0),
-    adsPos: new THREE.Vector3(0.0, -0.12375, -0.34),
+    basePos: new THREE.Vector3(0.36, -0.26, -0.96),
+    adsPos: new THREE.Vector3(0.0, -0.1551, -0.22),
     baseRot: new THREE.Euler(0.02, 0.2, 0.02),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
     flash, muzzle, finishMaterials: [steel, dark]
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
-  g.scale.setScalar(0.55);
+  g.scale.setScalar(0.66);
   return g;
 }
 
@@ -2215,32 +2380,33 @@ function buildRifleView() {
   const gripMat = new THREE.MeshStandardMaterial({ color: 0x20232a, roughness: 0.84, metalness: 0.05 });
   const skin = new THREE.MeshStandardMaterial({ color: 0xc08a66, roughness: 0.85 });
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x2b333e, roughness: 0.9 });
-  gunBox(g, 0.17, 0.17, 0.72, steel, 0, 0.03, -0.3);
-  gunBox(g, 0.135, 0.06, 0.62, dark, 0, 0.145, -0.31);
-  gunCylinder(g, 0.036, 0.48, dark, 0, 0.04, -0.84);
-  gunBox(g, 0.11, 0.06, 0.24, dark, 0, 0.04, -1.07);
-  gunBox(g, 0.12, 0.32, 0.2, dark, 0, -0.18, -0.09);
-  gunBox(g, 0.15, 0.24, 0.3, dark, 0, -0.16, -0.3);
-  gunBox(g, 0.13, 0.28, 0.18, gripMat, 0, -0.21, 0.04, -0.18);
-  gunBox(g, 0.19, 0.12, 0.38, dark, 0, 0.12, -0.67);
-  /* See-through optic on the carbine rail */
-  addOpticSight(g, 0.275, -0.55, { radius: 0.19, tube: 0.016, mount: 0.02 });
-  gunBox(g, 0.18, 0.18, 0.25, skin, 0.006, -0.21, 0.07, -0.1);
-  gunBox(g, 0.15, 0.15, 0.24, skin, -0.05, -0.25, 0.18, -0.35, 0.2, -0.18);
-  gunBox(g, 0.2, 0.21, 0.55, sleeve, 0.03, -0.35, 0.44, 0.09);
-  gunBox(g, 0.18, 0.19, 0.5, sleeve, -0.09, -0.38, 0.48, 0.15, 0.15, 0.06);
-  const muzzle = new THREE.Vector3(0, 0.04, -1.2);
+  gunBox(g, 0.22, 0.21, 0.8, steel, 0, 0.03, -0.3);
+  gunBox(g, 0.16, 0.05, 0.72, dark, 0, 0.155, -0.31);
+  gunBox(g, 0.21, 0.175, 0.5, dark, 0, 0.045, -0.72);
+  gunCylinder(g, 0.044, 0.56, dark, 0, 0.045, -0.98);
+  gunBox(g, 0.105, 0.085, 0.22, dark, 0, 0.045, -1.24);
+  gunBox(g, 0.18, 0.25, 0.42, dark, 0, -0.02, 0.28);
+  gunBox(g, 0.14, 0.34, 0.22, dark, 0, -0.2, -0.09);
+  gunBox(g, 0.17, 0.26, 0.34, dark, 0, -0.17, -0.32);
+  gunBox(g, 0.145, 0.29, 0.19, gripMat, 0, -0.22, 0.05, -0.18);
+  /* Hollow optic sized to match the chunky carbine receiver */
+  addOpticSight(g, 0.275, -0.34, { radius: 0.084, tube: 0.01, mount: 0.018, dotSize: 0.02 });
+  gunBox(g, 0.2, 0.2, 0.27, skin, 0.008, -0.22, 0.08, -0.1);
+  gunBox(g, 0.17, 0.17, 0.26, skin, -0.055, -0.26, 0.19, -0.35, 0.2, -0.18);
+  gunBox(g, 0.22, 0.23, 0.58, sleeve, 0.035, -0.36, 0.46, 0.09);
+  gunBox(g, 0.2, 0.21, 0.52, sleeve, -0.095, -0.39, 0.5, 0.15, 0.15, 0.06);
+  const muzzle = new THREE.Vector3(0, 0.045, -1.36);
   const flash = addMuzzleFlash(g, muzzle);
   g.userData = {
-    basePos: new THREE.Vector3(0.36, -0.25, -1.12),
-    adsPos: new THREE.Vector3(0.0, -0.143, -0.264),
+    basePos: new THREE.Vector3(0.39, -0.28, -1.08),
+    adsPos: new THREE.Vector3(0.0, -0.187, -0.16),
     baseRot: new THREE.Euler(0.015, 0.17, 0.01),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
     flash, muzzle, finishMaterials: [steel, dark]
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
-  g.scale.setScalar(0.52);
+  g.scale.setScalar(0.68);
   return g;
 }
 
@@ -2253,36 +2419,36 @@ function buildShotgunView() {
   const skin = new THREE.MeshStandardMaterial({ color: 0xd6a17a, roughness: 0.88, flatShading: true });
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x2b3328, roughness: 0.88, flatShading: true });
   /* Heavy receiver & twin tubular barrel + underbarrel magazine */
-  gunBox(g, 0.17, 0.21, 0.62, dark, 0, 0.02, -0.18);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.046, 1.05, 6), steel);
-  barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.08, -0.96); g.add(barrel);
-  const magTube = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.88, 6), dark);
-  magTube.rotation.x = Math.PI / 2; magTube.position.set(0, -0.01, -0.88); g.add(magTube);
-  /* See-through optic on the receiver top */
-  addOpticSight(g, 0.16, -0.25, { radius: 0.15, tube: 0.013, mount: 0.02 });
+  gunBox(g, 0.22, 0.24, 0.7, dark, 0, 0.02, -0.18);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.056, 1.12, 6), steel);
+  barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.085, -0.98); g.add(barrel);
+  const magTube = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.94, 6), dark);
+  magTube.rotation.x = Math.PI / 2; magTube.position.set(0, -0.015, -0.9); g.add(magTube);
+  /* See-through optic mounted cleanly on the receiver top */
+  addOpticSight(g, 0.225, -0.22, { radius: 0.078, tube: 0.009, mount: 0.016, dotSize: 0.02 });
   /* Ribbed pump-action forend */
-  gunBox(g, 0.16, 0.14, 0.42, wood, 0, -0.03, -0.85);
+  gunBox(g, 0.2, 0.16, 0.46, wood, 0, -0.03, -0.86);
   /* Side-saddle red shells */
-  for (let i = 0; i < 4; i++) gunBox(g, 0.03, 0.11, 0.045, shellRed, -0.095, 0.02, -0.08 - i * 0.075);
+  for (let i = 0; i < 4; i++) gunBox(g, 0.036, 0.125, 0.05, shellRed, -0.12, 0.02, -0.08 - i * 0.08);
   /* Stock & grip */
-  gunBox(g, 0.14, 0.22, 0.45, wood, 0, -0.08, 0.30, -0.18);
-  gunBox(g, 0.05, 0.05, 0.05, steel, 0, 0.15, -1.42);
+  gunBox(g, 0.18, 0.25, 0.48, wood, 0, -0.08, 0.32, -0.18);
+  gunBox(g, 0.05, 0.045, 0.05, steel, 0, 0.155, -1.48);
   /* Hands */
-  gunBox(g, 0.18, 0.17, 0.24, skin, 0.01, -0.16, 0.12, -0.1);
-  gunBox(g, 0.17, 0.16, 0.24, skin, -0.04, -0.11, -0.78, -0.15);
-  gunBox(g, 0.20, 0.20, 0.52, sleeve, 0.05, -0.32, 0.46, 0.08);
-  const muzzle = new THREE.Vector3(0, 0.08, -1.52);
+  gunBox(g, 0.2, 0.19, 0.26, skin, 0.01, -0.17, 0.12, -0.1);
+  gunBox(g, 0.19, 0.18, 0.26, skin, -0.04, -0.12, -0.8, -0.15);
+  gunBox(g, 0.22, 0.22, 0.56, sleeve, 0.055, -0.33, 0.48, 0.08);
+  const muzzle = new THREE.Vector3(0, 0.085, -1.56);
   const flash = addMuzzleFlash(g, muzzle);
   g.userData = {
-    basePos: new THREE.Vector3(0.35, -0.25, -0.98),
-    adsPos: new THREE.Vector3(0.0, -0.088, -0.3125),
+    basePos: new THREE.Vector3(0.38, -0.28, -0.96),
+    adsPos: new THREE.Vector3(0.0, -0.153, -0.2),
     baseRot: new THREE.Euler(0.015, 0.16, 0.01),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
     flash, muzzle, finishMaterials: [steel, dark, wood]
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
-  g.scale.setScalar(0.55);
+  g.scale.setScalar(0.68);
   return g;
 }
 
@@ -2293,42 +2459,42 @@ function buildSniperView() {
   const steel = new THREE.MeshStandardMaterial({ color: 0x4b5360, roughness: 0.35, metalness: 0.85, flatShading: true });
   const skin = new THREE.MeshStandardMaterial({ color: 0xd6a17a, roughness: 0.88, flatShading: true });
   const sleeve = new THREE.MeshStandardMaterial({ color: 0x2a3326, roughness: 0.88, flatShading: true });
-  /* Precision Chassis & Long Fluted Barrel */
-  gunBox(g, 0.15, 0.18, 0.92, olive, 0, -0.02, -0.22);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 1.38, 6), steel);
-  barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.05, -1.16); g.add(barrel);
+  /* Precision Chassis & Heavy Fluted Barrel */
+  gunBox(g, 0.21, 0.22, 1.02, olive, 0, -0.02, -0.22);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.054, 1.44, 6), steel);
+  barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.06, -1.18); g.add(barrel);
   /* Heavy Muzzle Brake */
-  gunBox(g, 0.095, 0.085, 0.18, dark, 0, 0.05, -1.86);
+  gunBox(g, 0.12, 0.105, 0.22, dark, 0, 0.06, -1.9);
   /* Bolt handle */
-  gunBox(g, 0.14, 0.035, 0.035, steel, 0.11, 0.05, -0.04);
-  /* Hollow precision scope: open tube and glass so the optic is see-through */
-  gunBox(g, 0.08, 0.08, 0.32, dark, 0, 0.12, -0.28);
-  const scope = buildOpticScope({ radius: 0.155, length: 0.4 });
-  scope.position.set(0, 0.2, -0.62);
+  gunBox(g, 0.17, 0.04, 0.04, steel, 0.13, 0.06, -0.04);
+  /* Hollow precision scope mounted proportionally over the chassis */
+  gunBox(g, 0.11, 0.07, 0.38, dark, 0, 0.125, -0.34);
+  const scope = buildOpticScope({ radius: 0.088, length: 0.44 });
+  scope.position.set(0, 0.245, -0.44);
   g.add(scope);
   const scopeDot = scope.userData.dot;
-  scopeDot.scale.setScalar(0.03);
+  scopeDot.scale.setScalar(0.02);
   g.sight = scope;
   /* Folding Bipod Legs */
-  gunBox(g, 0.03, 0.03, 0.34, dark, -0.08, -0.08, -0.95);
-  gunBox(g, 0.03, 0.03, 0.34, dark, 0.08, -0.08, -0.95);
+  gunBox(g, 0.042, 0.042, 0.38, dark, -0.1, -0.09, -0.98);
+  gunBox(g, 0.042, 0.042, 0.38, dark, 0.1, -0.09, -0.98);
   /* Magazine, Grip & Hands */
-  const magazine = gunBox(g, 0.10, 0.22, 0.18, dark, 0, -0.18, -0.26);
-  gunBox(g, 0.12, 0.24, 0.16, dark, 0, -0.20, 0.08, -0.18);
-  gunBox(g, 0.17, 0.17, 0.24, skin, 0.01, -0.20, 0.10, -0.1);
-  gunBox(g, 0.20, 0.20, 0.54, sleeve, 0.04, -0.34, 0.45, 0.09);
-  const muzzle = new THREE.Vector3(0, 0.05, -1.96);
+  const magazine = gunBox(g, 0.13, 0.25, 0.22, dark, 0, -0.2, -0.26);
+  gunBox(g, 0.145, 0.27, 0.18, dark, 0, -0.21, 0.09, -0.18);
+  gunBox(g, 0.19, 0.19, 0.26, skin, 0.01, -0.21, 0.11, -0.1);
+  gunBox(g, 0.22, 0.22, 0.56, sleeve, 0.045, -0.35, 0.47, 0.09);
+  const muzzle = new THREE.Vector3(0, 0.06, -2.02);
   const flash = addMuzzleFlash(g, muzzle);
   g.userData = {
-    basePos: new THREE.Vector3(0.36, -0.24, -1.06),
-    adsPos: new THREE.Vector3(0.0, -0.1064, -0.42),
+    basePos: new THREE.Vector3(0.39, -0.28, -1.04),
+    adsPos: new THREE.Vector3(0.0, -0.1666, -0.2),
     baseRot: new THREE.Euler(0.012, 0.15, 0.008),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
     flash, muzzle, magazine, finishMaterials: [olive, steel, dark]
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
-  g.scale.setScalar(0.54);
+  g.scale.setScalar(0.68);
   return g;
 }
 
@@ -2358,24 +2524,25 @@ function buildBattlefieldPistolView(camo) {
   const slide = new THREE.MeshStandardMaterial({ color: 0x73796f, roughness: 0.4, metalness: 0.68, flatShading: true });
   const grip = new THREE.MeshStandardMaterial({ map: camo, color: 0xb9b7a5, roughness: 0.9, flatShading: true });
   const glove = new THREE.MeshStandardMaterial({ color: 0x8c8068, roughness: 0.95, flatShading: true });
-  const slideMesh = gunBox(g, 0.15, 0.13, 0.49, slide, 0, 0.04, -0.18);
-  gunBox(g, 0.11, 0.035, 0.36, metal, 0, 0.125, -0.21);
-  gunCylinder(g, 0.033, 0.12, metal, 0, 0.04, -0.48);
-  gunBox(g, 0.14, 0.16, 0.16, grip, 0, -0.12, 0.08, -0.16);
-  const magazine = gunBox(g, 0.045, 0.12, 0.09, metal, 0, -0.24, 0.09);
-  gunBox(g, 0.12, 0.035, 0.05, metal, 0, -0.02, 0.055);
-  gunBox(g, 0.035, 0.04, 0.035, metal, 0, 0.12, -0.42);
-  gunBox(g, 0.025, 0.035, 0.03, slide, 0, 0.12, 0.02);
-  addOpticSight(g, 0.18, -0.22, { radius: 0.15, tube: 0.013, mount: 0.02, color: 0xff3326, dotSize: 0.034 });
-  for (let i = 0; i < 4; i++) gunBox(g, 0.006, 0.065, 0.012, metal, 0.077, 0.05, 0.01 - i * 0.027, -0.25);
-  gunBox(g, 0.17, 0.15, 0.2, glove, 0, -0.19, 0.2);
-  gunBox(g, 0.18, 0.18, 0.34, glove, 0.03, -0.33, 0.4);
-  const muzzle = new THREE.Vector3(0, 0.04, -0.53);
+  const slideMesh = gunBox(g, 0.185, 0.155, 0.58, slide, 0, 0.04, -0.18);
+  gunBox(g, 0.175, 0.08, 0.54, metal, 0, -0.02, -0.17);
+  gunBox(g, 0.135, 0.035, 0.46, metal, 0, 0.13, -0.21);
+  gunCylinder(g, 0.042, 0.16, metal, 0, 0.04, -0.52);
+  gunBox(g, 0.17, 0.22, 0.19, grip, 0, -0.13, 0.08, -0.16);
+  const magazine = gunBox(g, 0.065, 0.14, 0.12, metal, 0, -0.26, 0.09);
+  gunBox(g, 0.145, 0.04, 0.055, metal, 0, -0.02, 0.06);
+  gunBox(g, 0.038, 0.038, 0.04, metal, 0, 0.13, -0.45);
+  gunBox(g, 0.03, 0.035, 0.035, slide, 0, 0.13, 0.03);
+  addOpticSight(g, 0.225, -0.2, { radius: 0.072, tube: 0.009, mount: 0.015, color: 0xff3326, dotSize: 0.019 });
+  for (let i = 0; i < 4; i++) gunBox(g, 0.008, 0.075, 0.014, metal, 0.095, 0.05, 0.02 - i * 0.032, -0.25);
+  gunBox(g, 0.19, 0.17, 0.23, glove, 0, -0.2, 0.21);
+  gunBox(g, 0.2, 0.2, 0.38, glove, 0.035, -0.34, 0.42);
+  const muzzle = new THREE.Vector3(0, 0.04, -0.6);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.34, -0.225, -1), adsPos: new THREE.Vector3(0, -0.099, -0.329), baseRot: new THREE.Euler(0.02, 0.2, 0.02), adsRot: new THREE.Euler(), flash, muzzle, magazine, slideMesh, finishMaterials: [metal, slide] };
+  g.userData = { basePos: new THREE.Vector3(0.36, -0.26, -0.96), adsPos: new THREE.Vector3(0, -0.1485, -0.21), baseRot: new THREE.Euler(0.02, 0.2, 0.02), adsRot: new THREE.Euler(), flash, muzzle, magazine, slideMesh, finishMaterials: [metal, slide] };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
-  g.scale.setScalar(0.55);
+  g.scale.setScalar(0.66);
   return g;
 }
 
@@ -2384,28 +2551,29 @@ function buildBattlefieldM4View(camo) {
   const metal = new THREE.MeshStandardMaterial({ color: 0x343a3b, roughness: 0.48, metalness: 0.55, flatShading: true });
   const polymer = new THREE.MeshStandardMaterial({ map: camo, color: 0xc3c1a8, roughness: 0.88, flatShading: true });
   const glove = new THREE.MeshStandardMaterial({ color: 0x8c8068, roughness: 0.95, flatShading: true });
-  gunBox(g, 0.14, 0.14, 0.28, polymer, 0, 0.015, 0.38);
-  gunBox(g, 0.12, 0.13, 0.17, metal, 0, 0.02, 0.11);
-  gunBox(g, 0.15, 0.14, 0.32, metal, 0, 0.045, -0.13);
-  gunBox(g, 0.08, 0.2, 0.16, polymer, 0, -0.16, -0.08, -0.16);
-  const magazine = gunBox(g, 0.11, 0.28, 0.12, metal, 0, -0.2, -0.24, -0.08);
-  gunBox(g, 0.09, 0.07, 0.38, metal, 0, 0.035, -0.48);
-  gunCylinder(g, 0.027, 0.54, metal, 0, 0.035, -0.91);
-  gunBox(g, 0.045, 0.055, 0.16, metal, 0, 0.035, -1.24);
-  /* Hollow red-dot sight instead of a solid block over the receiver */
-  addOpticSight(g, 0.21, -0.3, { radius: 0.19, tube: 0.016, mount: 0.02 });
-  gunBox(g, 0.15, 0.12, 0.3, polymer, 0, -0.16, -0.43);
-  for (let i = 0; i < 5; i++) gunBox(g, 0.018, 0.025, 0.035, metal, 0.086, 0.04, -0.34 - i * 0.07);
-  for (let i = 0; i < 4; i++) gunBox(g, 0.1, 0.018, 0.025, metal, 0, 0.09, -0.37 - i * 0.075);
-  gunBox(g, 0.16, 0.035, 0.04, metal, 0, 0.015, 0.52);
-  gunBox(g, 0.18, 0.16, 0.24, glove, 0.015, -0.17, 0.13);
-  gunBox(g, 0.19, 0.19, 0.45, glove, 0.04, -0.33, 0.44, 0.08);
-  const muzzle = new THREE.Vector3(0, 0.035, -1.28);
+  gunBox(g, 0.19, 0.21, 0.36, polymer, 0, 0.015, 0.4);
+  gunBox(g, 0.15, 0.15, 0.2, metal, 0, 0.02, 0.13);
+  gunBox(g, 0.22, 0.2, 0.42, metal, 0, 0.045, -0.14);
+  gunBox(g, 0.11, 0.24, 0.18, polymer, 0, -0.18, -0.08, -0.16);
+  const magazine = gunBox(g, 0.135, 0.32, 0.16, metal, 0, -0.22, -0.25, -0.08);
+  gunBox(g, 0.19, 0.165, 0.48, metal, 0, 0.045, -0.56);
+  gunBox(g, 0.12, 0.03, 0.8, metal, 0, 0.155, -0.34);
+  gunCylinder(g, 0.042, 0.54, metal, 0, 0.045, -1.0);
+  gunBox(g, 0.075, 0.075, 0.18, metal, 0, 0.045, -1.32);
+  /* Hollow red-dot sight scaled realistically to the M4A1 receiver */
+  addOpticSight(g, 0.26, -0.26, { radius: 0.084, tube: 0.01, mount: 0.018, dotSize: 0.02 });
+  gunBox(g, 0.17, 0.12, 0.36, polymer, 0, -0.15, -0.52);
+  for (let i = 0; i < 5; i++) gunBox(g, 0.022, 0.032, 0.04, metal, 0.102, 0.045, -0.38 - i * 0.08);
+  for (let i = 0; i < 4; i++) gunBox(g, 0.12, 0.022, 0.03, metal, 0, 0.12, -0.4 - i * 0.085);
+  gunBox(g, 0.2, 0.045, 0.05, metal, 0, 0.015, 0.58);
+  gunBox(g, 0.2, 0.18, 0.26, glove, 0.015, -0.18, 0.14);
+  gunBox(g, 0.21, 0.21, 0.48, glove, 0.045, -0.34, 0.46, 0.08);
+  const muzzle = new THREE.Vector3(0, 0.045, -1.42);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.12), adsPos: new THREE.Vector3(0, -0.1092, -0.394), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine, finishMaterials: [metal] };
+  g.userData = { basePos: new THREE.Vector3(0.39, -0.28, -1.06), adsPos: new THREE.Vector3(0, -0.1768, -0.18), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine, finishMaterials: [metal] };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
-  g.scale.setScalar(0.52);
+  g.scale.setScalar(0.68);
   return g;
 }
 
@@ -2415,31 +2583,32 @@ function buildBattlefieldAKView(camo) {
   const wood = new THREE.MeshStandardMaterial({ color: 0x67452b, roughness: 0.88, flatShading: true });
   const polymer = new THREE.MeshStandardMaterial({ map: camo, color: 0xb9b69f, roughness: 0.9, flatShading: true });
   const glove = new THREE.MeshStandardMaterial({ color: 0x8c8068, roughness: 0.95, flatShading: true });
-  gunBox(g, 0.14, 0.13, 0.29, wood, 0, 0.01, 0.42, 0.05);
-  gunBox(g, 0.15, 0.16, 0.28, metal, 0, 0.025, 0.08);
-  gunBox(g, 0.13, 0.11, 0.34, wood, 0, 0.07, -0.31);
-  gunBox(g, 0.08, 0.055, 0.32, metal, 0, 0.16, -0.31);
-  gunBox(g, 0.045, 0.055, 0.42, metal, 0, 0.045, -0.68);
-  gunCylinder(g, 0.026, 0.62, metal, 0, 0.045, -1.15);
-  gunBox(g, 0.05, 0.065, 0.13, metal, 0, 0.045, -1.52);
-  /* Hollow AK sight so ADS looks through the frame */
-  addOpticSight(g, 0.315, -0.31, { radius: 0.19, tube: 0.016, mount: 0.02 });
-  gunBox(g, 0.1, 0.22, 0.13, polymer, 0, -0.15, -0.01, -0.18);
+  gunBox(g, 0.185, 0.2, 0.36, wood, 0, 0.01, 0.44, 0.05);
+  gunBox(g, 0.22, 0.21, 0.44, metal, 0, 0.035, 0.02);
+  gunBox(g, 0.17, 0.05, 0.4, metal, 0, 0.155, 0.02);
+  gunBox(g, 0.19, 0.16, 0.42, wood, 0, 0.045, -0.38);
+  gunBox(g, 0.11, 0.075, 0.38, wood, 0, 0.135, -0.38);
+  gunBox(g, 0.075, 0.075, 0.4, metal, 0, 0.05, -0.76);
+  gunCylinder(g, 0.04, 0.64, metal, 0, 0.05, -1.18);
+  gunBox(g, 0.075, 0.08, 0.16, metal, 0, 0.05, -1.54);
+  /* Proportionate AK rail sight mounted cleanly over the dust cover */
+  addOpticSight(g, 0.275, -0.24, { radius: 0.084, tube: 0.01, mount: 0.018, dotSize: 0.02 });
+  gunBox(g, 0.125, 0.24, 0.16, polymer, 0, -0.17, -0.01, -0.18);
   const magazine = new THREE.Group();
-  magazine.position.set(0, -0.22, -0.17);
-  gunBox(magazine, 0.11, 0.15, 0.18, metal, 0, 0, 0, -0.16);
-  gunBox(magazine, 0.105, 0.16, 0.17, metal, 0, -0.14, 0.035, -0.40);
+  magazine.position.set(0, -0.24, -0.18);
+  gunBox(magazine, 0.135, 0.17, 0.2, metal, 0, 0, 0, -0.16);
+  gunBox(magazine, 0.13, 0.18, 0.19, metal, 0, -0.15, 0.04, -0.4);
   g.add(magazine);
-  gunBox(g, 0.035, 0.035, 0.12, metal, 0.09, 0.08, 0.03);
-  gunBox(g, 0.14, 0.025, 0.035, metal, 0, 0.02, 0.56);
-  gunBox(g, 0.18, 0.16, 0.27, glove, 0.01, -0.17, 0.11);
-  gunBox(g, 0.2, 0.2, 0.48, glove, 0.04, -0.33, 0.45, 0.08);
-  const muzzle = new THREE.Vector3(0, 0.045, -1.57);
+  gunBox(g, 0.045, 0.04, 0.14, metal, 0.12, 0.09, 0.03);
+  gunBox(g, 0.17, 0.035, 0.045, metal, 0, 0.02, 0.6);
+  gunBox(g, 0.2, 0.18, 0.29, glove, 0.01, -0.18, 0.12);
+  gunBox(g, 0.22, 0.22, 0.5, glove, 0.045, -0.34, 0.47, 0.08);
+  const muzzle = new THREE.Vector3(0, 0.05, -1.62);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.14), adsPos: new THREE.Vector3(0, -0.1576, -0.395), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine, finishMaterials: [metal, wood] };
+  g.userData = { basePos: new THREE.Vector3(0.39, -0.28, -1.08), adsPos: new THREE.Vector3(0, -0.1815, -0.19), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine, finishMaterials: [metal, wood] };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
-  g.scale.setScalar(0.5);
+  g.scale.setScalar(0.66);
   return g;
 }
 
@@ -2449,38 +2618,38 @@ function buildBattlefieldRPGView(camo) {
   const warhead = new THREE.MeshStandardMaterial({ color: 0x6a6b55, roughness: 0.78, metalness: 0.2, flatShading: true });
   const grip = new THREE.MeshStandardMaterial({ map: camo, color: 0xb9b69f, roughness: 0.9, flatShading: true });
   const glove = new THREE.MeshStandardMaterial({ color: 0x8c8068, roughness: 0.95, flatShading: true });
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 1.15, 7), tube);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 1.24, 7), tube);
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(0, 0.02, -0.38);
   g.add(barrel);
-  const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.095, 0.16, 7), tube);
+  const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.115, 0.18, 7), tube);
   muzzle.rotation.x = Math.PI / 2;
-  muzzle.position.set(0, 0.02, -1.02);
+  muzzle.position.set(0, 0.02, -1.06);
   g.add(muzzle);
-  const warheadShape = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.34, 7), warhead);
+  const warheadShape = new THREE.Mesh(new THREE.ConeGeometry(0.145, 0.38, 7), warhead);
   warheadShape.rotation.x = -Math.PI / 2;
-  warheadShape.position.set(0, 0.02, -1.22);
+  warheadShape.position.set(0, 0.02, -1.28);
   g.add(warheadShape);
-  gunBox(g, 0.11, 0.13, 0.4, grip, 0, -0.12, 0.06, -0.12);
-  gunBox(g, 0.09, 0.16, 0.14, tube, 0, -0.2, 0.3, -0.22);
-  gunBox(g, 0.08, 0.18, 0.13, grip, 0, -0.15, -0.49, -0.12);
-  gunBox(g, 0.035, 0.08, 0.09, tube, 0, 0.13, -0.38);
-  gunBox(g, 0.04, 0.1, 0.08, tube, 0, 0.12, -0.82);
-  gunBox(g, 0.18, 0.16, 0.22, glove, 0.02, -0.2, 0.14);
-  gunBox(g, 0.2, 0.2, 0.45, glove, 0.04, -0.34, 0.44, 0.08);
-  const flash = addMuzzleFlash(g, new THREE.Vector3(0, 0.02, -1.34));
+  gunBox(g, 0.13, 0.15, 0.44, grip, 0, -0.14, 0.06, -0.12);
+  gunBox(g, 0.11, 0.18, 0.16, tube, 0, -0.22, 0.32, -0.22);
+  gunBox(g, 0.1, 0.2, 0.15, grip, 0, -0.16, -0.5, -0.12);
+  gunBox(g, 0.045, 0.09, 0.1, tube, 0, 0.15, -0.38);
+  gunBox(g, 0.05, 0.11, 0.09, tube, 0, 0.14, -0.84);
+  gunBox(g, 0.2, 0.18, 0.24, glove, 0.02, -0.21, 0.15);
+  gunBox(g, 0.22, 0.22, 0.48, glove, 0.045, -0.35, 0.46, 0.08);
+  const flash = addMuzzleFlash(g, new THREE.Vector3(0, 0.02, -1.4));
   g.userData = {
-    basePos: new THREE.Vector3(0.36, -0.25, -1.1),
-    adsPos: new THREE.Vector3(0, -0.16, -0.88),
+    basePos: new THREE.Vector3(0.4, -0.28, -1.08),
+    adsPos: new THREE.Vector3(0, -0.18, -0.82),
     baseRot: new THREE.Euler(0.015, 0.17, 0.01),
     adsRot: new THREE.Euler(),
     flash, rocket: warheadShape,
-    muzzle: new THREE.Vector3(0, 0.02, -1.34),
+    muzzle: new THREE.Vector3(0, 0.02, -1.4),
     finishMaterials: [tube, warhead]
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
-  g.scale.setScalar(0.54);
+  g.scale.setScalar(0.66);
   return g;
 }
 
@@ -2514,9 +2683,9 @@ function setupWeapons() {
       const g = groups[i];
       if (g.userData.supportHand) continue;
       const support = new THREE.Group();
-      support.position.set(-0.09, -0.13, i === 0 ? 0.10 : i === 4 ? -0.43 : -0.52);
-      gunBox(support, 0.16, 0.14, 0.20, gloveMat, 0, 0, 0);
-      gunBox(support, 0.17, 0.17, 0.46, sleeveMat, -0.06, -0.12, 0.27, 0.12, -0.24);
+      support.position.set(-0.11, -0.15, i === 0 ? 0.10 : i === 4 ? -0.44 : -0.54);
+      gunBox(support, 0.18, 0.15, 0.22, gloveMat, 0, 0, 0);
+      gunBox(support, 0.19, 0.19, 0.48, sleeveMat, -0.06, -0.12, 0.27, 0.12, -0.24);
       g.add(support);
       g.userData.supportHand = support;
       g.userData.supportBase = support.position.clone();
@@ -2527,15 +2696,15 @@ function setupWeapons() {
     g.visible = false;
     g.userData.originalFinishColors = g.userData.finishMaterials.map(material => material.color.getHex());
     const material = new THREE.MeshStandardMaterial({ color: 0x252b2b, roughness: 0.75, metalness: 0.45, flatShading: true });
-    const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 6), material);
+    const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.32, 6), material);
     suppressor.rotation.x = Math.PI / 2;
-    suppressor.position.copy(g.userData.muzzle).add(new THREE.Vector3(0, 0, -0.13));
+    suppressor.position.copy(g.userData.muzzle).add(new THREE.Vector3(0, 0, -0.15));
     const scope = buildOpticScope({ radius: 0.062, length: 0.3 });
     scope.position.set(0, 0.24, -0.2);
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.1), material);
-    grip.position.set(0, -0.19, -0.55);
-    const extmag = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.18, 0.1), material);
-    extmag.position.set(0, -0.28, -0.16);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.24, 0.11), material);
+    grip.position.set(0, -0.2, -0.56);
+    const extmag = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.2, 0.11), material);
+    extmag.position.set(0, -0.3, -0.18);
     g.add(suppressor, scope, grip, extmag);
     g.userData.customAttachments = { silencer: suppressor, scope, grip, extmag };
     const sight = getWeaponSight(g);
@@ -3143,6 +3312,7 @@ function updateWeaponView(dt) {
   if (scopeEl) scopeEl.classList.add('hidden');
   weaponRoot.visible = show && !scopedAiming;
   if (!show || scopedAiming) {
+    weaponRoot.rotation.set(0, 0, 0);
     state.recoilPitch *= Math.exp(-dt * 13);
     state.recoilYaw *= Math.exp(-dt * 13);
     return;
@@ -3166,6 +3336,7 @@ function updateWeaponView(dt) {
   player.swayY = lerp(player.swayY || 0, 0, 1 - Math.exp(-dt * 10));
 
   const adsDamp = 1 - player.adsBlend * 0.82;
+  const hipBlend = 1 - player.adsBlend;
   const idleBreatheY = Math.sin(gameTime * 2.1) * 0.0024 * adsDamp;
   const idleBreatheX = Math.cos(gameTime * 1.05) * 0.0016 * adsDamp;
   const walk = Math.sin(player.bobPhase * 0.55) * adsDamp;
@@ -3202,15 +3373,17 @@ function updateWeaponView(dt) {
     support.rotation.z = dip * 0.22;
   }
 
+  /* Rotate ADS lean cant around the optical axis (weaponRoot) so the sight reticle stays locked on center screen. */
+  weaponRoot.rotation.set(0, 0, -player.leanAmount * 0.14 * player.adsBlend);
   g.position.set(
-    bx + gaitX + idleBreatheX + (player.swayX || 0) * adsDamp + player.leanAmount * 0.032 + meleeSwing * 0.12,
+    bx + gaitX + idleBreatheX + (player.swayX || 0) * adsDamp + player.leanAmount * 0.032 * hipBlend + meleeSwing * 0.12,
     by - dip * 0.28 - equipDip * 0.22 - walkY + idleBreatheY + (player.swayY || 0) * adsDamp - lowered * 0.20 + meleeSwing * 0.08,
     bz + kick * 0.085 + dip * 0.06 - meleeSwing * 0.24
   );
   g.rotation.set(
     rx - kick * 0.10 + dip * 0.62 - equipDip * 0.45 + walk * 0.005 + (player.swayY || 0) * 1.4 * adsDamp - lowered * 0.45 + meleeSwing * 0.28,
     ry + gaitX * 0.45 + dip * 0.18 + (player.swayX || 0) * 1.6 * adsDamp - meleeSwing * 0.60,
-    rz + dip * 0.2 + gaitX * 0.18 - player.leanAmount * 0.18 - (player.swayX || 0) * 0.9 * adsDamp - meleeSwing * 0.40
+    rz + dip * 0.2 + gaitX * 0.18 - player.leanAmount * 0.18 * hipBlend - (player.swayX || 0) * 0.9 * adsDamp - meleeSwing * 0.40
   );
 
   const flash = ud.flash;
@@ -6043,12 +6216,15 @@ function makeAlly(x, z, opts = {}) {
   };
   const squadId = Number.isFinite(opts.squadId) ? opts.squadId : allies.length;
   assignTacticalProfile(ally, opts.doctrine || 'coalition', opts.role || null, squadId);
+  const iffLabels = { marksman: 'MKM', flanker: 'FLK', defender: 'DEF', runner: 'RUN', escort: 'ESC', assaulter: 'ASL' };
+  ensureFriendlyIff(ally, iffLabels[ally.tacticalRole] || 'ALLY', 2.18, '#5bc4ff');
   allies.push(ally);
   return ally;
 }
 
 function clearAllies() {
   for (const a of allies) {
+    removeEntityTag(a);
     if (a.group) scene.remove(a.group);
   }
   allies.length = 0;
@@ -6208,9 +6384,14 @@ function updateAllies(dt) {
             addTracer(from, to, 0x7fd4ff, 0.75);
             addImpactFlash(from, 0xffe49c, 0.38);
             if (Math.random() < (a.accuracy || 0.56)) {
-              targetEnemy.hp -= a.damage;
+              const r = Math.random();
+              const zone = r < 0.12 ? 'head' : r < 0.54 ? 'upperTorso' : r < 0.82 ? 'lowerTorso' : 'limb';
+              const shotDmg = (G.gameMode === 'bf' && typeof computeWeaponDamage === 'function')
+                ? computeWeaponDamage({ weapon: a.weaponSpec || BF_WEAPONS[1], distance: bestD, zone })
+                : a.damage;
+              targetEnemy.hp -= shotDmg;
               targetEnemy.flinchTimer = 0.35;
-              spawnParticles(to.x, to.y, to.z, 0x9e1818, 5, 2.8, 0.32, 10);
+              spawnParticles(to.x, to.y, to.z, 0x9e1818, zone === 'head' ? 8 : 5, 2.8, 0.32, 10);
               if (targetEnemy.hp <= 0) killActor(targetEnemy, 'ally');
             }
             if (a.magAmmo <= 0) {
@@ -6698,9 +6879,17 @@ function hostileShoot(actor, dist) {
   spawnParticles(from.x, from.y, from.z, 0xffcf7a, 3, 2.4, 0.15, 4);
   if (actor.type === 'cop') G.sound.policeShot(); else G.sound.shoot('pistol');
   if (hit) {
+    const r = Math.random();
+    const targetCrouched = ct && ct.actor ? !!ct.actor.crouching : (player.crouching || player.prone);
+    const zone = targetCrouched
+      ? (r < 0.16 ? 'head' : r < 0.70 ? 'upperTorso' : 'limb')
+      : (r < 0.10 ? 'head' : r < 0.52 ? 'upperTorso' : r < 0.80 ? 'lowerTorso' : 'limb');
+    const codDmg = (G.gameMode === 'bf' && typeof computeWeaponDamage === 'function')
+      ? computeWeaponDamage({ weapon: actor.weaponSpec || BF_WEAPONS[1], distance: dist, zone })
+      : actor.damage;
     if (ct && ct.actor && ct.actor.alive) {
       if (ct.actor.type === 'ally') {
-        ct.actor.hp -= actor.damage;
+        ct.actor.hp -= codDmg;
         spawnParticles(to.x, to.y, to.z, 0x9e1818, 4, 2.5, 0.3, 10);
         if (ct.actor.hp <= 0) {
           ct.actor.alive = false;
@@ -6711,14 +6900,15 @@ function hostileShoot(actor, dist) {
           }
         }
       } else {
-        damageActor(ct.actor, actor.damage, to, false);
+        damageActor(ct.actor, codDmg, to, zone === 'head', zone);
       }
     } else if (G.mode === 'playing') {
+      const playerDmg = (G.gameMode === 'bf' && getMpRuleset().id !== 'hardcore') ? codDmg * 0.78 : codDmg;
       if (activeVehicle && !activeVehicle.wrecked) {
-        const penetrated = damageVehicle(activeVehicle, actor.damage * 1.15, to, 'small_arms');
-        if (penetrated) applyPlayerDamage(actor.damage * 0.22);
+        const penetrated = damageVehicle(activeVehicle, codDmg * 1.15, to, 'small_arms');
+        if (penetrated) applyPlayerDamage(playerDmg * 0.22);
       } else {
-        applyPlayerDamage(actor.damage);
+        applyPlayerDamage(playerDmg);
       }
     }
   } else if (G.sound.bulletWhiz) {
@@ -6736,7 +6926,207 @@ function hostileShoot(actor, dist) {
 function getShootTargets() {
   const targets = city.rayMeshes.concat(carHitMeshes, charTargets);
   if (mpMatch.ew.active && mpMatch.ew.jammerHitMesh) targets.push(mpMatch.ew.jammerHitMesh);
+  if (G.gameMode === 'bf' && KC.multiplayer && KC.multiplayer.peers) {
+    for (const peer of KC.multiplayer.peers.values()) {
+      if (peer && peer.team !== PLAYER_TEAM && peer.rig && Array.isArray(peer.rig.hitMeshes)) {
+        for (const hm of peer.rig.hitMeshes) targets.push(hm);
+      }
+    }
+  }
   return targets;
+}
+
+const activeBullets = [];
+const bulletRaycaster = new THREE.Raycaster();
+const bulletBackRaycaster = new THREE.Raycaster();
+
+function activateStoppingPower() {
+  if (G.mode !== 'playing' || G.gameMode !== 'bf' || activeVehicle) return false;
+  if (state.stoppingPowerAmmo > 0) {
+    notify('FIELD UPGRADE', 'STOPPING POWER ACTIVE (' + state.stoppingPowerAmmo + ' RDS)', 'money');
+    return false;
+  }
+  if (state.stoppingPowerCooldown > 0) {
+    notify('FIELD UPGRADE', 'RECHARGING — ' + Math.ceil(state.stoppingPowerCooldown) + 'S', 'danger');
+    return false;
+  }
+  const cap = getMagazineCapacity();
+  state.stoppingPowerAmmo = cap;
+  state.ammo[state.weapon] = cap;
+  state.reloading = false;
+  G.sound.reload(2);
+  notify('FIELD UPGRADE', 'STOPPING POWER ROUNDS LOADED (+30% DMG)', 'money');
+  updateHUD();
+  return true;
+}
+
+function applyRemoteHit(msg) {
+  if (!msg || G.mode !== 'playing' || G.gameMode !== 'bf') return;
+  const dmg = Number(msg.damage) || 0;
+  if (dmg <= 0) return;
+  if (msg.zone === 'head') notify('INCOMING', 'HEADSHOT HIT', 'danger');
+  else if (msg.penetrated) notify('INCOMING', 'WALLBANG HIT', 'danger');
+  applyPlayerDamage(dmg);
+}
+
+function resolveBulletHit(h, bullet, originPos) {
+  const w = bullet.weapon;
+  const dist = bullet.distanceTraveled + originPos.distanceTo(h.point);
+  const dmg = computeWeaponDamage({
+    weapon: w,
+    distance: dist,
+    zone: 'upperTorso',
+    attachments: bullet.attachments,
+    penetrated: bullet.penetrated,
+    stoppingPower: bullet.stoppingPower
+  });
+  if (h.object.userData.actor) {
+    const actor = h.object.userData.actor;
+    const rawPart = h.object.userData.part || 'torso';
+    const zone = resolveHitZone(rawPart, h.point.y, actor.group ? actor.group.position.y : 0, !!actor.crouching);
+    const zDmg = computeWeaponDamage({
+      weapon: w,
+      distance: dist,
+      zone,
+      attachments: bullet.attachments,
+      penetrated: bullet.penetrated,
+      stoppingPower: bullet.stoppingPower
+    });
+    damageActor(actor, zDmg, h.point, zone === 'head', zone);
+    return true;
+  }
+  if (h.object.userData.peer) {
+    const peer = h.object.userData.peer;
+    const rawPart = h.object.userData.part || 'torso';
+    const zone = resolveHitZone(rawPart, h.point.y, peer.y || 0, !!peer.crouching);
+    const zDmg = computeWeaponDamage({
+      weapon: w,
+      distance: dist,
+      zone,
+      attachments: bullet.attachments,
+      penetrated: bullet.penetrated,
+      stoppingPower: bullet.stoppingPower
+    });
+    spawnParticles(h.point.x, h.point.y, h.point.z, 0xa80f22, zone === 'head' ? 14 : 7, 4.0, 0.45, 11);
+    addImpactFlash(h.point, 0xb3122b, zone === 'head' ? 0.55 : 0.35);
+    showHitmarker(false);
+    G.sound.hitmark(false);
+    if (KC.multiplayer && KC.multiplayer.broadcastPlayerHit) {
+      KC.multiplayer.broadcastPlayerHit(peer.id, zDmg, zone, w.name, dist, bullet.penetrated);
+    }
+    return true;
+  }
+  if (h.object.userData.ewJammer) {
+    spawnParticles(h.point.x, h.point.y, h.point.z, 0xff5b5b, 8, 4.5, 0.3, 10);
+    addImpactFlash(h.point, 0xff4b4b, 0.55);
+    G.sound.impact();
+    showHitmarker(false);
+    damageEwJammer(dmg);
+    return true;
+  }
+  if (h.object.userData.car) {
+    const hitCar = h.object.userData.car;
+    spawnParticles(h.point.x, h.point.y, h.point.z, 0xffe08a, 7, 4.2, 0.28, 10);
+    addImpactFlash(h.point, 0xffb13b, 0.55);
+    G.sound.impact();
+    const vehDmg = dmg * 0.72;
+    const penetrated = damageVehicle(hitCar, vehDmg, h.point, 'small_arms');
+    if (penetrated && !hitCar.wrecked) showHitmarker(hitCar.hp <= vehDmg);
+    return true;
+  }
+  return false;
+}
+
+function stepBallisticBullet(bullet, dt) {
+  const prevPos = bullet.pos.clone();
+  bullet.vel.y -= bullet.gravity * dt;
+  const speed = bullet.vel.length();
+  const maxStep = Math.max(0.01, bullet.maxRange - bullet.distanceTraveled);
+  const stepDist = Math.min(speed * dt, maxStep);
+  if (stepDist <= 0.001) return false;
+  const stepDir = bullet.vel.clone().normalize();
+  bulletRaycaster.set(prevPos, stepDir);
+  bulletRaycaster.far = stepDist;
+  const hits = bulletRaycaster.intersectObjects(getShootTargets(), false);
+  let h = null;
+  for (let hi = 0; hi < hits.length; hi++) {
+    if (bullet.distanceTraveled === 0 && hits[hi].distance < bullet.min3PDist) continue;
+    h = hits[hi];
+    break;
+  }
+  if (h) {
+    bullet.hitEnd = h.point.clone();
+    if (resolveBulletHit(h, bullet, prevPos)) {
+      suppressNearbyHostiles(h.point.x, h.point.z, bullet.shooterPos.x, bullet.shooterPos.z, 9.5);
+      return false;
+    }
+    const hitWater = G.gameMode === 'bf' && h.point.x < -145 && h.point.y < 0.2;
+    if (hitWater) {
+      spawnParticles(h.point.x, 0.1, h.point.z, 0xa8d8ff, 8, 4.5, 0.48, 11);
+    } else {
+      spawnParticles(h.point.x, h.point.y, h.point.z, 0xa8a49c, 5, 2.8, 0.36, 6);
+      spawnParticles(h.point.x, h.point.y, h.point.z, 0xffd08a, 4, 4.0, 0.22, 12);
+      addImpactFlash(h.point, 0xffb13b, 0.45);
+    }
+    G.sound.impact();
+    /* Wall penetration through thin cover: probe 1.25m past impact and resume with weapon.penetration scalar. */
+    const aboveGround = h.point.y - (typeof groundHeightAt === 'function' ? groundHeightAt(h.point.x, h.point.z) : 0);
+    if (!bullet.penetrated && (bullet.weapon.penetration || 0) > 0 && aboveGround > 0.25 && city && city.rayMeshes) {
+      const probeLen = 1.25;
+      const exitProbe = h.point.clone().addScaledVector(stepDir, probeLen);
+      bulletBackRaycaster.set(exitProbe, stepDir.clone().negate());
+      bulletBackRaycaster.far = probeLen;
+      const backHits = bulletBackRaycaster.intersectObjects(city.rayMeshes, false);
+      if (backHits.length && backHits[0].distance > 0.15) {
+        const thickness = probeLen - backHits[0].distance;
+        if (thickness <= 1.1) {
+          bullet.penetrated = true;
+          bullet.distanceTraveled += originStepDist(prevPos, h.point);
+          bullet.pos.copy(backHits[0].point).addScaledVector(stepDir, 0.18);
+          spawnParticles(bullet.pos.x, bullet.pos.y, bullet.pos.z, 0xb8b2a6, 4, 2.4, 0.28, 6);
+          return bullet.distanceTraveled < bullet.maxRange;
+        }
+      }
+    }
+    suppressNearbyHostiles(h.point.x, h.point.z, bullet.shooterPos.x, bullet.shooterPos.z, 9.5);
+    return false;
+  }
+  bullet.pos.copy(prevPos).addScaledVector(stepDir, stepDist);
+  bullet.distanceTraveled += stepDist;
+  return bullet.distanceTraveled < bullet.maxRange && bullet.pos.y > -2;
+}
+
+function originStepDist(a, b) {
+  return a.distanceTo(b);
+}
+
+function spawnBallisticBullet({ origin, dir, weapon, attachments, stoppingPower, min3PDist }) {
+  const speed = weapon.velocity || 800;
+  const bullet = {
+    pos: origin.clone(),
+    vel: dir.clone().multiplyScalar(speed),
+    speed,
+    gravity: 4.5,
+    distanceTraveled: 0,
+    maxRange: weapon.range || 180,
+    weapon,
+    attachments,
+    penetrated: false,
+    stoppingPower,
+    min3PDist: min3PDist || 0,
+    shooterPos: origin.clone()
+  };
+  /* Step an initial 18ms slice immediately so CQB (<~14m) feels snappy while preserving range travel time. */
+  if (stepBallisticBullet(bullet, 0.018)) activeBullets.push(bullet);
+  return bullet;
+}
+
+function updateBallisticBullets(dt) {
+  if (!activeBullets.length) return;
+  for (let i = activeBullets.length - 1; i >= 0; i--) {
+    const alive = stepBallisticBullet(activeBullets[i], dt);
+    if (!alive) activeBullets.splice(i, 1);
+  }
 }
 
 const activePlayerRockets = [];
@@ -6898,6 +7288,11 @@ function tryShoot() {
     return;
   }
   state.ammo[state.weapon]--;
+  const useStoppingPower = G.gameMode === 'bf' && state.stoppingPowerAmmo > 0;
+  if (useStoppingPower) {
+    state.stoppingPowerAmmo--;
+    if (state.stoppingPowerAmmo === 0) state.stoppingPowerCooldown = 45;
+  }
   state.fireTimer = w.rate;
   state.muzzleTimer = 0.055;
   if (KC.multiplayer) KC.multiplayer.broadcastWeaponFire();
@@ -6931,6 +7326,7 @@ function tryShoot() {
   const origin = camera.position.clone();
   const pellets = w.pellets || 1;
   let lastEnd = origin.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), w.range);
+  const min3PDist = (player.cameraMode === '3p' && !activeVehicle) ? Math.max(0.8, (player.camDist || 2.4) - 0.55) : 0;
   for (let pi = 0; pi < pellets; pi++) {
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
@@ -6940,12 +7336,16 @@ function tryShoot() {
     dir.y += rand(-1, 1) * pSpread;
     dir.z += rand(-1, 1) * pSpread;
     dir.normalize();
+    if (G.gameMode === 'bf') {
+      const b = spawnBallisticBullet({ origin, dir, weapon: w, attachments: equipped, stoppingPower: useStoppingPower, min3PDist });
+      lastEnd = b.hitEnd ? b.hitEnd.clone() : origin.clone().addScaledVector(dir, Math.min(w.range, 95));
+      continue;
+    }
     raycaster.set(origin, dir);
     raycaster.far = w.range;
     const hits = raycaster.intersectObjects(getShootTargets(), false);
     let end = origin.clone().addScaledVector(dir, w.range);
     let h = null;
-    const min3PDist = (player.cameraMode === '3p' && !activeVehicle) ? Math.max(0.8, (player.camDist || 2.4) - 0.55) : 0;
     for (let hi = 0; hi < hits.length; hi++) {
       if (hits[hi].distance < min3PDist) continue;
       h = hits[hi];
@@ -7174,7 +7574,7 @@ function damageActor(actor, amount, point, headshot = false, part = 'torso') {
   if (part === 'limb') {
     actor.crippled = true;
     actor.bleeding = Math.max(actor.bleeding || 0, 6.5);
-  } else if (part === 'torso') {
+  } else if (part === 'torso' || part === 'upperTorso' || part === 'lowerTorso') {
     actor.bleeding = Math.max(actor.bleeding || 0, 9.5);
   }
   spawnParticles(point.x, point.y, point.z, 0xa80f22, headshot ? 16 : 8, headshot ? 4.8 : 3.6, 0.52, 11);
@@ -7873,6 +8273,13 @@ function updateWeaponState(dt) {
   state.fireTimer = Math.max(0, state.fireTimer - dt);
   state.meleeTimer = Math.max(0, state.meleeTimer - dt);
   state.muzzleTimer = Math.max(0, (state.muzzleTimer || 0) - dt);
+  if (state.stoppingPowerAmmo <= 0 && state.stoppingPowerCooldown > 0) {
+    state.stoppingPowerCooldown = Math.max(0, state.stoppingPowerCooldown - dt);
+    if (state.stoppingPowerCooldown === 0 && G.gameMode === 'bf') {
+      notify('FIELD UPGRADE', '[6] STOPPING POWER ROUNDS READY', 'money');
+      updateHUD();
+    }
+  }
   if (state.reloading) {
     state.reloadTimer -= dt;
     if (!state.reloadClick && state.reloadTimer < getWeaponSpec().reload * 0.5) {
@@ -12268,10 +12675,12 @@ function updatePlayer(dt) {
     if (Math.random() < dt * 3) updateHUD();
     if (state.health <= 0) { state.bleeding = 0; die(); return; }
   }
-  const regenDelay = (G.gameMode !== 'bf' && RP_ROLES[rpRole] && RP_ROLES[rpRole].regenMult > 1) ? 4.0 : 7.0;
-  const regenRate = 5.5 * ((G.gameMode !== 'bf' && RP_ROLES[rpRole]) ? RP_ROLES[rpRole].regenMult : 1.0);
-  if (!(state.bleeding > 0) && state.damageTimer > regenDelay && state.health < 100 && G.mode === 'playing') {
-    state.health = Math.min(100, state.health + regenRate * dt);
+  const bfRules = G.gameMode === 'bf' ? getMpRuleset() : null;
+  const maxHp = bfRules ? bfRules.maxHealth : 100;
+  const regenDelay = bfRules ? bfRules.regenDelay : ((RP_ROLES[rpRole] && RP_ROLES[rpRole].regenMult > 1) ? 4.0 : 7.0);
+  const regenRate = bfRules ? bfRules.regenRate : (5.5 * ((RP_ROLES[rpRole]) ? RP_ROLES[rpRole].regenMult : 1.0));
+  if (!(state.bleeding > 0) && state.damageTimer > regenDelay && state.health < maxHp && G.mode === 'playing') {
+    state.health = Math.min(maxHp, state.health + regenRate * dt);
     if (Math.random() < dt * 4) updateHUD();
   }
   player.shake *= Math.exp(-dt * 7);
@@ -13268,13 +13677,14 @@ function showBanner(title, sub) {
 
 function updateHUD() {
   if (!G.city) return;
-  const health = clamp(Math.ceil(state.health), 0, 100);
+  const maxHp = G.gameMode === 'bf' ? getMpRuleset().maxHealth : 100;
+  const health = clamp(Math.ceil(state.health), 0, maxHp);
   const armor = clamp(Math.ceil(state.armor), 0, 100);
   const healthFill = $('health-fill');
   const armorFill = $('armor-fill');
   if (healthFill) {
-    healthFill.style.width = health + '%';
-    healthFill.classList.toggle('low', health < 35);
+    healthFill.style.width = ((health / Math.max(1, maxHp)) * 100) + '%';
+    healthFill.classList.toggle('low', health < maxHp * 0.35);
   }
   if (armorFill) armorFill.style.width = armor + '%';
   if ($('health-num')) $('health-num').textContent = String(health);
@@ -13310,7 +13720,15 @@ function updateHUD() {
   }
   const attEl = $('attachments');
   const equipped = getWeaponAttachments();
-  if (attEl) attEl.textContent = 'ATTACHMENTS: ' + (equipped.length ? equipped.map((a) => ATTACHMENTS[a].name).join(' · ') : 'NONE');
+  if (attEl) {
+    let txt = 'ATTACHMENTS: ' + (equipped.length ? equipped.map((a) => ATTACHMENTS[a].name).join(' · ') : 'NONE');
+    if (G.gameMode === 'bf') {
+      if (state.stoppingPowerAmmo > 0) txt += ' · ⚡ STOPPING POWER x' + state.stoppingPowerAmmo;
+      else if (state.stoppingPowerCooldown <= 0) txt += ' · [6] STOPPING POWER READY';
+      else txt += ' · SP ' + Math.ceil(state.stoppingPowerCooldown) + 'S';
+    }
+    attEl.textContent = txt;
+  }
 
   /* Tactical status pills: Stance, Camera, Flashlight, Zoom, XInput */
   const stanceEl = $('hud-stance');
@@ -13625,6 +14043,9 @@ function startGame() {
     bfTickets = { player: bfMap.tickets, enemy: bfMap.tickets };
     bfReinforceTimer = 14;
     bfConvoyTimer = 10;
+    activeBullets.length = 0;
+    state.stoppingPowerAmmo = 0;
+    state.stoppingPowerCooldown = 0;
     clearThugs();
     clearAllies();
     prepareBattlefieldTeams();
@@ -13963,8 +14384,10 @@ function spawnAtBase(base) {
   player.vel.set(0, 0, 0);
   player.vy = 0;
   player.onGround = true;
-  state.health = 100;
-  state.armor = cls.armor;
+  state.health = getMpRuleset().maxHealth;
+  state.armor = getMpRuleset().startArmor;
+  state.stoppingPowerAmmo = 0;
+  state.stoppingPowerCooldown = 0;
   state.bleeding = 0;
   state.bandageTimer = 0;
   state.grenades = cls.grenades;
@@ -14131,6 +14554,9 @@ function toMenu() {
   clearThugs();
   clearAllies();
   clearMultiplayerModeObjects();
+  activeBullets.length = 0;
+  state.stoppingPowerAmmo = 0;
+  state.stoppingPowerCooldown = 0;
   clearRandomEvent(true);
   removeContractMarker();
   removeCorpses();
@@ -14744,6 +15170,9 @@ function wireWorldSettingsModal() {
   bindBtn('mp-dn-next', () => cycleSetting('dayNightMode', O.dayNightModes, 1));
   bindBtn('mp-weather-prev', () => cycleSetting('weatherMode', O.weatherModes, -1));
   bindBtn('mp-weather-next', () => cycleSetting('weatherMode', O.weatherModes, 1));
+  bindBtn('mp-ruleset-prev', () => setMpRuleset(getMpRuleset().id === 'core' ? 'hardcore' : 'core'));
+  bindBtn('mp-ruleset-next', () => setMpRuleset(getMpRuleset().id === 'core' ? 'hardcore' : 'core'));
+  G.mpRuleset = readStore('polygone_mp_ruleset', 'core');
 
   /* Pause Screen inline selectors */
   bindBtn('pause-dn-prev', () => cycleSetting('dayNightMode', O.dayNightModes, -1));
@@ -15291,6 +15720,7 @@ function wireUI() {
     } else if (hasControlKey(e.code, 'weapon3')) switchWeapon(2);
     else if (hasControlKey(e.code, 'weapon4')) switchWeapon(3);
     else if (hasControlKey(e.code, 'weapon5') && G.gameMode === 'bf') switchWeapon(4);
+    else if (e.code === 'Digit6' && G.gameMode === 'bf') activateStoppingPower();
     else if (hasControlKey(e.code, 'pause')) pauseGame();
   });
 
@@ -15532,6 +15962,7 @@ function loop() {
     updateThugs(dt);
     updateAllies(dt);
     updateGrenades(dt);
+    updateBallisticBullets(dt);
     updatePlayerRockets(dt);
     updateAircraftRockets(dt);
     updateVehicleDestruction(dt);
@@ -15717,6 +16148,9 @@ function teardownWorld() {
   clearThugs();
   clearAllies();
   clearMultiplayerModeObjects();
+  activeBullets.length = 0;
+  state.stoppingPowerAmmo = 0;
+  state.stoppingPowerCooldown = 0;
   for (const a of peds) {
     if (a.model) removeCharacterTargets(a);
     scene.remove(a.group);
@@ -15823,10 +16257,13 @@ function syncMultiplayerSetupUI() {
   const joinLabel = document.querySelector('#join-game-btn span:last-child');
   if (joinLabel) joinLabel.textContent = 'JOIN LOBBY';
 
+  const ruleset = getMpRuleset();
+  const rsVal = $('mp-ruleset-val');
+  if (rsVal) rsVal.textContent = ruleset.name;
   const badge = $('mp-selected-badge');
   if (badge) badge.textContent = activeMode.name + ' · ' + activeMap.name;
   const summary = $('mp-match-summary');
-  if (summary) summary.textContent = 'MODE: ' + activeMode.name + ' // MAP: ' + activeMap.name;
+  if (summary) summary.textContent = 'MODE: ' + activeMode.name + ' · ' + ruleset.name + ' // MAP: ' + activeMap.name;
 }
 
 function selectMultiplayerMap(mapId, opts = {}) {
@@ -16085,6 +16522,19 @@ window.POLYGONE = {
   triggerEwBlackout,
   clearEwBlackout,
   damageEwJammer,
+  ensureFriendlyIff,
+  updateEntityTags,
+  MP_RULESETS,
+  getMpRuleset,
+  setMpRuleset,
+  getRangeMultiplier,
+  getTieredBaseDamage,
+  resolveHitZone,
+  computeWeaponDamage,
+  computeWeaponMetrics,
+  activateStoppingPower,
+  applyRemoteHit,
+  activeBullets,
   loadCampaignSave,
   saveCampaignProgress,
   clearCampaignSave,

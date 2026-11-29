@@ -259,3 +259,59 @@ test('Blackout EW lifecycle toggles jamming banner/minimap and rewards jammer de
   assert.equal(explosions.length, 1);
   assert.ok(notifications.some((n) => n.msg.includes('DESTROYED')));
 });
+
+test('friendly IFF markers stay visible at close and long range until EW jam activates', () => {
+  const ctx2d = {
+    fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: '', textBaseline: '',
+    fillRect() {}, clearRect() {}, fillText() {},
+    beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {}, stroke() {}
+  };
+  const scene = fakeScene();
+  const ctx = {
+    THREE,
+    Math,
+    scene,
+    document: { createElement: () => ({ width: 180, height: 68, getContext: () => ctx2d }) },
+    G: { gameMode: 'bf' },
+    activeVehicle: null,
+    player: { pos: { x: 0, z: 0 } },
+    cars: [], helis: [], planes: [], boats: [], thugs: [], allies: [],
+    mpMatch: { ew: { active: false } },
+    clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+  };
+  vm.createContext(ctx);
+  const start = gameSource.indexOf('const entityTags = [];');
+  const end = gameSource.indexOf('const TACTICAL_DOCTRINES =', start);
+  assert.ok(start >= 0 && end > start, 'missing entityTags..TACTICAL_DOCTRINES slice');
+  vm.runInContext(gameSource.slice(start, end), ctx);
+
+  const closeAlly = { alive: true, group: new THREE.Group() };
+  closeAlly.group.position.set(1.5, 0, 0);
+  scene.add(closeAlly.group);
+
+  const farAlly = { alive: true, group: new THREE.Group() };
+  farAlly.group.position.set(85, 0, 0);
+  scene.add(farAlly.group);
+
+  const closeTag = ctx.ensureFriendlyIff(closeAlly, 'FLK', 2.18);
+  const farTag = ctx.ensureFriendlyIff(farAlly, 'MKM', 2.18);
+  assert.equal(closeTag.mat.depthTest, false, 'friendly IFF must render through cover/smoke');
+  assert.equal(farTag.mat.depthTest, false);
+
+  /* Without EW jam: both 1.5m and 85m friendlies show IFF */
+  ctx.updateEntityTags(0.016);
+  assert.equal(closeTag.sprite.visible, true, 'close friendly IFF must be visible at 1.5m');
+  assert.equal(farTag.sprite.visible, true, 'distant friendly IFF must remain visible at 85m');
+
+  /* Active Blackout EW jam suppresses all friendly IFFs */
+  ctx.mpMatch.ew.active = true;
+  ctx.updateEntityTags(0.016);
+  assert.equal(closeTag.sprite.visible, false, 'EW jam must hide close friendly IFF');
+  assert.equal(farTag.sprite.visible, false, 'EW jam must hide distant friendly IFF');
+
+  /* Clearing jam immediately restores friendly IFFs */
+  ctx.mpMatch.ew.active = false;
+  ctx.updateEntityTags(0.016);
+  assert.equal(closeTag.sprite.visible, true);
+  assert.equal(farTag.sprite.visible, true);
+});

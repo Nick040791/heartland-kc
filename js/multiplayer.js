@@ -746,20 +746,22 @@
       tagCanvas,
       idleTime: Math.random() * 10,
       landingBounce: 0,
-      updateNametag(name, speaking = false, dist = 0) {
+      updateNametag(name, speaking = false, dist = 0, iffMode = 'default') {
         if (!tagCanvas || !tagSprite) return;
         const ctx = tagCanvas.getContext('2d');
         ctx.clearRect(0, 0, 256, 64);
-        ctx.fillStyle = speaking ? 'rgba(15, 38, 32, 0.88)' : 'rgba(11, 10, 14, 0.78)';
+        const friendly = iffMode === 'friendly';
+        ctx.fillStyle = speaking ? 'rgba(15, 38, 32, 0.88)' : friendly ? 'rgba(10, 24, 38, 0.84)' : 'rgba(11, 10, 14, 0.78)';
         ctx.fillRect(18, 10, 220, 42);
-        ctx.strokeStyle = speaking ? '#57e6c2' : '#ffb13b';
+        ctx.strokeStyle = speaking ? '#57e6c2' : friendly ? '#5bc4ff' : '#ffb13b';
         ctx.lineWidth = 3;
         ctx.strokeRect(18, 10, 220, 42);
         ctx.font = '700 22px Rajdhani, Arial, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = speaking ? '#57e6c2' : '#f2e8d5';
-        const label = (speaking ? '🔊 ' : '') + String(name || 'RUNNER').slice(0, 14) + (dist > 0 ? ' · ' + Math.round(dist) + 'm' : '');
+        ctx.fillStyle = speaking ? '#57e6c2' : friendly ? '#8cd8ff' : '#f2e8d5';
+        const prefix = speaking ? '🔊 ' : friendly ? '◆ ' : '';
+        const label = prefix + String(name || 'RUNNER').slice(0, 13) + (dist > 0 ? ' · ' + Math.round(dist) + 'm' : '');
         ctx.fillText(label, 128, 31, 205);
         tagSprite.material.map.needsUpdate = true;
       }
@@ -2383,6 +2385,19 @@
       this._send({ type: 'weapon_fire' });
     }
 
+    broadcastPlayerHit(targetId, damage, zone, weaponName, distance, penetrated = false) {
+      if (!targetId) return;
+      this._send({
+        type: 'player_hit',
+        targetId,
+        damage,
+        zone,
+        weaponName,
+        distance,
+        penetrated: !!penetrated
+      });
+    }
+
     broadcastWorldSettings(settings) {
       this._send({
         type: 'world_settings',
@@ -2481,6 +2496,9 @@
             lastSeen: performance.now()
           };
           this.peers.set(msg.id, peer);
+          if (peer.rig && Array.isArray(peer.rig.hitMeshes)) {
+            for (const hm of peer.rig.hitMeshes) hm.userData.peer = peer;
+          }
           this._notify('SESSION', (cfg.callsign || 'PLAYER') + ' JOINED // ' + peer.team.toUpperCase());
           if (this.sessionHost) this._publishSession();
           this.updateSessionUI();
@@ -2525,7 +2543,14 @@
             KC.disposeCharacterRig(peer.rig);
             peer.rig = KC.buildCustomPersonMesh(peer.char, { showNametag: true, military, defaultAttachments });
             this.scene.add(peer.rig.group);
+            if (peer.rig && Array.isArray(peer.rig.hitMeshes)) {
+              for (const hm of peer.rig.hitMeshes) hm.userData.peer = peer;
+            }
           }
+        }
+      } else if (msg.type === 'player_hit') {
+        if (msg.targetId === this.clientId && window.POLYGONE && typeof window.POLYGONE.applyRemoteHit === 'function') {
+          window.POLYGONE.applyRemoteHit(msg);
         }
       } else if (msg.type === 'weapon_fire') {
         const peer = this.peers.get(msg.id);
@@ -2746,7 +2771,12 @@
         if (localState) {
           const sp = this._computeSpatialVoice(peer.x, peer.z, localState, localState.yaw);
           if (!peer.inCar) peer.rig.group.visible = sp.dist < 160;
-          peer.rig.updateNametag(peer.char.callsign, peer.speaking && sp.inRange, sp.dist);
+          const ewJammed = !!(localState.gameMode === 'bf' && window.POLYGONE && window.POLYGONE.mpMatch && window.POLYGONE.mpMatch.ew && window.POLYGONE.mpMatch.ew.active);
+          const isFriendly = localState.gameMode !== 'bf' || peer.team === (localState.team || 'blue');
+          if (peer.rig.tagSprite) {
+            peer.rig.tagSprite.visible = !ewJammed && (localState.gameMode !== 'bf' || isFriendly) && sp.dist < 140;
+          }
+          peer.rig.updateNametag(peer.char.callsign, peer.speaking && sp.inRange, sp.dist, localState.gameMode === 'bf' && isFriendly ? 'friendly' : 'default');
           if (sp.inRange && peer.speaking) {
             this.nearbySpeakers.push({
               name: peer.char.callsign,
