@@ -725,8 +725,10 @@
     const isSprinting = moveAmt > 1.05 && !crouching && !prone && !aiming;
     const crouchAmt = crouching ? 1 : 0;
     const proneAmt = prone ? 1 : 0;
-    /* Smoothed 0..1 blend into the belly-down pose so transitions animate instead of snapping */
-    rig.proneBlend = KC.lerp(rig.proneBlend || 0, (prone && onGround && !sliding && !climbing) ? 1 : 0, 0.16);
+    /* Smoothed 0..1 blend into the belly-down pose so transitions animate instead of snapping.
+       While vaulting, decay the blend ~3x faster: stale prone residue (backward pelvis pitch,
+       crawl pelvis drop, prone weapon arms) would otherwise bleed into the first half-second of the knee tuck. */
+    rig.proneBlend = KC.lerp(rig.proneBlend || 0, (prone && onGround && !sliding && !climbing) ? 1 : 0, vaulting ? 0.45 : 0.16);
     const pB = rig.proneBlend;
     const shouldered = !prone && hasWeapon && !weaponLowered && !reloading && !climbing && onGround && !sliding && (aiming || firing || recoilKick > 0.04);
     /* Bladed firing stance: right-handed shooter turns the body ~35 deg right of the aim line, stock in the right shoulder */

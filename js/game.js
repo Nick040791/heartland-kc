@@ -4473,7 +4473,7 @@ function findVaultObstacle(forwardX, forwardZ) {
     if (d < 0.0001) { /* standing over/inside the footprint → carry along the facing line */
       dx = -forwardX; dz = -forwardZ; d = 1;
     } else if (d > reach) continue; /* obstacle face too far away to vault */
-    if ((dx / d) * forwardX + (dz / d) * forwardZ < 0.2) continue; /* face not in front of the player */
+    if ((-dx / d) * forwardX + (-dz / d) * forwardZ < 0.2) continue; /* face not in front of the player */
     if (!best || c.h < best.h) best = { dirX: -dx / d, dirZ: -dz / d }; /* lowest qualifying obstacle wins */
   }
   return best;
@@ -4652,8 +4652,22 @@ function hasLineOfSight(from, to) {
   if (dist < 0.1) return true;
   losRaycaster.set(from, dir.normalize());
   losRaycaster.far = dist - 0.2;
-  const hits = losRaycaster.intersectObjects(city.rayMeshes, false);
-  return hits.length === 0;
+  if (losRaycaster.intersectObjects(city.rayMeshes, false).length) return false;
+  /* Vehicles are solid cover; ignore any vehicle the shooter or target is inside/at */
+  const hits = losRaycaster.intersectObjects(carHitMeshes, false);
+  for (let i = 0; i < hits.length; i++) {
+    const car = hits[i].object.userData.car;
+    if (!car || car.wrecked && !car.group.visible) continue;
+    const hl = (car.halfL || 2.4) + 0.3, hw = (car.halfW || 1.2) + 0.3;
+    const cs = Math.cos(car.heading || 0), sn = Math.sin(car.heading || 0);
+    const nearEnd = (p) => {
+      const dx = p.x - car.x, dz = p.z - car.z;
+      return Math.abs(dx * cs - dz * sn) < hw && Math.abs(dx * sn + dz * cs) < hl;
+    };
+    if (nearEnd(from) || nearEnd(to)) continue;
+    return false;
+  }
+  return true;
 }
 
 function headingToFace(from, to) {
