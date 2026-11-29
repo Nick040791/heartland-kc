@@ -724,6 +724,11 @@
     const isSprinting = moveAmt > 1.05 && !crouching && !prone && !aiming;
     const crouchAmt = crouching ? 1 : 0;
     const proneAmt = prone ? 1 : 0;
+    const shouldered = hasWeapon && !weaponLowered && !reloading && !climbing && onGround && !sliding && (aiming || firing || recoilKick > 0.04);
+    /* Bladed firing stance: right-handed shooter turns the body ~35 deg right of the aim line, stock in the right shoulder */
+    const bladeTarget = shouldered ? (weaponIndex >= 1 ? 0.62 : 0.16) : 0;
+    rig.bladeYaw = KC.lerp(rig.bladeYaw || 0, bladeTarget, 0.2);
+    const blade = rig.bladeYaw;
 
     /* Battlefield and roleplay use different weapons in slot 3. */
     const isLongGun = weaponIndex >= 1;
@@ -761,7 +766,7 @@
     rig.upperBody.position.y = KC.lerp(rig.upperBody.position.y, targetSpineY, 0.28);
 
     /* Steer lower body into diagonal/sideways strafe direction */
-    const targetLowerYaw = onGround && moveAmt > 0.1 ? KC.clamp(strafeAngle * 0.65 * (1 - proneAmt), -0.78, 0.78) : 0;
+    const targetLowerYaw = (onGround && moveAmt > 0.1 ? KC.clamp(strafeAngle * 0.65 * (1 - proneAmt), -0.78, 0.78) : 0) - blade * 0.55;
     rig.lowerBody.rotation.y = KC.lerp(rig.lowerBody.rotation.y, targetLowerYaw, 0.22);
     rig.lowerBody.rotation.z = KC.lerp(rig.lowerBody.rotation.z, Math.cos(walkPhase) * 0.045 * Math.min(1, moveAmt), 0.25);
 
@@ -776,8 +781,8 @@
     rig.upperBody.rotation.x = KC.lerp(rig.upperBody.rotation.x, targetSpineX, 0.25);
     rig.upperBody.rotation.z = KC.lerp(rig.upperBody.rotation.z, targetSpineZ, 0.25);
     if (rig.chestGroup) {
-      const aimTorsoYaw = aiming ? (weaponIndex === 1 ? 0.22 : 0.12) : 0;
-      rig.chestGroup.rotation.y = KC.lerp(rig.chestGroup.rotation.y, counterTwistY + aimTorsoYaw - targetLowerYaw * 0.35, 0.25);
+      const aimTorsoYaw = -blade;
+      rig.chestGroup.rotation.y = KC.lerp(rig.chestGroup.rotation.y, counterTwistY + aimTorsoYaw - (targetLowerYaw + blade * 0.55) * 0.35, 0.25);
       /* Subtle breathing chest scale */
       const bScale = 1 + Math.sin(t * 2.3) * 0.012;
       rig.chestGroup.scale.set(bScale, 1, bScale);
@@ -792,7 +797,7 @@
     );
     rig.headPivot.rotation.y = KC.lerp(
       rig.headPivot.rotation.y,
-      aiming ? -0.1 : Math.sin(t * 0.8) * 0.04 * (1 - Math.min(1, moveAmt)),
+      aiming ? -0.1 + blade * 0.95 : Math.sin(t * 0.8) * 0.04 * (1 - Math.min(1, moveAmt)),
       0.22
     );
     rig.headPivot.rotation.z = KC.lerp(rig.headPivot.rotation.z, aiming ? -0.06 : 0, 0.22);
@@ -891,8 +896,8 @@
       const kickPitch = recoilKick * 0.14;
       const kickBack = recoilKick * 0.055;
       if (isLongGun) {
-        wx = 0.17; wy = 0.49; wz = -0.34 + kickBack;
-        wrx = pitch * 0.85 + kickPitch; wry = -0.14; wrz = 0;
+        wx = 0.10; wy = 0.57; wz = -0.30 + kickBack;
+        wrx = pitch * 0.85 + kickPitch; wry = blade - 0.04; wrz = 0;
         rShoulderX = 0.94 + pitch * 0.68 + kickPitch * 0.8;
         rShoulderY = -0.14; rShoulderZ = -0.06; rElbowX = 0.72;
         lShoulderX = 1.02 + pitch * 0.68 + kickPitch * 0.5;
@@ -900,7 +905,7 @@
       } else {
         /* 9mm Pistol Isosceles Two-Handed Combat Stance */
         wx = 0.08; wy = 0.50; wz = -0.44 + kickBack;
-        wrx = pitch * 0.85 + kickPitch * 1.25; wry = -0.06; wrz = 0;
+        wrx = pitch * 0.85 + kickPitch * 1.25; wry = blade - 0.06; wrz = 0;
         rShoulderX = 1.28 + pitch * 0.75 + kickPitch;
         rShoulderY = -0.12; rShoulderZ = -0.04; rElbowX = 0.24;
         lShoulderX = 1.26 + pitch * 0.75 + kickPitch * 0.7;
