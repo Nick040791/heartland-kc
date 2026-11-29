@@ -3,9 +3,42 @@
 /* ============================================================
    Landmarks — low-poly Kansas City icons (Core + Extended Map)
    ============================================================ */
+/* Legacy grid key -> real Downtown KC anchor name. The detailed landmark models
+   were authored against the old synthetic block grid; this table re-seats each
+   one on its true location in the real map. */
+const LANDMARK_BLOCK_ANCHORS = {
+  '2,2': 'Power & Light',
+  '3,3': 'Kauffman Center',
+  '2,4': 'Union Station',
+  '1,4': 'Liberty Memorial',
+  '3,2': 'T-Mobile Center',
+  '2,0': 'River Market',
+  '4,3': '18th & Vine',
+  '0,3': 'Crossroads Arts',
+  '3,4': 'Crown Center',
+  '1,2': 'Bartle Hall',
+  '2,-2': 'City Hall',
+  '-2,1': 'West Bottoms',
+  '0,6': 'Crown Center',
+  '5,1': 'East Crossroads',
+  '4,-1': 'Columbus Park'
+};
+
 KC.buildLandmarks = function (city, blockData) {
   const { addBox, addCylinder, addSign, addGlowSprite, addLightPool, addCollider, registerCullItem, scene, materials } = city;
-  const block = (key) => blockData.find((b) => b.legacyKey === key || (b.i + ',' + b.j) === key);
+
+  /* Resolve a legacy block key to a real-world anchor when the real map is in
+     use, otherwise fall back to the legacy grid lookup. */
+  const block = (key) => {
+    const realAnchors = city.landmarksReal;
+    if (realAnchors) {
+      const name = LANDMARK_BLOCK_ANCHORS[key];
+      const anchor = name && realAnchors[name];
+      if (anchor) return { cx: anchor.x, cz: anchor.z, i: 0, j: 0, name, landmark: name };
+      return null;
+    }
+    return blockData.find((b) => b.legacyKey === key || (b.i + ',' + b.j) === key);
+  };
 
   const stone = materials.stoneMat || new THREE.MeshStandardMaterial({ color: 0x6b5c4d, roughness: 0.9, metalness: 0.05 });
   const paleStone = materials.paleStoneMat || new THREE.MeshStandardMaterial({ color: 0x8c7d68, roughness: 0.82 });

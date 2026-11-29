@@ -1509,6 +1509,15 @@
       if (o.material.isMeshStandardMaterial && mats.indexOf(o.material) < 0) mats.push(o.material);
     });
 
+    /* Collapse the static detail inside each animated joint into one mesh per
+       shared material. Limbs still pivot as groups, so the walk/aim animation
+       is untouched while a street NPC drops from ~50 draw calls to a handful. */
+    if (KC.mergeModelByMaterial) {
+      for (const joint of [rig.chestGroup, rig.headPivot, rig.hips]) {
+        if (joint) KC.mergeModelByMaterial(joint);
+      }
+    }
+
     /* Adapter aliases: pedestrian code animates head/torso/limb groups directly */
     rig.head = rig.headPivot;
     rig.torso = rig.chestGroup;

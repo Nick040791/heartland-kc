@@ -4325,6 +4325,13 @@ function makePerson(opts = {}) {
     limbProxies.push(lp);
   }
 
+  /* Pedestrians are built from ~50 primitives. Every limb pivots as a group, so
+     the detail inside each joint can be merged by material without losing the
+     animation. This keeps the crowd cheap on the large real map. */
+  for (const joint of [upperBody, headPivot, hips]) {
+    if (joint) mergeModelByMaterial(joint);
+  }
+
   registerVisionCharacter(group);
   return {
     group, mats, upperBody, torso, hips, head: headPivot, weaponAnchor, role, heldProp,
@@ -4362,6 +4369,42 @@ const HEADLIGHT_MAT = new THREE.MeshBasicMaterial({ color: 0xfff0c8, toneMapped:
 const TAILLIGHT_MAT = new THREE.MeshBasicMaterial({ color: 0xff2b1f, toneMapped: false });
 const POLICE_RED = new THREE.MeshBasicMaterial({ color: 0xff1f1f, toneMapped: false });
 const POLICE_BLUE = new THREE.MeshBasicMaterial({ color: 0x2b7bff, toneMapped: false });
+
+/* Merge a model's static child meshes into one mesh per material. Vehicles and
+   pedestrians are built from dozens of primitives; collapsing them takes the
+   scene from ~13k draw calls to a few thousand and is the single biggest win on
+   the much larger real Downtown KC map. */
+function mergeModelByMaterial(group, opts = {}) {
+  const keep = opts.keep || new Set();
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const buckets = new Map();
+  const toRemove = [];
+  group.traverse((node) => {
+    if (!node.isMesh || keep.has(node)) return;
+    if (node.userData && node.userData.noMerge) return;
+    if (Array.isArray(node.material)) return;
+    const geo = node.geometry;
+    if (!geo || !geo.attributes || !geo.attributes.position) return;
+    const local = new THREE.Matrix4().multiplyMatrices(inv, node.matrixWorld);
+    const clone = geo.clone().applyMatrix4(local);
+    if (!clone.attributes.normal) clone.computeVertexNormals();
+    const key = node.material.uuid;
+    if (!buckets.has(key)) buckets.set(key, { material: node.material, geos: [] });
+    buckets.get(key).geos.push(clone);
+    toRemove.push(node);
+  });
+  for (const node of toRemove) node.parent && node.parent.remove(node);
+  for (const { material, geos } of buckets.values()) {
+    const merged = KC.mergeFlatGeometries(geos);
+    geos.forEach((g) => g.dispose());
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
+}
 
 function buildCar(color, opts = {}) {
   const group = new THREE.Group();
@@ -5173,10 +5216,28 @@ function updateVehicleDestruction(dt) {
   }
 }
 
+/* Exposed so the character rig builder (multiplayer.js) can reuse the merge. */
+KC.mergeModelByMaterial = function (group, opts) { return mergeModelByMaterial(group, opts); };
+
 function makeCarObject(spot) {
   const isTank = spot.style === 'tank';
   const isArmored = spot.style === 'armored';
   const model = isTank ? buildTank(spot.color) : buildCar(spot.color, { police: spot.kind === 'police', style: spot.style });
+  /* Collapse the ~30 static body panels into one mesh per material. Wheels, the
+     turret and the police lightbar stay separate because they animate. */
+  {
+    /* Wheels are baked into the body: at this distance a spinning tyre reads as
+       noise, and keeping them separate costs four extra draw calls per car. The
+       whole vehicle then collapses to one mesh per material. */
+    const keep = new Set();
+    for (const extra of [model.turret, model.barrel, model.roofGun, model.lightbar]) {
+      if (!extra) continue;
+      keep.add(extra);
+      extra.traverse && extra.traverse((n) => { if (n.isMesh) keep.add(n); });
+    }
+    model.wheels = [];
+    mergeModelByMaterial(model.group, { keep });
+  }
   const isHumvee = spot.style === 'humvee' || model.style === 'humvee';
   const maxHp = isTank ? 650 : isArmored ? 420 : isHumvee ? 320 : spot.kind === 'police' ? 210 : 160;
   const armorTier = (isTank || isArmored) ? 'heavy' : isHumvee ? 'armored' : 'none';
@@ -5731,7 +5792,9 @@ function updateCars(dt) {
 
     /* Distance cull distant cars (> 165m) */
     const distSq = (car.x - px) * (car.x - px) + (car.z - pz) * (car.z - pz);
-    car.group.visible = distSq <= 165 * 165;
+    /* The real map is ~3.2 km wide, so vehicles stay visible much further out. */
+    const carView = city && city.mapData && city.mapData.real ? 260 : 165;
+    car.group.visible = distSq <= carView * carView;
     if (car.wrecked) continue;
 
     if (car.kind === 'traffic') {
@@ -6376,7 +6439,9 @@ function updatePeds(dt) {
     }
 
     /* Distance cull distant pedestrians (> 150m) */
-    const pedView = city && city.mapData && city.mapData.real ? 220 : 150;
+    /* Crowd draw distance is deliberately shorter than the scenery: 24 meshes per
+       pedestrian makes them the biggest per-actor cost on the real map. */
+    const pedView = city && city.mapData && city.mapData.real ? 130 : 150;
     p.group.visible = distSq <= pedView * pedView;
     /* The real map is ~3.2 km across, so distant peds stay simulated and simply
        stop being drawn rather than being frozen mid-stride. */
@@ -13530,6 +13595,9 @@ function updatePlayer(dt) {
     const cx = activeVehicle ? activeVehicle.x : player.pos.x;
     const cz = activeVehicle ? activeVehicle.z : player.pos.z;
     city.updateCulling(cx, cz);
+    /* Chunked city geometry: hide whole blocks that are out of range or outside
+       the campaign act's footprint. This is what keeps the 3.2 km map cheap. */
+    if (city.updateChunks) city.updateChunks(cx, cz);
   }
 
   if (activeVehicle) {
@@ -14807,7 +14875,7 @@ function resetActors() {
   }
   removeCorpses();
   if (G.gameMode !== 'bf') {
-    spawnPeds(82);
+    spawnPeds(city && city.mapData && city.mapData.real ? 64 : 82);
     spawnGangsters(8);
   } else {
     spawnBattlefieldEnemies();
@@ -17306,7 +17374,7 @@ function selectMultiplayerMap(mapId, opts = {}) {
       G.city = city;
       spawnCars();
       spawnVehicles();
-      spawnPeds(82);
+      spawnPeds(city && city.mapData && city.mapData.real ? 64 : 82);
       spawnGangsters(8);
       spawnCityPickups();
       spawnInteriors();
@@ -17409,7 +17477,7 @@ function init() {
   spawnCars();
   spawnVehicles();
   if (G.gameMode !== 'bf') {
-    spawnPeds(82);
+    spawnPeds(city && city.mapData && city.mapData.real ? 64 : 82);
     spawnGangsters(8);
     spawnCityPickups();
     spawnInteriors();

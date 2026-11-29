@@ -789,6 +789,8 @@ KC.buildProps = function (city, blockData) {
   city.vehicleSpots.push({ type: 'boat', boatKind: 'gunboat', x: -62, z: -218, heading: 0, color: 0x3b4d3e, kind: 'parked' });
 
   /* ---------------- extended district labels ---------------- */
+  /* The real-data city supplies its own map/minimap metadata. */
+  if (city.mapData && city.mapData.real) return;
   city.mapData = {
     bounds: 262,
     lines: KC.ROAD_LINES.slice(),

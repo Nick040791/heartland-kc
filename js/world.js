@@ -416,6 +416,47 @@ KC.makeSignTexture = function (text, color = '#ffb13b', bg = null) {
   return KC.makeCanvasTexture(c, true);
 };
 
+/* Merge many small BufferGeometries into one. Used to collapse hundreds of
+   real building footprints, road quads and trees into a handful of draw calls
+   while keeping the low-poly PS1 silhouette. */
+KC.mergeFlatGeometries = function (geometries) {
+  let vertexCount = 0;
+  let indexCount = 0;
+  for (const geo of geometries) {
+    vertexCount += geo.attributes.position.count;
+    indexCount += geo.index ? geo.index.count : geo.attributes.position.count;
+  }
+  const position = new Float32Array(vertexCount * 3);
+  const normal = new Float32Array(vertexCount * 3);
+  const uv = new Float32Array(vertexCount * 2);
+  const index = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
+  let vo = 0, io = 0, base = 0;
+  for (const geo of geometries) {
+    const pos = geo.attributes.position;
+    const nor = geo.attributes.normal;
+    const tex = geo.attributes.uv;
+    position.set(pos.array, vo * 3);
+    if (nor) normal.set(nor.array, vo * 3);
+    if (tex) uv.set(tex.array, vo * 2);
+    if (geo.index) {
+      const src = geo.index.array;
+      for (let i = 0; i < src.length; i++) index[io++] = src[i] + base;
+    } else {
+      for (let i = 0; i < pos.count; i++) index[io++] = base + i;
+    }
+    vo += pos.count;
+    base += pos.count;
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  merged.setIndex(new THREE.BufferAttribute(index, 1));
+  merged.computeBoundingSphere();
+  merged.computeBoundingBox();
+  return merged;
+};
+
 KC.scaleBoxUV = function (geo, w, h, d, unit = KC.WINDOW_UNIT) {
   const uv = geo.attributes.uv;
   const sizes = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
@@ -534,7 +575,9 @@ KC.createWaterSurface = function (width, depth, opts = {}) {
   return { mesh, uniforms };
 };
 
-KC.buildCity = function (scene) {
+/* Legacy procedural city grid. Kept as a fallback for when the real downtown
+   Kansas City dataset (js/kc-downtown-data.js) is unavailable. */
+KC.buildLegacyCity = function (scene) {
   KC.WORLD_LIMIT = 260;
   const city = {
     gameMode: 'gtb',
@@ -1121,6 +1164,951 @@ KC.buildCity = function (scene) {
   return city;
 };
 
+
+/* ============================================================
+   Downtown Kansas City, Missouri — real map builder
+   Real footprints, streets, parks, rail and elevation from
+   OpenStreetMap (ODbL) + Terrarium terrain tiles, rendered in the
+   game's low-poly PS1 style. See tools/build_gtb_map.py.
+   ============================================================ */
+KC.buildCity = function (scene) {
+  const data = window.KC_DOWNTOWN_DATA;
+  if (!data || !data.buildings || !data.buildings.length) {
+    console.warn('Downtown KC data missing — falling back to the legacy grid.');
+    return KC.buildLegacyCity(scene);
+  }
+
+  const HALF = (data.meta && data.meta.worldHalf) || 460;
+  KC.WORLD_LIMIT = HALF + 6;
+  const CLIP = HALF + 34;
+
+  const city = {
+    gameMode: 'gtb',
+    scene,
+    data,
+    colliders: [],
+    propColliders: [],
+    destructibleProps: [],
+    spatialGrid: new Map(),
+    gridCellSize: 26,
+    rayMeshes: [],
+    blocks: [],
+    landmarks: {},
+    updaters: [],
+    trafficSpots: [],
+    parkedSpots: [],
+    pedSpots: [],
+    signs: [],
+    lampGlows: [],
+    lightPools: [],
+    streetLamps: [],
+    cullItems: [],
+    facadeMats: [],
+    buildings: [],
+    roads: [],
+    parks: [],
+    shops: [],
+    vendorCarts: [],
+    vehicleSpots: [],
+    landmarksReal: data.meta && data.meta.anchors ? data.meta.anchors : {},
+    mapData: null
+  };
+
+  /* ---------------- PS1 texture + material palette ---------------- */
+  const microBump = KC.makeMicroBumpTexture(5, 5);
+  KC.sharedMicroBump = microBump;
+  const asphaltTex = KC.makeAsphaltTextures(2, 26);
+  const sidewalkTex = KC.makeSidewalkTextures(6, 6);
+  const curbTex = KC.makeStoneTextures('#58545c', 12, 12);
+  const roofTex = KC.makeAsphaltTextures(3, 3);
+  const grassTex = KC.makeGrassTextures(5, 5);
+  const woodTex = KC.makeWoodTextures('#523828', 2, 2);
+  const stoneTex = KC.makeStoneTextures('#736353', 3, 3);
+  const paleStoneTex = KC.makeStoneTextures('#948570', 3, 3);
+
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x3a3b41, map: asphaltTex.map, bumpMap: asphaltTex.bumpMap, bumpScale: 0.03, roughness: 0.94, metalness: 0.04 });
+  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x8f8b90, map: sidewalkTex.map, bumpMap: sidewalkTex.bumpMap, bumpScale: 0.03, roughness: 0.92 });
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x9a959c, map: curbTex.map, bumpMap: curbTex.bumpMap, bumpScale: 0.03, roughness: 0.92 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x2c2b33, map: roofTex.map, bumpMap: roofTex.bumpMap, bumpScale: 0.04, roughness: 0.9, metalness: 0.08 });
+  const grassMat = new THREE.MeshStandardMaterial({ color: 0x4c6b45, map: grassTex.map, bumpMap: grassTex.bumpMap, bumpScale: 0.03, roughness: 0.97 });
+  const dirtMat = new THREE.MeshStandardMaterial({ color: 0x5c5347, roughness: 0.98 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8d8073, map: stoneTex.map, bumpMap: stoneTex.bumpMap, bumpScale: 0.04, roughness: 0.9 });
+  const paleStoneMat = new THREE.MeshStandardMaterial({ color: 0xa89a86, map: paleStoneTex.map, bumpMap: paleStoneTex.bumpMap, bumpScale: 0.04, roughness: 0.85 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x2a2b33, roughness: 0.5, metalness: 0.6, bumpMap: microBump, bumpScale: 0.015 });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1a1a20, roughness: 0.65, metalness: 0.45, bumpMap: microBump, bumpScale: 0.015 });
+  const laneMat = new THREE.MeshBasicMaterial({ color: 0xc8b283, toneMapped: false });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x4a4640, roughness: 0.7, metalness: 0.5 });
+  const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5f4736, map: woodTex.map, roughness: 0.95 });
+  const leafMats = [
+    new THREE.MeshStandardMaterial({ color: 0x2c4a30, roughness: 0.94, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: 0x395c36, roughness: 0.94, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: 0x24402a, roughness: 0.94, flatShading: true })
+  ];
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x24465c, roughness: 0.22, metalness: 0.55, transparent: true, opacity: 0.94 });
+
+  /* Real Downtown KC facades read as limestone, brick and glass in daylight,
+     so the base colours are much lighter than the night-time neon grid. */
+  const windowStyles = [
+    KC.makeWindowTexture('#8d8478', '#3b3a3d', '#ffcf85', 0.26),
+    KC.makeWindowTexture('#8a5b4c', '#3a2420', '#ffb45e', 0.24),
+    KC.makeWindowTexture('#9aa0a8', '#4a4f57', '#cfe4ff', 0.22),
+    KC.makeWindowTexture('#6f8a94', '#31434b', '#7fe8ff', 0.3),
+    KC.makeWindowTexture('#a08a6d', '#463a2c', '#ffd6a0', 0.26),
+    KC.makeWindowTexture('#8e9188', '#3c403c', '#b9d9c4', 0.2),
+    KC.makeWindowTexture('#7d7078', '#3a3138', '#ffd0a8', 0.24)
+  ];
+  const facadeMats = windowStyles.map((w) => new THREE.MeshStandardMaterial({
+    map: w.map, emissiveMap: w.emissiveMap, bumpMap: w.bumpMap, bumpScale: 0.05,
+    emissive: 0xffffff, emissiveIntensity: 1.1, roughness: 0.72, metalness: 0.12,
+    color: 0xffffff
+  }));
+
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x162530, roughness: 0.16, metalness: 0.68, emissive: 0x0d1b24, emissiveIntensity: 0.55 });
+  const warmGlassMat = new THREE.MeshStandardMaterial({ color: 0x2d221d, roughness: 0.3, metalness: 0.3, emissive: 0xffb45e, emissiveIntensity: 0.2 });
+  const brickMat = new THREE.MeshStandardMaterial({ color: 0x8a5f52, roughness: 0.92 });
+  const darkBrickMat = new THREE.MeshStandardMaterial({ color: 0x6b443c, roughness: 0.94 });
+  const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x6d513d, roughness: 0.92 });
+  const awningMats = [
+    new THREE.MeshStandardMaterial({ color: 0xa8322a, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: 0x2d5c46, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: 0x2f4568, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: 0x7a5a2c, roughness: 0.85 })
+  ];
+
+  city.materials = {
+    metalMat, darkMetal, roofMat, curbMat, sidewalkMat, roadMat, leafMats,
+    treeTrunkMat, grassMat, stoneMat, paleStoneMat, waterMat, microBump,
+    glassMat, warmGlassMat, brickMat, darkBrickMat, benchWoodMat, awningMats
+  };
+  city.facadeMats = facadeMats;
+
+  /* ---------------- collision grid ---------------- */
+  function insertColliderToGrid(c) {
+    const cs = city.gridCellSize;
+    const x0 = Math.floor(c.minX / cs), x1 = Math.floor(c.maxX / cs);
+    const z0 = Math.floor(c.minZ / cs), z1 = Math.floor(c.maxZ / cs);
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gz = z0; gz <= z1; gz++) {
+        const key = gx + ',' + gz;
+        let bucket = city.spatialGrid.get(key);
+        if (!bucket) { bucket = []; city.spatialGrid.set(key, bucket); }
+        bucket.push(c);
+      }
+    }
+  }
+
+  function addColliderBox(minX, maxX, minZ, maxZ, h, tag, bottom = 0) {
+    const c = {
+      minX, maxX, minZ, maxZ, h, bottom, tag, active: true,
+      x: (minX + maxX) / 2, z: (minZ + maxZ) / 2,
+      w: maxX - minX, d: maxZ - minZ
+    };
+    city.colliders.push(c);
+    insertColliderToGrid(c);
+    return c;
+  }
+
+  const addCollider = (x, z, w, d, h = 10, tag = 'building') =>
+    addColliderBox(x - w / 2, x + w / 2, z - d / 2, z + d / 2, h, tag);
+
+  city.getNearbyColliders = function (x, z, r = 4) {
+    const cs = city.gridCellSize;
+    const x0 = Math.floor((x - r) / cs), x1 = Math.floor((x + r) / cs);
+    const z0 = Math.floor((z - r) / cs), z1 = Math.floor((z + r) / cs);
+    if (x0 === x1 && z0 === z1) return city.spatialGrid.get(x0 + ',' + z0) || [];
+    const out = [];
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gz = z0; gz <= z1; gz++) {
+        const bucket = city.spatialGrid.get(gx + ',' + gz);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          if (out.indexOf(bucket[i]) === -1) out.push(bucket[i]);
+        }
+      }
+    }
+    return out;
+  };
+
+  /* The real map is several kilometres across, so distant props stay visible
+     out to a much longer range than the legacy 30 m grid needed. */
+  const VIEW_RANGE = 1150;
+  function registerCullItem(mesh, x, z, maxDist = VIEW_RANGE) {
+    city.cullItems.push({ mesh, x, z, maxDistSq: maxDist * maxDist });
+  }
+  city.registerCullItem = registerCullItem;
+
+  /* Landmark and prop models are assembled from many small primitives. They are
+     collected per chunk so they can be merged and culled like the buildings. */
+  const modelGroups = new Map();   /* chunkKey -> Group */
+  city.currentModelGroup = null;
+  function modelGroupFor(x, z) {
+    const key = chunkKey(x, z);
+    let g = modelGroups.get(key);
+    if (!g) { g = { group: new THREE.Group(), x, z }; modelGroups.set(key, g); }
+    return g.group;
+  }
+  function attachModel(obj, x, z) {
+    if (city.currentModelGroup) { city.currentModelGroup.add(obj); return; }
+    if (x !== undefined && z !== undefined) {
+      /* Landmark / prop primitive: queue for chunked merging. */
+      modelGroupFor(x, z).add(obj);
+      return;
+    }
+    scene.add(obj);
+  }
+  city.attachModel = attachModel;
+
+  function addBox(w, h, d, mat, x, y, z, rotY = 0, opts = {}) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    if (opts.windowUV) KC.scaleBoxUV(geo, w, h, d);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotY;
+    mesh.castShadow = opts.cast !== false;
+    mesh.receiveShadow = opts.receive !== false;
+    attachModel(mesh, x, z);
+    if (opts.ray) city.rayMeshes.push(mesh);
+    if (opts.cullDist) registerCullItem(mesh, x, z, opts.cullDist);
+    return mesh;
+  }
+
+  function addCylinder(rt, rb, h, seg, mat, x, y, z, opts = {}) {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = opts.cast !== false;
+    mesh.receiveShadow = opts.receive !== false;
+    attachModel(mesh, x, z);
+    if (opts.ray) city.rayMeshes.push(mesh);
+    if (opts.cullDist) registerCullItem(mesh, x, z, opts.cullDist);
+    return mesh;
+  }
+
+  /* Landmark models call this to drop their own footprint buildings. */
+  function createBuilding(x, z, w, d, h, opts = {}) {
+    const style = opts.style != null ? (((opts.style % facadeMats.length) + facadeMats.length) % facadeMats.length) : 0;
+    const geo = new THREE.BoxGeometry(w, h, d);
+    KC.scaleBoxUV(geo, w, h, d, 6);
+    geo.translate(x, h / 2, z);
+    const merged = KC.mergeFlatGeometries([geo]);
+    geo.dispose();
+    const mesh = new THREE.Mesh(merged, facadeMats[style]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    attachModel(mesh, x, z);
+    city.rayMeshes.push(mesh);
+    addCollider(x, z, w, d, h);
+    city.buildings.push({ x, z, w, d, h, r: 0, name: null, kind: 'building', base: 0, style });
+    city.blocks.push({ x, z, w, d, h, style, kind: 'building', name: null });
+    if (opts.sign && typeof city.addSign === 'function') {
+      const colors = ['#ffb13b', '#ff5f8f', '#57e6c2', '#65b8ff', '#ff4b3a'];
+      const side = opts.signSide || 's';
+      let sx = x, sz = z, ry = 0, sw = Math.min(w * 0.82, 10.5);
+      if (side === 'n') { sz = z - d / 2 - 0.16; ry = Math.PI; }
+      if (side === 's') { sz = z + d / 2 + 0.16; ry = 0; }
+      if (side === 'e') { sx = x + w / 2 + 0.16; ry = Math.PI / 2; sw = Math.min(d * 0.82, 10.5); }
+      if (side === 'w') { sx = x - w / 2 - 0.16; ry = -Math.PI / 2; sw = Math.min(d * 0.82, 10.5); }
+      city.addSign(opts.sign, opts.signColor || colors[Math.abs(Math.round(x + z)) % colors.length],
+        sx, Math.max(2.6, Math.min(h - 1.2, 5.4)), sz, ry, sw, Math.min(2.0, Math.max(1.0, h * 0.22)));
+    }
+    return mesh;
+  }
+  city.createBuilding = createBuilding;
+
+  /* Neon signs, glow sprites and ground light pools shared by props + landmarks. */
+  const glowTex = KC.makeGlowTexture();
+  const poolTex = KC.makeLightPoolTexture();
+  city.glowTex = glowTex;
+  city.poolTex = poolTex;
+
+  const addSign = (text, color, x, y, z, rotY, w = 8, h = 2, opts = {}) => {
+    const tex = KC.makeSignTexture(text, color, opts.bg || null);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotY;
+    mesh.renderOrder = 4;
+    scene.add(mesh);
+    registerCullItem(mesh, x, z, VIEW_RANGE);
+    let glow = null, gmat = null;
+    if (opts.glow !== false) {
+      gmat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+      glow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.14, h * 1.5), gmat);
+      glow.position.copy(mesh.position);
+      glow.rotation.copy(mesh.rotation);
+      glow.translateZ(-0.03);
+      glow.renderOrder = 3;
+      scene.add(glow);
+      registerCullItem(glow, x, z, VIEW_RANGE);
+    }
+    city.signs.push({ mesh, mat, glow, gmat, tex, baseOpacity: 1, baseGlow: 0.2 });
+    return mesh;
+  };
+
+  const addGlowSprite = (color, x, y, z, scale, opacity = 0.5) => {
+    const mat = new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, z);
+    sprite.scale.set(scale, scale, 1);
+    scene.add(sprite);
+    city.lampGlows.push({ sprite, mat, baseOpacity: opacity });
+    registerCullItem(sprite, x, z, VIEW_RANGE);
+    return sprite;
+  };
+
+  const addLightPool = (x, y, z, color, size, opacity = 0.24) => {
+    const mat = new THREE.MeshBasicMaterial({ map: poolTex, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, y, z);
+    mesh.renderOrder = 2;
+    scene.add(mesh);
+    city.lightPools.push({ mesh, mat, baseOpacity: opacity, x, z });
+    registerCullItem(mesh, x, z, VIEW_RANGE);
+    return mesh;
+  };
+
+  city.addSign = addSign;
+  city.addGlowSprite = addGlowSprite;
+  city.addLightPool = addLightPool;
+  city.landmarkSlots = null;
+
+  city.addBox = addBox;
+  city.addCylinder = addCylinder;
+  city.addCollider = addCollider;
+  city.insertColliderToGrid = insertColliderToGrid;
+  city.registerCullItem = registerCullItem;
+
+  /* ---------------- real terrain ---------------- */
+  const grid = data.terrain;
+  const N = grid.n;
+  const bounds = data.meta.bounds;
+  /* Bounds are emitted north-to-south, so normalise to min/max before use. */
+  const xMin = Math.min(bounds.x[0], bounds.x[1]);
+  const xMax = Math.max(bounds.x[0], bounds.x[1]);
+  const zMin = Math.min(bounds.z[0], bounds.z[1]);
+  const zMax = Math.max(bounds.z[0], bounds.z[1]);
+
+  /* Terrain is stitched from elevation tiles: build one mesh per tile cell so the
+     PS1 vertex colouring and chunked ray targets both work like the legacy map. */
+  const segs = N - 1;
+  const terrainGeo = new THREE.PlaneGeometry(xMax - xMin, zMax - zMin, segs, segs);
+  terrainGeo.rotateX(-Math.PI / 2);
+  const tPos = terrainGeo.attributes.position;
+  const tCols = new Float32Array(tPos.count * 3);
+  const cGrass = new THREE.Color(0x4a6440);
+  const cRock = new THREE.Color(0x6a6152);
+  const cMud = new THREE.Color(0x5a5142);
+  const cUrban = new THREE.Color(0x4b4a44);
+  const tmpC = new THREE.Color();
+
+  for (let i = 0; i < tPos.count; i++) {
+    const lx = tPos.getX(i);
+    const lz = tPos.getZ(i);
+    const u = (lx - (xMin - xMax) / 2) / (xMax - xMin);
+    const v = (lz - (zMin - zMax) / 2) / (zMax - zMin);
+    const ix = Math.min(segs, Math.max(0, Math.round(u * segs)));
+    const iz = Math.min(segs, Math.max(0, Math.round(v * segs)));
+    const h = grid.h[iz] ? grid.h[iz][ix] : 0;
+    tPos.setY(i, h - 0.05);
+    tmpC.copy(cUrban).lerp(cGrass, 0.5);
+    if (h > 6) tmpC.lerp(cRock, Math.min(0.7, (h - 6) / 14));
+    if (h < 1.5) tmpC.lerp(cMud, (1.5 - h) / 3);
+    tCols[i * 3] = tmpC.r;
+    tCols[i * 3 + 1] = tmpC.g;
+    tCols[i * 3 + 2] = tmpC.b;
+  }
+  terrainGeo.setAttribute('color', new THREE.BufferAttribute(tCols, 3));
+  terrainGeo.computeVertexNormals();
+
+  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0.02, flatShading: true });
+
+  city.getTerrainHeight = (x, z) => {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;
+    if (x < xMin || x > xMax || z < zMin || z > zMax) return 0;
+    const u = (x - xMin) / (xMax - xMin);
+    const v = (z - zMin) / (zMax - zMin);
+    const gx = u * segs, gz = v * segs;
+    const ix = Math.min(segs - 1, Math.floor(gx));
+    const iz = Math.min(segs - 1, Math.floor(gz));
+    const fx = gx - ix, fz = gz - iz;
+    const a = grid.h[iz][ix], b = grid.h[iz][ix + 1];
+    const c = grid.h[iz + 1][ix], d = grid.h[iz + 1][ix + 1];
+    const y = fx + fz <= 1 ? a + fx * (b - a) + fz * (c - a) : d + (1 - fx) * (c - d) + (1 - fz) * (b - d);
+    return Math.max(0, y - 0.05);
+  };
+
+  /* Roads, parks and rail follow the real hills, so their vertices are lifted
+     onto the terrain instead of sitting on a flat plane that would be buried. */
+  function drape(geometry, lift = 0.06) {
+    const pos = geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      pos.setY(i, city.getTerrainHeight(x, z) + lift);
+    }
+    pos.needsUpdate = true;
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+  city.drape = drape;
+
+  const cxT = (xMin + xMax) / 2, czT = (zMin + zMax) / 2;
+  const ground = new THREE.Mesh(terrainGeo, groundMat);
+  ground.position.set(cxT, 0, czT);
+  ground.receiveShadow = true;
+  scene.add(ground);
+  city.ground = ground;
+  city.rayMeshes.push(...KC.makeTerrainRayMeshes(terrainGeo, groundMat, ground.position, segs, segs, 8));
+
+  /* ---------------- spatial chunks ----------------
+     The real map is ~3.2 km across. Everything is merged per material, but a single
+     map-wide mesh can never be frustum-culled, so geometry is grouped into square
+     chunks that can be hidden by distance, by the camera frustum, or by a campaign
+     act that only needs one part of downtown. */
+  const CHUNK = 220;
+  const chunkKey = (x, z) => Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK);
+  const chunks = new Map();
+  function getChunk(x, z) {
+    const key = chunkKey(x, z);
+    let chunk = chunks.get(key);
+    if (!chunk) {
+      const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+      chunk = {
+        key,
+        x0: cx * CHUNK, x1: (cx + 1) * CHUNK,
+        z0: cz * CHUNK, z1: (cz + 1) * CHUNK,
+        cx: (cx + 0.5) * CHUNK, cz: (cz + 0.5) * CHUNK,
+        radius: CHUNK * 0.71,
+        meshes: [],
+        geos: new Map()
+      };
+      chunks.set(key, chunk);
+    }
+    return chunk;
+  }
+  /* Queue a geometry into a chunk/material bucket. */
+  function addToChunk(geo, mat, x, z) {
+    const chunk = getChunk(x, z);
+    const id = mat.uuid;
+    let bucket = chunk.geos.get(id);
+    if (!bucket) { bucket = { mat, geos: [] }; chunk.geos.set(id, bucket); }
+    bucket.geos.push(geo);
+  }
+
+  /* ---------------- streets, parks, rail, river ---------------- */
+  const roadGeos = [];
+  for (const road of data.roads) {
+    const pts = road.p;
+    if (!pts || pts.length < 2) continue;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, z1] = pts[i];
+      const [x2, z2] = pts[i + 1];
+      const dx = x2 - x1, dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.4) continue;
+      const w = Math.max(2.0, road.w);
+      const geo = new THREE.PlaneGeometry(len + w * 0.55, w);
+      geo.rotateX(-Math.PI / 2);
+      geo.rotateY(Math.atan2(-dz, dx));
+      const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+      geo.translate(mx, 0, mz);
+      roadGeos.push({ geo: drape(geo, 0.05), x: mx, z: mz });
+    }
+  }
+  for (const entry of roadGeos) {
+    addToChunk(entry.geo, roadMat, entry.x, entry.z);
+  }
+
+  const parkGeos = [];
+  for (const park of data.greens) {
+    const shape = new THREE.Shape();
+    park.p.forEach(([x, z], i) => (i === 0 ? shape.moveTo(x, -z) : shape.lineTo(x, -z)));
+    const xsP = park.p.map((p) => p[0]), zsP = park.p.map((p) => p[1]);
+    const spanX = Math.max(2, Math.max(...xsP) - Math.min(...xsP));
+    const spanZ = Math.max(2, Math.max(...zsP) - Math.min(...zsP));
+    const geo = new THREE.ShapeGeometry(shape, Math.min(64, Math.max(2, Math.round(Math.max(spanX, spanZ) / 1.6))));
+    geo.rotateX(-Math.PI / 2);
+    const pcx = (Math.min(...xsP) + Math.max(...xsP)) / 2;
+    const pcz = (Math.min(...zsP) + Math.max(...zsP)) / 2;
+    const draped = drape(geo, 0.08);
+    addToChunk(draped, grassMat, pcx, pcz);
+    city.parks.push({ name: park.n, kind: park.k, points: park.p });
+  }
+
+  const railGeos = [];
+  for (const line of data.rails) {
+    for (let i = 0; i < line.length - 1; i++) {
+      const [x1, z1] = line[i];
+      const [x2, z2] = line[i + 1];
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      if (len < 0.5) continue;
+      const geo = new THREE.PlaneGeometry(len, 1.5);
+      geo.rotateX(-Math.PI / 2);
+      geo.rotateY(Math.atan2(-(z2 - z1), x2 - x1));
+      const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+      geo.translate(mx, 0, mz);
+      railGeos.push({ geo: drape(geo, 0.07), x: mx, z: mz });
+    }
+  }
+  for (const entry of railGeos) {
+    addToChunk(entry.geo, railMat, entry.x, entry.z);
+  }
+
+  for (const water of data.waters) {
+    const shape = new THREE.Shape();
+    water.forEach(([x, z], i) => (i === 0 ? shape.moveTo(x, -z) : shape.lineTo(x, -z)));
+    const geo = new THREE.ShapeGeometry(shape);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, waterMat);
+    mesh.position.y = 0.1;
+    scene.add(mesh);
+    city.waterMeshes = city.waterMeshes || [];
+    city.waterMeshes.push(mesh);
+  }
+
+  /* ---------------- buildings ---------------- */
+  let tallest = null;
+
+  for (const b of data.buildings) {
+    const baseY = b.f || 0;
+    const h = Math.max(2.4, b.h);
+    const rot = (b.r || 0) * Math.PI / 180;
+    const kind = b.k || 'yes';
+    const isLandmark = !!b.n;
+
+    const styleIdx = isLandmark
+      ? (h > 24 ? 3 : h > 12 ? 5 : 1)
+      : (Math.abs(Math.round(b.x * 7 + b.z * 13)) % facadeMats.length);
+
+    const geo = new THREE.BoxGeometry(b.w, h, b.d);
+    KC.scaleBoxUV(geo, b.w, h, b.d, 6);
+    geo.rotateY(rot);
+    geo.translate(b.x, baseY + h / 2, b.z);
+
+    addToChunk(geo, facadeMats[styleIdx], b.x, b.z);
+    const roofGeo = new THREE.BoxGeometry(b.w, 0.3, b.d);
+    roofGeo.rotateY(rot);
+    roofGeo.translate(b.x, baseY + h + 0.12, b.z);
+    addToChunk(roofGeo, roofMat, b.x, b.z);
+
+    /* Collision: use the rotated footprint as an inset box; the axis-aligned
+       bound is padded so players never clip a corner. */
+    const ca = Math.abs(Math.cos(rot)), sa = Math.abs(Math.sin(rot));
+    const bw = b.w * ca + b.d * sa;
+    const bd = b.w * sa + b.d * ca;
+    addColliderBox(b.x - bw / 2, b.x + bw / 2, b.z - bd / 2, b.z + bd / 2, baseY + h, 'building', baseY);
+
+    const record = {
+      x: b.x, z: b.z, w: b.w, d: b.d, h, r: b.r || 0, name: b.n || null,
+      kind, base: baseY, style: styleIdx
+    };
+    city.buildings.push(record);
+    city.blocks.push({ x: b.x, z: b.z, w: b.w, d: b.d, h, style: styleIdx, kind: 'building', name: b.n || null });
+    if (!tallest || h > tallest.h) tallest = record;
+
+    /* rooftop clutter on the taller downtown towers */
+    if (h > 12 && isLandmark) {
+      addBox(Math.max(1.2, b.w * 0.22), 0.8, Math.max(1.2, b.d * 0.22), metalMat,
+        b.x, baseY + h + 0.7, b.z, rot, { cast: false, cullDist: 320 });
+    }
+  }
+
+  city.tallestBuilding = tallest;
+
+  /* ---------------- build one mesh per chunk + material ---------------- */
+  for (const chunk of chunks.values()) {
+    for (const bucket of chunk.geos.values()) {
+      if (!bucket.geos.length) continue;
+      const merged = KC.mergeFlatGeometries(bucket.geos);
+      bucket.geos.forEach((g) => g.dispose());
+      const mesh = new THREE.Mesh(merged, bucket.mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      scene.add(mesh);
+      city.rayMeshes.push(mesh);
+      chunk.meshes.push(mesh);
+    }
+    chunk.geos.clear();
+  }
+
+  /* Chunk visibility is driven from the player position each frame. A chunk is
+     drawn when it is within the view distance, and — for campaign acts — only
+     when it belongs to the part of downtown that act is set in. */
+  const chunkList = Array.from(chunks.values());
+  const chunkView = 900;          /* draw distance for city geometry */
+  city.chunks = chunkList;
+  city.chunkView = chunkView;
+  city.chunkFilter = null;        /* optional {x, z, radius} act focus */
+
+  city.updateChunks = function (px, pz, viewDist) {
+    const range = viewDist || city.chunkView;
+    const filter = city.chunkFilter;
+    for (let i = 0; i < chunkList.length; i++) {
+      const c = chunkList[i];
+      let visible = true;
+      if (filter) {
+        const fx = c.cx - filter.x, fz = c.cz - filter.z;
+        visible = (fx * fx + fz * fz) <= (filter.radius + c.radius) * (filter.radius + c.radius);
+      }
+      if (visible) {
+        const dx = c.cx - px, dz = c.cz - pz;
+        visible = (dx * dx + dz * dz) <= (range + c.radius) * (range + c.radius);
+      }
+      for (let m = 0; m < c.meshes.length; m++) c.meshes[m].visible = visible;
+      c.visible = visible;
+    }
+  };
+
+  /* Restrict the city to one act's footprint (campaign streaming). */
+  city.setAreaFocus = function (focus) {
+    city.chunkFilter = focus ? { x: focus.x, z: focus.z, radius: focus.radius || 380 } : null;
+    const home = city.spawnPoints && city.spawnPoints.player[0];
+    city.updateChunks(
+      focus ? focus.x : (home ? home.x : 0),
+      focus ? focus.z : (home ? home.z : 0)
+    );
+  };
+
+  city.stats = function () {
+    return {
+      chunks: chunkList.length,
+      chunkMeshes: chunkList.reduce((n, c) => n + c.meshes.length, 0),
+      visibleChunks: chunkList.filter((c) => c.visible).length
+    };
+  };
+
+  /* ---------------- trees, lamps and street furniture ---------------- */
+  /* Seeded so every client builds the identical city. */
+  let seed = 20261129;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const rr = (a, b) => a + rnd() * (b - a);
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length) % arr.length];
+
+  const treeGeos = [];
+  const trunkGeos = [];
+  function addTree(x, z, scale = 1) {
+    const y = city.getTerrainHeight(x, z);
+    const trunkH = rr(1.6, 2.6) * scale;
+    const tg = new THREE.CylinderGeometry(0.16 * scale, 0.22 * scale, trunkH, 5);
+    tg.translate(x, y + trunkH / 2, z);
+    trunkGeos.push(tg);
+    const layers = 2 + Math.floor(rnd() * 2);
+    for (let i = 0; i < layers; i++) {
+      const rad = (1.5 - i * 0.32) * scale * rr(0.85, 1.15);
+      const lg = new THREE.ConeGeometry(rad, 2.1 * scale, 6);
+      lg.translate(x, y + trunkH + i * 1.15 * scale + 0.6, z);
+      treeGeos.push(lg);
+    }
+  }
+
+  /* Trees along the real park polygons, plus street trees on wider blocks. */
+  for (const park of city.parks) {
+    const xs = park.points.map((p) => p[0]);
+    const zs = park.points.map((p) => p[1]);
+    const bx0 = Math.min(...xs), bx1 = Math.max(...xs);
+    const bz0 = Math.min(...zs), bz1 = Math.max(...zs);
+    const count = Math.min(70, Math.max(3, Math.round((bx1 - bx0) * (bz1 - bz0) / 320)));
+    for (let i = 0; i < count; i++) {
+      const x = rr(bx0, bx1), z = rr(bz0, bz1);
+      if (Math.abs(x) > CLIP || Math.abs(z) > CLIP) continue;
+      addTree(x, z, rr(0.8, 1.3));
+    }
+  }
+  for (let i = 0; i < 260; i++) {
+    const x = rr(-HALF, HALF), z = rr(-HALF, HALF);
+    if (Math.abs(x) > CLIP || Math.abs(z) > CLIP) continue;
+    addTree(x, z, rr(0.7, 1.1));
+  }
+
+  function addMerged(geos, mat, opts = {}) {
+    if (!geos.length) return null;
+    const merged = KC.mergeFlatGeometries(geos);
+    geos.forEach((g) => g.dispose());
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = opts.cast !== false;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    if (opts.ray) city.rayMeshes.push(mesh);
+    return mesh;
+  }
+  addMerged(trunkGeos, treeTrunkMat, { cast: false });
+  addMerged(treeGeos, leafMats[0]);
+
+  /* Street lamps on the wider roads, drawn as two instanced meshes. */
+  const lampPoleMat = darkMetal;
+  const lampXf = [], lampHeadXf = [];
+  let lampCount = 0;
+  for (const road of data.roads) {
+    if (road.w < 2.2 || lampCount > 420) continue;
+    const pts = road.p;
+    for (let i = 0; i < pts.length - 1 && lampCount < 420; i++) {
+      const [x1, z1] = pts[i];
+      const [x2, z2] = pts[i + 1];
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      if (len < 34) continue;
+      const steps = Math.floor(len / 34);
+      const nx = -(z2 - z1) / len, nz = (x2 - x1) / len;
+      for (let s = 1; s <= steps && lampCount < 420; s++) {
+        const t = s / (steps + 1);
+        const side = s % 2 === 0 ? 1 : -1;
+        const px = x1 + (x2 - x1) * t + nx * side * (road.w * 0.5 + 1.1);
+        const pz = z1 + (z2 - z1) * t + nz * side * (road.w * 0.5 + 1.1);
+        if (Math.abs(px) > CLIP || Math.abs(pz) > CLIP) continue;
+        const y = city.getTerrainHeight(px, pz);
+        lampXf.push([px, y + 2.6, pz]);
+        lampHeadXf.push([px, y + 5.2, pz]);
+        lampCount++;
+      }
+    }
+  }
+
+  const m4l = new THREE.Matrix4();
+  const ql = new THREE.Quaternion();
+  const oneL = new THREE.Vector3(1, 1, 1);
+  if (lampXf.length) {
+    const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.1, 5.2, 5), lampPoleMat, lampXf.length);
+    const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.14, 0.22), laneMat, lampXf.length);
+    lampXf.forEach((v, i) => {
+      m4l.compose(new THREE.Vector3(v[0], v[1], v[2]), ql, oneL);
+      poles.setMatrixAt(i, m4l);
+      m4l.compose(new THREE.Vector3(lampHeadXf[i][0], lampHeadXf[i][1], lampHeadXf[i][2]), ql, oneL);
+      heads.setMatrixAt(i, m4l);
+    });
+    poles.instanceMatrix.needsUpdate = true;
+    heads.instanceMatrix.needsUpdate = true;
+    scene.add(poles);
+    scene.add(heads);
+  }
+
+  /* Traffic signals at intersections of the wider streets. */
+  const sigPoleXf = [], sigArmXf = [], sigRedXf = [], sigGreenXf = [];
+  let signalCount = 0;
+  const bigRoads = data.roads.filter((r) => r.w >= 2.4);
+  for (let i = 0; i < bigRoads.length && signalCount < 90; i++) {
+    for (let j = i + 1; j < bigRoads.length && signalCount < 90; j++) {
+      const a = bigRoads[i].p, b = bigRoads[j].p;
+      for (let k = 0; k < a.length - 1 && signalCount < 90; k++) {
+        for (let m = 0; m < b.length - 1 && signalCount < 90; m++) {
+          const [ax1, az1] = a[k], [ax2, az2] = a[k + 1];
+          const [bx1, bz1] = b[m], [bx2, bz2] = b[m + 1];
+          const dax = ax2 - ax1, daz = az2 - az1, dbx = bx2 - bx1, dbz = bz2 - bz1;
+          const den = dax * dbz - daz * dbx;
+          if (Math.abs(den) < 1e-6) continue;
+          const t = ((bx1 - ax1) * dbz - (bz1 - az1) * dbx) / den;
+          const u = ((bx1 - ax1) * daz - (bz1 - az1) * dax) / den;
+          if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+          const px = ax1 + dax * t, pz = az1 + daz * t;
+          if (Math.abs(px) > HALF - 20 || Math.abs(pz) > HALF - 20) continue;
+          const y = city.getTerrainHeight(px, pz);
+          sigPoleXf.push([px, y + 2.2, pz]);
+          sigArmXf.push([px + 0.75, y + 4.3, pz]);
+          (rnd() < 0.5 ? sigRedXf : sigGreenXf).push([px + 1.4, y + 4.05, pz]);
+          signalCount++;
+        }
+      }
+    }
+  }
+
+  /* Batch the traffic-signal parts into instanced meshes. */
+  if (sigPoleXf.length) {
+    const put = (geo, mat, xfs) => {
+      if (!xfs.length) return;
+      const im = new THREE.InstancedMesh(geo, mat, xfs.length);
+      xfs.forEach((v, i) => {
+        m4l.compose(new THREE.Vector3(v[0], v[1], v[2]), ql, oneL);
+        im.setMatrixAt(i, m4l);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      scene.add(im);
+    };
+    const poleGeo = new THREE.CylinderGeometry(0.08, 0.11, 4.4, 5);
+    const armGeo = new THREE.BoxGeometry(1.5, 0.12, 0.12);
+    const lightGeo = new THREE.BoxGeometry(0.26, 0.5, 0.18);
+    put(poleGeo, darkMetal, sigPoleXf);
+    put(armGeo, darkMetal, sigArmXf);
+    put(lightGeo, new THREE.MeshBasicMaterial({ color: 0xff4b3a, toneMapped: false }), sigRedXf);
+    put(lightGeo, new THREE.MeshBasicMaterial({ color: 0x57e6c2, toneMapped: false }), sigGreenXf);
+  }
+
+  /* Pedestrian and traffic spawn points on the street network. */
+  for (const road of data.roads) {
+    if (road.w < 2.0) continue;
+    const pts = road.p;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, z1] = pts[i];
+      const [x2, z2] = pts[i + 1];
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      if (len < 24) continue;
+      const steps = Math.min(4, Math.floor(len / 42));
+      const nx = -(z2 - z1) / len, nz = (x2 - x1) / len;
+      for (let s = 1; s <= steps; s++) {
+        const t = s / (steps + 1);
+        const cx = x1 + (x2 - x1) * t, cz = z1 + (z2 - z1) * t;
+        if (Math.abs(cx) > HALF - 14 || Math.abs(cz) > HALF - 14) continue;
+        const off = road.w * 0.5 + 1.2;
+        city.pedSpots.push({ x: cx + nx * off, z: cz + nz * off });
+        if (city.pedSpots.length > 900) break;
+      }
+    }
+  }
+  /* Traffic cars are placed on real street segments with a heading down the road
+     and a live speed, so the probe-and-steer AI drives them along the block. */
+  const trafficColors = [0xb23a2f, 0x2f4a6b, 0xd8d2c4, 0x30302f, 0x6b6f74, 0x3f5a45];
+  for (const road of data.roads) {
+    if (city.trafficSpots.length >= 70) break;
+    if (road.w < 2.2) continue;
+    const pts = road.p;
+    for (let i = 0; i < pts.length - 1 && city.trafficSpots.length < 70; i++) {
+      const [x1, z1] = pts[i];
+      const [x2, z2] = pts[i + 1];
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      if (len < 60) continue;
+      const heading = Math.atan2(-(x2 - x1), -(z2 - z1));
+      const t = 0.35 + rnd() * 0.3;
+      const cx = x1 + (x2 - x1) * t, cz = z1 + (z2 - z1) * t;
+      if (Math.abs(cx) > HALF - 20 || Math.abs(cz) > HALF - 20) continue;
+      city.trafficSpots.push({
+        x: cx, z: cz, heading, laneHeading: heading,
+        speed: rr(6.5, 11.5), kind: 'traffic',
+        color: trafficColors[Math.floor(rnd() * trafficColors.length)]
+      });
+    }
+  }
+  for (let i = 0; i < 55; i++) {
+    const p = city.pedSpots[Math.floor(rnd() * city.pedSpots.length)];
+    if (!p) break;
+    const carColors = [0xb23a2f, 0x2f4a6b, 0xd8d2c4, 0x30302f, 0x6b6f74, 0x8a6a35, 0x3f5a45];
+    city.parkedSpots.push({
+      x: p.x + rr(-1, 1), z: p.z + rr(-1, 1), heading: rr(0, Math.PI * 2),
+      speed: 0, kind: 'parked', color: carColors[Math.floor(rnd() * carColors.length)]
+    });
+  }
+
+  city.updateCulling = function (px, pz) {
+    const items = city.cullItems;
+    for (let i = 0, len = items.length; i < len; i++) {
+      const it = items[i];
+      if (!it.mesh) continue;
+      const dx = it.x - px, dz = it.z - pz;
+      it.mesh.visible = dx * dx + dz * dz <= it.maxDistSq;
+    }
+  };
+
+  city.limit = HALF;
+  city.landmarkSlots = null;
+
+  /* ---------------- real landmark anchors ---------------- */
+  const anchors = city.landmarksReal;
+  const MARKER_LABEL = {
+    'Power & Light': 'POWER & LIGHT', 'T-Mobile Center': 'T-MOBILE CENTER',
+    'Bartle Hall': 'BARTLE HALL', 'Municipal Auditorium': 'MUNICIPAL AUDITORIUM',
+    'Kauffman Center': 'KAUFFMAN CENTER', 'Union Station': 'UNION STATION',
+    'Liberty Memorial': 'LIBERTY MEMORIAL', 'Crown Center': 'CROWN CENTER',
+    'City Hall': 'CITY HALL', 'River Market': 'RIVER MARKET',
+    'Columbus Park': 'COLUMBUS PARK', '18th & Vine': '18TH & VINE',
+    'East Crossroads': 'EAST CROSSROADS', 'West Bottoms': 'WEST BOTTOMS',
+    'Crossroads Arts': 'CROSSROADS', 'Ilus Davis Park': 'ILUS DAVIS PARK',
+    'Washington Square Park': 'WASHINGTON SQUARE'
+  };
+  for (const [name, a] of Object.entries(anchors)) {
+    if (Math.abs(a.x) > HALF || Math.abs(a.z) > HALF) continue;
+    const y = city.getTerrainHeight(a.x, a.z);
+    city.landmarks[name] = {
+      x: a.x, z: a.z, y,
+      marker: { x: a.x, z: a.z + 6 },
+      label: MARKER_LABEL[name] || name.toUpperCase()
+    };
+  }
+
+  /* Landmark and prop models register themselves through attachModel, which
+     routes each primitive into the chunk group covering its own position. */
+  if (typeof KC.buildLandmarks === 'function') KC.buildLandmarks(city, []);
+  if (typeof KC.buildProps === 'function') KC.buildProps(city, []);
+
+  /* Merge each landmark/prop group by material, then add it to its chunk. */
+  for (const [key, entry] of modelGroups) {
+    const group = entry.group;
+    if (!group.children.length) continue;
+    /* Convert nested meshes to world-space merged geometry per material. */
+    group.updateMatrixWorld(true);
+    const buckets = new Map();
+    const collected = [];
+    group.traverse((node) => {
+      if (!node.isMesh) return;
+      if (Array.isArray(node.material)) return;
+      const geo = node.geometry.clone();
+      geo.applyMatrix4(node.matrixWorld);
+      if (!geo.attributes.normal) geo.computeVertexNormals();
+      const id = node.material.uuid;
+      if (!buckets.has(id)) buckets.set(id, { material: node.material, geos: [] });
+      buckets.get(id).geos.push(geo);
+      collected.push(node);
+    });
+    for (const { material, geos } of buckets.values()) {
+      const merged = KC.mergeFlatGeometries(geos);
+      geos.forEach((g) => g.dispose());
+      addToChunk(merged, material, entry.x, entry.z);
+    }
+    /* Groups that were never added to the scene need no disposal. */
+    collected.length = 0;
+  }
+  modelGroups.clear();
+
+  /* ---------------- minimap / HUD data ---------------- */
+  const districts = Object.entries(city.landmarks).map(([name, l]) => ({ name: l.label, x: l.x, z: l.z }));
+  city.mapData = {
+    bounds: HALF,
+    mode: 'gtb',
+    real: true,
+    lines: [],
+    blocks: city.buildings.map((b) => ({
+      x: b.x, z: b.z, size: Math.max(b.w, b.d), name: b.name, landmark: b.name, park: false
+    })),
+    parks: city.parks.map((p) => ({ name: p.name, kind: p.kind, points: p.points })),
+    roads: data.roads.map((r) => ({ w: r.w, k: r.k, p: r.p })),
+    water: null,
+    riverZ: null,
+    districts,
+    landmarkLabels: Object.values(city.landmarks).map((l) => ({ label: l.label, x: l.x, z: l.z })),
+    buildings: city.buildings
+  };
+
+  /* Spawn the player on a real downtown street instead of an arbitrary point. */
+  /* Spawn in the Power & Light core, stepped outward until we find a spot that is
+     clear of building footprints. */
+  const spawnAnchor = city.landmarks['Power & Light'] || { x: 0, z: -80 };
+  function clearSpawn(cx, cz) {
+    const offsets = [[0, 0], [7, 4], [-7, 4], [4, 8], [-4, 8], [11, -3], [-11, -3],
+                     [0, 12], [0, -12], [15, 6], [-15, 6], [0, 18]];
+    for (const [dx, dz] of offsets) {
+      const x = cx + dx, z = cz + dz;
+      if (x < -HALF + 20 || x > HALF - 20 || z < -HALF + 20 || z > HALF - 20) continue;
+      let blocked = false;
+      for (const c of city.getNearbyColliders(x, z, 2.2)) {
+        if (x > c.minX - 1.2 && x < c.maxX + 1.2 && z > c.minZ - 1.2 && z < c.maxZ + 1.2) { blocked = true; break; }
+      }
+      if (!blocked) return { x, z };
+    }
+    return { x: cx, z: cz + 18 };
+  }
+  const spawn = clearSpawn(spawnAnchor.x, spawnAnchor.z);
+  city.spawnPoints = {
+    player: [
+      spawn,
+      clearSpawn(spawnAnchor.x - 10, spawnAnchor.z + 10),
+      clearSpawn(spawnAnchor.x + 10, spawnAnchor.z + 14)
+    ],
+    enemy: []
+  };
+  city.enemySpawns = [];
+  city.policeSpawns = city.pedSpots.slice(0, 40).map((p) => ({ x: p.x, z: p.z }));
+  city.ambulanceSpots = [];
+  city.vehicleSpots.push({ type: 'heli', x: spawn.x + 30, z: spawn.z + 30, heading: 0.6, color: 0x2b4b7a, kind: 'parked' });
+
+  return city;
+};
+
 /* ============================================================
    PS1 Procedural Pixel-Art Texture Helpers (NearestFilter)
    ============================================================ */
@@ -1240,6 +2228,7 @@ KC.buildBattlefield = function (scene) {
     glowTex: null,
     poolTex: null,
     water: null,
+    riverZ: null,
     zones: [],
     watchtowerLadders: []
   };

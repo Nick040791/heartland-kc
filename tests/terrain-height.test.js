@@ -7,7 +7,13 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../js/world.js'), 'utf8');
-const code = source.slice(source.indexOf('  city.getTerrainHeight ='), source.indexOf('  const ground = new THREE.Mesh(terrainGeo'));
+/* Two terrain implementations now exist: the legacy synthetic grid and the
+   real Downtown KC heightfield. This suite covers the legacy triangle-accurate
+   sampling, so slice from the *last* (legacy) occurrence of the block. */
+const marker = '  city.getTerrainHeight =';
+const start = source.lastIndexOf(marker);
+const end = source.indexOf('  const ground = new THREE.Mesh(terrainGeo', start);
+const code = source.slice(start, end);
 
 test('terrain height follows each rendered triangle and remains flat outside the mesh', () => {
   const heights = new Float32Array(77 * 97);
