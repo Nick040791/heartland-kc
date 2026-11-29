@@ -198,7 +198,8 @@ scene.add(sunMoonLight);
 scene.add(sunMoonLight.target);
 
 /* Vehicle Headlights */
-const carLight = new THREE.SpotLight(0xfff1cc, 0, 68, 0.42, 0.48, 1.45);
+const VEHICLE_HEADLIGHT_INTENSITY = 450;
+const carLight = new THREE.SpotLight(0xfff1cc, 0, 140, 0.42, 0.48, 1);
 carLight.position.set(0, 2, 0);
 carLight.target.position.set(0, 0, -10);
 scene.add(carLight);
@@ -1203,26 +1204,6 @@ function updateDayNightCycle(dt) {
     }
   }
 
-  /* Update Flashlight Position & Direction */
-  if (player.flashlightOn && G.mode === 'playing' && !activeVehicle) {
-    flashLight.intensity = 68;
-    const dir = new THREE.Vector3();
-    camera.getWorldDirection(dir);
-    if (player.cameraMode === '3p' && playerRig) {
-      const handPos = new THREE.Vector3();
-      playerRig.torchGroup.getWorldPosition(handPos);
-      flashLight.position.copy(handPos);
-      flashLight.target.position.copy(handPos).addScaledVector(dir, 22);
-    } else {
-      const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-      flashLight.position.copy(camera.position).addScaledVector(right, 0.22).add(new THREE.Vector3(0, -0.14, 0));
-      flashLight.target.position.copy(camera.position).addScaledVector(dir, 24);
-    }
-    flashLight.target.updateMatrixWorld();
-  } else {
-    flashLight.intensity = 0;
-  }
-
   /* Decay dynamic combat flash light */
   if (combatFlashLight.intensity > 0.05) {
     combatFlashLight.intensity *= Math.exp(-dt * 24);
@@ -1237,6 +1218,45 @@ function toggleFlashlight() {
   G.sound.flashlight(player.flashlightOn);
   notify('GEAR', player.flashlightOn ? 'FLASHLIGHT ON [L]' : 'FLASHLIGHT OFF [L]');
   updateHUD();
+}
+
+/* ============================================================
+   Weapon-Mounted Flashlight (spotlight only, no cone mesh)
+   The beam leaves the barrel of the weapon actually in hand,
+   not the player's chest or an invisible torch in the off-hand.
+   ============================================================ */
+const flashlightDir = new THREE.Vector3();
+const flashlightMuzzle = new THREE.Vector3();
+function updateFlashlight() {
+  if (!player.flashlightOn || G.mode !== 'playing' || activeVehicle) {
+    flashLight.intensity = 0;
+    return;
+  }
+  flashLight.intensity = 68;
+  camera.getWorldDirection(flashlightDir);
+
+  let origin = null;
+  if (player.cameraMode === '3p' && playerRig) {
+    /* 3P: the muzzle flash sprite is parked on the live barrel tip for every weapon */
+    const barrel = playerRig.muzzleFlash3P || playerRig.weaponAnchor;
+    if (barrel) origin = barrel.getWorldPosition(flashlightMuzzle);
+  } else {
+    /* 1P: weaponScene shares the camera's origin/orientation, so the viewmodel muzzle
+       converts straight into camera space and then into the world. */
+    const activeGroups = G.gameMode === 'bf' ? battlefieldWeaponGroups : weaponGroups;
+    const g = activeGroups[state.weapon];
+    if (g && g.visible && weaponRoot.visible && g.userData.muzzle) {
+      weaponRoot.updateMatrixWorld(true);
+      origin = camera.localToWorld(g.localToWorld(g.userData.muzzle.clone()));
+    } else {
+      origin = camera.localToWorld(flashlightMuzzle.set(lerp(0.23, 0.0, player.adsBlend), -0.15, -0.85));
+    }
+  }
+  if (!origin) origin = camera.position;
+
+  flashLight.position.copy(origin);
+  flashLight.target.position.copy(origin).addScaledVector(flashlightDir, 22);
+  flashLight.target.updateMatrixWorld();
 }
 
 const visionMaterialVariants = new WeakMap();
@@ -7390,8 +7410,7 @@ function enterCar(car) {
   }
   G.sound.enterCar();
   if (activeSeat === 'driver') G.sound.startEngine();
-  carLight.intensity = 85;
-  carLight.distance = 68;
+  carLight.intensity = VEHICLE_HEADLIGHT_INTENSITY;
   syncCockpitDriverColors();
   drawCockpitCanvases(car);
   updateCarCockpitView(0);
@@ -11401,10 +11420,10 @@ function updateCameraCar(dt) {
     camera.updateProjectionMatrix();
   }
   const fx = -Math.sin(car.heading), fz = -Math.cos(car.heading);
-  carLight.position.set(car.x + fx * 1.8, 0.95, car.z + fz * 1.8);
-  carLight.target.position.set(car.x + fx * 26, 0.1, car.z + fz * 26);
+  carLight.position.set(car.x + fx * 1.8, terrainY + 0.95, car.z + fz * 1.8);
+  carLight.target.position.set(car.x + fx * 42, terrainY + 0.1, car.z + fz * 42);
   carLight.target.updateMatrixWorld();
-  carLight.intensity = 85;
+  carLight.intensity = VEHICLE_HEADLIGHT_INTENSITY;
 }
 
 function updateMenuCamera(dt) {
@@ -13658,6 +13677,7 @@ function loop() {
     updatePlayer(dt);
     updateWeaponState(dt);
     updateWeaponView(dt);
+    updateFlashlight();
     updateCarCockpitView(dt);
     updateCars(dt);
     updatePeds(dt);

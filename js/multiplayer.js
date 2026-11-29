@@ -115,7 +115,7 @@
 
   /* Build an articulated R15-style low-poly Roblox x GTA 3D character rig
      with upper/lower limbs (elbows & knees), spine twist, pelvis motion,
-     distinct Pistol/Rifle 3P models, 3P muzzle flash, and flashlight cone. */
+     distinct Pistol/Rifle 3P models and 3P muzzle flash. */
   KC.buildCustomPersonMesh = function (cfg = KC.charConfig, opts = {}) {
     const O = KC.CHAR_OPTIONS;
     const skinHex = (O.skins[cfg.skinIdx] || O.skins[0]).hex;
@@ -587,20 +587,8 @@
     muzzleFlash3P.visible = false;
     weaponAnchor.add(muzzleFlash3P);
 
-    /* 3rd-person held flashlight attached to left forearm (elbow) */
-    const torchGroup = new THREE.Group();
-    const torchBody = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.22, 6), darkMat);
-    torchBody.position.set(0, -0.34, 0);
-    torchGroup.add(torchBody);
-    const coneMat = new THREE.MeshBasicMaterial({
-      color: 0xfff3cc, transparent: true, opacity: 0.14,
-      side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false
-    });
-    const torchCone = new THREE.Mesh(new THREE.ConeGeometry(0.65, 3.2, 10, 1, true), coneMat);
-    torchCone.position.set(0, -2.05, 0);
-    torchCone.visible = false;
-    torchGroup.add(torchCone);
-    leftArmObj.elbow.add(torchGroup);
+    /* Weapon-mounted light: the beam is emitted from the barrel by the world spotlight
+       (see updateFlashlight in game.js). No torch prop and no cone mesh on the rig. */
 
     /* Ground contact shadow */
     const shadow = new THREE.Mesh(
@@ -658,8 +646,6 @@
       pistolSlide: pSlide,
       sniperMagazine,
       muzzleFlash3P,
-      torchGroup,
-      torchCone,
       shadow,
       tagSprite,
       tagCanvas,
@@ -946,9 +932,6 @@
         lShoulderX = 1.26 + pitch * 0.75 + kickPitch * 0.7;
         lShoulderY = 0.20; lShoulderZ = 0.04; lElbowX = 0.26;
       }
-      if (flashlightOn) {
-        lShoulderX = 1.32 + pitch * 0.72; lShoulderY = 0.06; lElbowX = 0.22;
-      }
     } else if (hasWeapon) {
       if (isSprinting) {
         /* Tactical High-Chest Sprint Carry: weapon held across plate carrier, elbows tucked tight! */
@@ -974,9 +957,6 @@
         wrx = -0.42 + pitch * 0.2; wry = 0.18; wrz = -0.08;
         rShoulderX = 0.54 - armSwing * 0.18; rShoulderY = -0.14; rElbowX = 0.68;
         lShoulderX = -armSwing * 0.65; lShoulderY = 0.12; lElbowX = 0.35 + Math.max(0, -armSwing) * 0.4;
-      }
-      if (flashlightOn) {
-        lShoulderX = 1.32 + pitch * 0.68; lShoulderY = -0.04; lElbowX = 0.18;
       }
     } else {
       /* Unarmed natural arm swing */
@@ -1033,11 +1013,9 @@
       const supportGrip = new THREE.Vector3(0, -0.04, isLongGun ? -0.3 : -0.06);
       if (reloading) supportGrip.lerp(new THREE.Vector3(0, -0.12 - reloadWave * 0.09, isLongGun ? -0.18 : -0.02), reloadWave);
       const grips = [
-        { shoulder: rig.rightArm, point: new THREE.Vector3(0, -0.05, -0.02) }
+        { shoulder: rig.rightArm, point: new THREE.Vector3(0, -0.05, -0.02) },
+        { shoulder: rig.leftArm, point: supportGrip }
       ];
-      if (!flashlightOn) {
-        grips.push({ shoulder: rig.leftArm, point: supportGrip });
-      }
       for (let i = 0; i < 10; i++) {
         let adjusted = false;
         for (const grip of grips) {
@@ -1070,12 +1048,9 @@
         elbow.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), forearmDirection);
       };
       gripArm(rig.rightArm, rig.rightForearm, new THREE.Vector3(0, -0.05, -0.02), 1);
-      if (!flashlightOn) {
-        gripArm(rig.leftArm, rig.leftForearm, supportGrip, -1);
-      }
+      gripArm(rig.leftArm, rig.leftForearm, supportGrip, -1);
     }
 
-    if (rig.torchCone) rig.torchCone.visible = !!flashlightOn;
     if (rig.gunGroup) rig.gunGroup.visible = !!hasWeapon;
   };
 
