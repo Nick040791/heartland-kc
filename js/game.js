@@ -511,7 +511,7 @@ const DEFAULT_CONTROL_BINDINGS = {
   moveRight: { label: 'Move right', category: 'MOVEMENT', key: 'KeyD', pad: { kind: 'axis', index: 0, direction: 1 } },
   jump: { label: 'Jump / handbrake', category: 'MOVEMENT', key: 'Space', pad: { kind: 'button', index: 0 } },
   sprint: { label: 'Sprint / boost', category: 'MOVEMENT', key: 'ShiftLeft', pad: { kind: 'button', index: 10 } },
-  crouch: { label: 'Crouch / slide', category: 'MOVEMENT', key: 'KeyC', pad: { kind: 'button', index: 1 } },
+  crouch: { label: 'Crouch · Hold = Prone', category: 'MOVEMENT', key: 'KeyC', pad: { kind: 'button', index: 1 } },
   leanLeft: { label: 'Lean left', category: 'MOVEMENT', key: 'KeyQ', pad: { kind: 'button', index: 4 } },
   leanRight: { label: 'Lean right', category: 'MOVEMENT', key: 'KeyE', pad: { kind: 'button', index: 5 } },
   lookLeft: { label: 'Look left', category: 'MOVEMENT', key: null, pad: { kind: 'axis', index: 2, direction: -1 } },
@@ -540,6 +540,7 @@ const DEFAULT_CONTROL_BINDINGS = {
   camera: { label: 'Change camera', category: 'ACTIONS', key: 'KeyV', pad: { kind: 'button', index: 13 } },
   zoomIn: { label: 'Zoom in', category: 'ACTIONS', key: 'KeyB', pad: { kind: 'button', index: 15 } },
   zoomOut: { label: 'Zoom out', category: 'ACTIONS', key: null, pad: { kind: 'button', index: 14 } },
+  opticCycle: { label: 'Cycle optic', category: 'ACTIONS', key: 'KeyP', pad: null },
   nightVision: { label: 'Night vision', category: 'ACTIONS', key: 'KeyI', pad: { kind: 'button', index: 12, modifier: 8 } },
   thermal: { label: 'Thermal vision', category: 'ACTIONS', key: 'KeyO', pad: { kind: 'button', index: 13, modifier: 8 } },
   weather: { label: 'Cycle weather', category: 'ACTIONS', key: 'KeyN', pad: { kind: 'button', index: 14, modifier: 8 } },
@@ -776,6 +777,42 @@ function weaponHasScope(weapon = getWeaponSpec()) {
 
 const ZOOM_LEVELS = [1.25, 2.0, 3.2];
 
+/* First-person optics: reticle style + per-optic ADS magnification. Cycle with [P] */
+const OPTICS = {
+  holo: {
+    id: 'holo', name: 'HOLO SIGHT', zoom: 1.0, desc: '1.0x',
+    reticle: 'holo', overlay: 'none', spreadMult: 0.72, variable: false
+  },
+  reddot: {
+    id: 'reddot', name: 'RED DOT', zoom: 1.45, desc: '1.45x',
+    reticle: 'reddot', overlay: 'none', spreadMult: 0.66, variable: false
+  },
+  mag: {
+    id: 'mag', name: 'MARKSMAN', zoom: 2.4, desc: '2.4-7.7x',
+    reticle: 'lens', overlay: 'lens', spreadMult: 0.5, variable: true
+  }
+};
+
+function getOpticPool(weapon = getWeaponSpec()) {
+  const pool = ['holo', 'reddot'];
+  if (weaponHasScope(weapon)) pool.push('mag');
+  return pool;
+}
+
+function getOptic(weapon = getWeaponSpec()) {
+  const pool = getOpticPool(weapon);
+  if (pool.indexOf(player.opticId) === -1) {
+    player.opticId = pool[pool.length - 1];
+  }
+  return OPTICS[player.opticId];
+}
+
+function getOpticZoom(weapon = getWeaponSpec()) {
+  const optic = getOptic(weapon);
+  const variable = optic.variable ? (ZOOM_LEVELS[player.zoomIndex] || 1.25) : 1;
+  return Math.max(0.5, optic.zoom * variable);
+}
+
 const ATTACHMENTS = {
   scope: { name: 'SCOPE', spreadMult: 0.5, zoomBonus: 1.5, color: 0x4a90d9 },
   grip: { name: 'GRIP', recoilMult: 0.6, color: 0x57e6c2 },
@@ -806,6 +843,11 @@ const player = {
   /* New Shooter, Camera & 3P Animation state */
   cameraMode: '1p', // '1p' or '3p'
   crouching: false,
+  prone: false,
+  crouchPrevHeld: false,
+  crouchHoldT: 0,
+  crouchHoldUsed: false,
+  crouchPressOrigin: 'stand',
   slideTimer: 0,
   slideDir: new THREE.Vector3(),
   lean: 0, // -1 left, 0 center, +1 right
@@ -813,6 +855,7 @@ const player = {
   aiming: false,
   adsBlend: 0,
   zoomIndex: 0,
+  opticId: 'reddot',
   flashlightOn: false,
   prevYaw: -2.35,
   turnRate: 0,
@@ -2627,11 +2670,25 @@ function updateWeaponView(dt) {
   const inactiveWeaponGroups = G.gameMode === 'bf' ? weaponGroups : battlefieldWeaponGroups;
   const show = G.mode === 'playing' && player.cameraMode === '1p' && !player.climbing && !!activeWeaponGroups.length && (!activeVehicle || aimingInVehicle);
   const w = getWeaponSpec();
-  const scopedAiming = show && player.aiming && player.adsBlend > 0.88 && weaponHasScope(w);
+  const optic = getOptic(w);
+  const useLensOptic = optic.overlay === 'lens';
+  const scopedAiming = show && player.aiming && player.adsBlend > 0.88 && weaponHasScope(w) && useLensOptic;
   const scopeView = $('scope-view');
   if (scopeView) {
     scopeView.classList.toggle('hidden', !scopedAiming);
     scopeView.setAttribute('aria-hidden', String(!scopedAiming));
+    if (scopedAiming) {
+      const readout = scopeView.querySelector('.scope-readout');
+      if (readout) readout.textContent = 'OPTIC // ' + optic.name + ' — [B] ADJUST ZOOM';
+    }
+  }
+  /* Holo / red dot reticle overlays while ADS with non-magnified optics */
+  const opticReticle = $('optic-reticle');
+  const opticAiming = show && player.aiming && player.adsBlend > 0.35 && !useLensOptic;
+  if (opticReticle) {
+    opticReticle.classList.toggle('hidden', !opticAiming);
+    opticReticle.setAttribute('aria-hidden', String(!opticAiming));
+    if (opticAiming) opticReticle.setAttribute('data-optic', optic.reticle);
   }
   const scopeEl = $('scope-overlay');
   if (scopeEl) scopeEl.classList.add('hidden');
@@ -2755,6 +2812,14 @@ function rebuildPlayerRig() {
   }
   playerRig = KC.buildCustomPersonMesh(KC.charConfig, { showNametag: false, military: G.gameMode === 'bf' });
   registerVisionCharacter(playerRig.group);
+  /* Draw the player's own weapon over the body so it stays readable in the third-person camera */
+  playerRig.weaponAnchor.traverse(o => {
+    if (!o.isMesh) return;
+    o.material = o.material.clone();
+    o.material.depthTest = false;
+    o.renderOrder = 20;
+    if (o.material.emissive) o.material.emissive.set(0x4a525e);
+  });
   playerRig.group.visible = false;
   scene.add(playerRig.group);
   syncCockpitDriverColors();
@@ -5856,7 +5921,7 @@ function hostileShoot(actor, dist) {
   const from = new THREE.Vector3(actor.group.position.x, actor.crouching ? 1.1 : 1.42, actor.group.position.z);
   const to = new THREE.Vector3(tx, targetY, tz);
   /* Crouching or sliding makes player harder to hit */
-  const evasionPenalty = (player.crouching ? 0.1 : 0) + (player.slideTimer > 0 ? 0.16 : 0);
+  const evasionPenalty = (player.prone ? 0.22 : (player.crouching ? 0.1 : 0)) + (player.slideTimer > 0 ? 0.16 : 0);
   const hitChance = clamp(actor.accuracy - dist * 0.009 - evasionPenalty, 0.16, 0.7);
   const hit = Math.random() < hitChance;
   if (!hit) {
@@ -6065,13 +6130,15 @@ function tryShoot() {
 
   /* Crouch and ADS significantly tighten spread and recoil */
   const adsMult = lerp(1.0, 0.35, player.adsBlend);
-  const crouchMult = player.crouching ? 0.65 : 1.0;
+  const crouchMult = player.prone ? 0.42 : (player.crouching ? 0.65 : 1.0);
   const speed = Math.hypot(player.vel.x, player.vel.z);
   const moveMult = 1 + clamp(speed / 5.2, 0, 1) * 1.6;
   const hasScope = player.attachments.indexOf('scope') !== -1;
   const hasGrip = player.attachments.indexOf('grip') !== -1;
   const recoilMult = hasGrip ? 0.6 : 1.0;
-  const spreadMult = hasScope ? 0.5 : 1.0;
+  /* ADS accuracy now scales with the equipped optic; scope attachment keeps its flat bonus */
+  const opticSpread = player.adsBlend > 0.5 ? getOptic().spreadMult : 1.0;
+  const spreadMult = Math.min(hasScope ? 0.5 : 1.0, opticSpread);
   const effRecoil = w.recoil * adsMult * crouchMult * recoilMult;
   const effSpread = (w.spread * adsMult * crouchMult * spreadMult) * (activeVehicle ? 1.4 : moveMult);
 
@@ -6287,7 +6354,7 @@ function updateGrenades(dt) {
       /* Player fragmentation damage (respects hard cover & crouching!) */
       const pd = dist2(p.x, p.z, player.pos.x, player.pos.z);
       if (pd < fragR * 0.9) {
-        const pExposed = hasLineOfSight(origin, new THREE.Vector3(player.pos.x, player.crouching ? 0.85 : 1.4, player.pos.z));
+        const pExposed = hasLineOfSight(origin, new THREE.Vector3(player.pos.x, player.prone ? 0.55 : (player.crouching ? 0.85 : 1.4), player.pos.z));
         if (pExposed || pd < 3.0) {
           const pDmg = pd <= killR ? 95 * (1 - pd / (killR * 1.4)) : 48 * (1 - (pd - killR) / (fragR * 0.9 - killR));
           applyPlayerDamage(Math.max(12, pDmg));
@@ -6853,6 +6920,43 @@ function cycleZoom(dir = 1) {
   updateHUD();
 }
 
+/* Cycle between first-person optics (holo / red dot / magnified) */
+function cycleOptic(dir = 1) {
+  const pool = getOpticPool();
+  const idx = pool.indexOf(player.opticId);
+  player.opticId = pool[(idx + dir + pool.length) % pool.length];
+  G.sound.zoom();
+  updateHUD();
+  updateWeaponView(0);
+  showOpticSwitchUI();
+}
+
+let opticSwitchTimer = null;
+function showOpticSwitchUI() {
+  const panel = $('optic-switch');
+  if (!panel) return;
+  const list = $('optic-switch-list');
+  if (list) {
+    const pool = getOpticPool();
+    const active = getOptic();
+    list.innerHTML = pool.map((id) => {
+      const optic = OPTICS[id];
+      const activeCls = optic.id === active.id ? ' active' : '';
+      const magTxt = optic.variable ? getOpticZoom().toFixed(1) + 'x' : optic.desc;
+      return '<div class="optic-switch-row' + activeCls + '">' +
+        '<span>' + optic.name + ( optic.variable ? ' <span class="optic-mag">[B] VAR</span>' : '' ) + '</span>' +
+        '<span class="optic-mag">' + magTxt + '</span></div>';
+    }).join('');
+  }
+  panel.classList.remove('hidden');
+  panel.setAttribute('aria-hidden', 'false');
+  if (opticSwitchTimer) clearTimeout(opticSwitchTimer);
+  opticSwitchTimer = setTimeout(() => {
+    panel.classList.add('hidden');
+    panel.setAttribute('aria-hidden', 'true');
+  }, 1600);
+}
+
 function toggleCameraMode() {
   player.cameraMode = player.cameraMode === '1p' ? '3p' : '1p';
   player.carLookYaw = 0;
@@ -6865,22 +6969,94 @@ function toggleCameraMode() {
   updateHUD();
 }
 
-function toggleCrouch() {
-  if (activeVehicle || G.mode !== 'playing') return;
+/* ============================================================
+   Stance System: Tap-Crouch Toggle + Hold-to-Prone
+   STAND  → tap C = CROUCH · hold C = PRONE (through crouch)
+   CROUCH → tap C = STAND  · hold C = PRONE
+   PRONE  → tap C = CROUCH · hold C = STAND
+   Edge-driven per frame so keyboard (incl. Ctrl) and gamepad work.
+   ============================================================ */
+const PRONE_HOLD_TIME = 0.34;
+
+function crouchControlHeld() {
+  return !!isControlDown('crouch') || !!keys.ControlLeft || !!keys.ControlRight || !!gamepadState.crouch;
+}
+
+function resetStanceHold() {
+  player.crouchPrevHeld = false;
+  player.crouchHoldT = 0;
+  player.crouchHoldUsed = false;
+  player.crouchPressOrigin = 'stand';
+}
+
+function updateStanceHold(dt) {
+  const rawHeld = crouchControlHeld();
+  const actionable = G.mode === 'playing' && !activeVehicle;
   const speed = Math.hypot(player.vel.x, player.vel.z);
   const sprinting = isControlDown('sprint') || gamepadState.sprint;
-  if (!player.crouching && sprinting && speed > 5.4 && player.onGround) {
-    /* Tactical Slide! */
-    player.crouching = true;
-    player.slideTimer = 0.62;
-    player.slideDir.set(player.vel.x, 0, player.vel.z).normalize();
-    G.sound.slide();
-  } else {
-    player.crouching = !player.crouching;
-    player.slideTimer = 0;
-    G.sound.crouch(player.crouching);
+  if (rawHeld && !player.crouchPrevHeld && actionable) {
+    /* PRESS: from prone, step up to crouch first (keep holding to stand up) */
+    player.crouchHoldT = 0;
+    player.crouchHoldUsed = false;
+    if (player.prone) {
+      player.prone = false;
+      player.crouching = true;
+      player.slideTimer = 0;
+      player.crouchPressOrigin = 'prone';
+      G.sound.crouch(true);
+      updateHUD();
+    } else if (!player.crouching && sprinting && speed > 5.4 && player.onGround) {
+      /* Tactical Slide! */
+      player.crouchPressOrigin = 'slide';
+      player.crouching = true;
+      player.slideTimer = 0.62;
+      player.slideDir.set(player.vel.x, 0, player.vel.z).normalize();
+      G.sound.slide();
+      updateHUD();
+    } else if (!player.crouching) {
+      player.crouchPressOrigin = 'stand';
+      player.crouching = true;
+      G.sound.crouch(true);
+      updateHUD();
+    } else {
+      /* Already crouched: quick tap stands on release, holding drops prone */
+      player.crouchPressOrigin = 'crouch';
+    }
+  } else if (!rawHeld && player.crouchPrevHeld && actionable) {
+    /* RELEASE: clean tap while merely crouched toggles back to standing */
+    if (player.crouchPressOrigin === 'crouch' && !player.crouchHoldUsed) {
+      player.crouching = false;
+      player.slideTimer = 0;
+      G.sound.crouch(false);
+      updateHUD();
+    }
+    player.crouchHoldT = 0;
+    player.crouchHoldUsed = false;
+  } else if (rawHeld && actionable && !player.crouchHoldUsed) {
+    /* HOLD: promote the stance once the threshold is crossed */
+    player.crouchHoldT += dt;
+    if (player.crouchHoldT >= PRONE_HOLD_TIME) {
+      if (player.crouchPressOrigin === 'prone') {
+        /* Held long enough after leaving prone → stand all the way up */
+        player.crouchHoldUsed = true;
+        player.prone = false;
+        player.crouching = false;
+        player.slideTimer = 0;
+        G.sound.crouch(false);
+        updateHUD();
+      } else if (player.onGround) {
+        player.crouchHoldUsed = true;
+        player.prone = true;
+        player.slideTimer = 0;
+        G.sound.crouch(true);
+        updateHUD();
+      } else {
+        /* Airborne: park at the threshold and drop prone on landing */
+        player.crouchHoldT = PRONE_HOLD_TIME;
+      }
+    }
   }
-  updateHUD();
+  player.crouchPrevHeld = rawHeld;
 }
 
 function updateWeaponState(dt) {
@@ -6994,6 +7170,7 @@ function enterCar(car) {
   pointer.aiming = false;
   player.aiming = false;
   player.crouching = false;
+  player.prone = false;
   state.reloading = false;
   player.carLookYaw = 0;
   player.carLookPitch = 0;
@@ -10001,6 +10178,7 @@ const gamepadState = {
   fire: false,
   aim: false,
   sprint: false,
+  crouch: false,
   jump: false,
   throttle: 0,
   brake: 0,
@@ -10318,6 +10496,7 @@ function pollGamepad(dt) {
   gamepadState.vehFire = pressed('vehicleFire');
   gamepadState.jump = pressed('jump');
   gamepadState.sprint = pressed('sprint');
+  gamepadState.crouch = pressed('crouch');
   gamepadState.horn = pressed('horn');
 
   const menuVisible = !!activeMenuScreen();
@@ -10354,7 +10533,7 @@ function pollGamepad(dt) {
   if (G.mode === 'playing') {
     if (justPressed('crouch')) {
       if (activeVehicle && hasNativeWeapons(activeVehicle)) switchVehicleWeapon((activeVehicle.weaponIndex || 0) + 1);
-      else toggleCrouch();
+      /* else: stance transitions handled by updateStanceHold (hold-to-prone aware) */
     }
     if (justPressed('reload')) {
       if (activeVehicle && hasNativeWeapons(activeVehicle)) reloadVehicleWeapon(activeVehicle);
@@ -10508,8 +10687,11 @@ function updatePlayer(dt) {
   player.lean = allowedLean;
   player.leanAmount = lerp(player.leanAmount, allowedLean, 1 - Math.exp(-dt * 12));
 
-  /* Eye height interpolation for crouch / slide */
-  const targetEye = player.slideTimer > 0 ? 0.82 : (player.crouching ? 1.04 : 1.64);
+  /* Stance state machine: tap-toggle crouch, hold-to-prone, hold-from-prone to stand */
+  updateStanceHold(dt);
+
+  /* Eye height interpolation for prone / crouch / slide */
+  const targetEye = player.slideTimer > 0 ? 0.82 : (player.prone ? 0.46 : (player.crouching ? 1.04 : 1.64));
   player.currentEye = lerp(player.currentEye, targetEye, 1 - Math.exp(-dt * 13));
 
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
@@ -10526,6 +10708,7 @@ function updatePlayer(dt) {
   const sprint = (isControlDown('sprint') || gamepadState.sprint) && !player.aiming;
   if (sprint && player.crouching && player.slideTimer <= 0 && moving) {
     player.crouching = false;
+    player.prone = false;
   }
 
   if (player.slideTimer > 0) {
@@ -10536,6 +10719,7 @@ function updatePlayer(dt) {
   } else {
     let baseSpeed = 4.6;
     if (sprint) baseSpeed = 7.8;
+    else if (player.prone) baseSpeed = 1.1;
     else if (player.crouching) baseSpeed = 2.65;
     else if (player.aiming) baseSpeed = 3.1;
     if (state.streetBoostTimer > 0) {
@@ -10564,6 +10748,7 @@ function updatePlayer(dt) {
         player.climbing = ladder;
         player.climbDirection = Math.sign(f) * (atBottom ? 1 : -1);
         player.crouching = false;
+        player.prone = false;
         player.slideTimer = 0;
         break;
       }
@@ -10595,6 +10780,7 @@ function updatePlayer(dt) {
     if ((isControlDown('jump') || gamepadState.jump) && player.onGround) {
       if (player.crouching) {
         player.crouching = false;
+        player.prone = false;
         player.slideTimer = 0;
       } else {
         player.vy = 5.4;
@@ -10638,12 +10824,12 @@ function updatePlayer(dt) {
   const speed = Math.hypot(player.vel.x, player.vel.z);
   if (speed > 0.35 && player.onGround && player.slideTimer <= 0) {
     player.bobPhase += dt * speed * 0.82;
-    const bobAmp = player.aiming ? 0.008 : (player.crouching ? 0.014 : 0.022);
+    const bobAmp = player.aiming ? 0.008 : (player.prone ? 0.009 : (player.crouching ? 0.014 : 0.022));
     player.bob = Math.sin(player.bobPhase) * bobAmp * clamp(speed / 4.8, 0, 1.25);
     player.footstep -= dt;
     if (player.footstep <= 0) {
       G.sound.footstep(sprint);
-      player.footstep = sprint ? 0.33 : (player.crouching ? 0.56 : 0.46);
+      player.footstep = sprint ? 0.33 : (player.prone ? 0.66 : (player.crouching ? 0.56 : 0.46));
     }
   } else {
     player.bob *= 1 - dt * 8;
@@ -10666,6 +10852,7 @@ function updatePlayer(dt) {
         strafeAngle: player.strafeAngle,
         turnRate: player.turnRate,
         crouching: player.crouching,
+        prone: player.prone,
         sliding: player.slideTimer > 0,
         onGround: player.onGround,
         vy: player.vy,
@@ -10720,12 +10907,13 @@ function updateCameraOnFoot(dt, moving, strafe) {
     const lookDir = new THREE.Vector3();
     camera.getWorldDirection(lookDir);
 
-    const targetShoulder = player.lean < 0 ? -0.58 : 0.60;
+    const shoulderSide = player.lean < 0 ? -1 : 1;
+    const targetShoulder = shoulderSide * lerp(0.60, 0.50, player.adsBlend);
     player.camShoulder = lerp(player.camShoulder ?? 0.60, targetShoulder, 1 - Math.exp(-dt * 12));
-    const desiredArmDist = lerp(2.72, 1.82, player.adsBlend);
+    const desiredArmDist = lerp(2.72, 2.0, player.adsBlend);
     const pivot = new THREE.Vector3(
       player.pos.x + rightX * (player.camShoulder + leanOffset * 0.45),
-      headY + 0.14,
+      headY + 0.14 + player.adsBlend * 0.04,
       player.pos.z + rightZ * (player.camShoulder + leanOffset * 0.45)
     );
     const desiredCam = pivot.clone().addScaledVector(lookDir, -desiredArmDist);
@@ -10750,11 +10938,9 @@ function updateCameraOnFoot(dt, moving, strafe) {
     camera.position.y = Math.max(0.35, camera.position.y);
   }
 
-  /* Dynamic FOV for ADS + Variable Zoom */
+  /* Dynamic FOV for ADS + per-optic magnification */
   const baseFov = getCameraFov();
-  const zoomMag = ZOOM_LEVELS[player.zoomIndex] || 1.25;
-  const opticMag = weaponHasScope() ? ATTACHMENTS.scope.zoomBonus : 1;
-  const adsFov = baseFov / (zoomMag * opticMag);
+  const adsFov = baseFov / getOpticZoom();
   const targetFov = lerp(baseFov, adsFov, player.adsBlend);
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-dt * 12));
@@ -11412,7 +11598,7 @@ function updateHUD() {
   /* Tactical status pills: Stance, Camera, Flashlight, Zoom, XInput */
   const stanceEl = $('hud-stance');
   if (stanceEl) {
-    const stanceTxt = player.slideTimer > 0 ? 'SLIDING' : (player.crouching ? 'CROUCH' : (player.lean < 0 ? 'LEAN L' : player.lean > 0 ? 'LEAN R' : 'STAND'));
+    const stanceTxt = player.slideTimer > 0 ? 'SLIDING' : (player.prone ? 'PRONE' : (player.crouching ? 'CROUCH' : (player.lean < 0 ? 'LEAN L' : player.lean > 0 ? 'LEAN R' : 'STAND')));
     stanceEl.textContent = stanceTxt + ' · ' + player.cameraMode.toUpperCase();
   }
   const flashEl = $('hud-flashlight');
@@ -11422,8 +11608,9 @@ function updateHUD() {
   }
   const zoomEl = $('hud-zoom');
   if (zoomEl) {
-    const zVal = (ZOOM_LEVELS[player.zoomIndex] || 1.25) * (weaponHasScope() ? ATTACHMENTS.scope.zoomBonus : 1);
-    zoomEl.textContent = (player.aiming ? 'ADS ' : 'ZOOM ') + zVal.toFixed(1) + 'x';
+    const opticNow = getOptic();
+    const zVal = opticNow.variable ? getOpticZoom() : opticNow.zoom;
+    zoomEl.textContent = (player.aiming ? 'ADS ' : 'ZOOM ') + zVal.toFixed(1) + 'x · ' + opticNow.name + ' [P]';
     zoomEl.classList.toggle('active', player.aiming);
   }
   const visionEl = $('hud-vision');
@@ -11449,7 +11636,7 @@ function updateHUD() {
     const hideCross = (!!activeVehicle && hasNativeWeapons(activeVehicle)) ||
       (G.mode === 'playing' && player.cameraMode === '1p' && player.aiming && weaponHasScope());
     crosshair.classList.toggle('hidden-cross', hideCross);
-    const gap = (player.aiming || pointer.aiming) ? 4 : (player.crouching ? 6 : 9);
+    const gap = (player.aiming || pointer.aiming) ? 4 : (player.prone ? 5 : (player.crouching ? 6 : 9));
     crosshair.style.setProperty('--gap', gap + 'px');
   }
   updateVehicleReticle();
@@ -11541,7 +11728,11 @@ function resetPlayer(spawn) {
   player.carLookYaw = 0;
   player.carLookPitch = 0;
   player.crouching = false;
+  player.prone = false;
   player.slideTimer = 0;
+  player.crouchPrevHeld = false;
+  player.crouchHoldT = 0;
+  player.crouchHoldUsed = false;
   player.lean = 0;
   player.leanAmount = 0;
   player.aiming = false;
@@ -12845,10 +13036,11 @@ function wireUI() {
     else if (hasControlKey(e.code, 'camera')) toggleCameraMode();
     else if (hasControlKey(e.code, 'callCrew') && activeVehicle) callAllyCrewToVehicle(activeVehicle);
     else if (hasControlKey(e.code, 'crouch') || e.code === 'ControlLeft' || e.code === 'ControlRight') {
+      /* Stance state machine lives in updateStanceHold (hold-to-prone aware) */
       if (activeVehicle && activeVehicle.type !== 'heli' && activeVehicle.type !== 'plane') switchPlayerSeat();
-      else toggleCrouch();
     } else if (hasControlKey(e.code, 'zoomIn')) cycleZoom(1);
     else if (hasControlKey(e.code, 'zoomOut')) cycleZoom(-1);
+    else if (hasControlKey(e.code, 'opticCycle')) cycleOptic(1);
     else if (hasControlKey(e.code, 'nightVision')) toggleVisionMode('nvg');
     else if (hasControlKey(e.code, 'thermal')) toggleVisionMode('thermal');
     else if (hasControlKey(e.code, 'weather')) cycleWeather();
@@ -12880,12 +13072,13 @@ function wireUI() {
     for (const k of Object.keys(keys)) keys[k] = false;
     pointer.firing = false;
     pointer.aiming = false;
+    resetStanceHold();
     if (KC.multiplayer) KC.multiplayer.setPushToTalk(false);
   });
 
   document.addEventListener('mousemove', (e) => {
     if (!pointer.locked || G.mode !== 'playing' || rpMenuOpen) return;
-    const zoomScale = player.aiming ? (0.7 / (ZOOM_LEVELS[player.zoomIndex] || 1.25)) : 1.0;
+    const zoomScale = player.aiming ? (0.7 / getOpticZoom()) : 1.0;
     const sens = pointer.sensitivity * 0.0021 * zoomScale;
     if (activeVehicle && activeVehicle.type === 'heli' && activeSeat === 'driver') {
       activeVehicle.mouseYaw = clamp((activeVehicle.mouseYaw || 0) - e.movementX * sens * 2.4, -1.8, 1.8);
@@ -13130,6 +13323,7 @@ function loop() {
         yaw: activeVehicle ? activeVehicle.heading : player.yaw,
         pitch: player.pitch,
         crouching: player.crouching,
+        prone: player.prone,
         sliding: player.slideTimer > 0,
         onGround: player.onGround,
         lean: player.leanAmount,
@@ -13310,8 +13504,10 @@ window.HEARTLAND = {
   toggleVisionMode,
   registerVisionCharacter,
   toggleCameraMode,
-  toggleCrouch,
+  updateStanceHold,
+  resetStanceHold,
   cycleZoom,
+  cycleOptic,
   cycleWeather,
   setWeather,
   cycleTimeOfDay,

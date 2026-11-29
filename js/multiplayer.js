@@ -449,6 +449,7 @@
        and Shouldered Combat Aim without pointing awkwardly skyward! */
     const weaponAnchor = new THREE.Group();
     weaponAnchor.position.set(0.10, 0.36, -0.28);
+    weaponAnchor.scale.setScalar(1.25);
     chestGroup.add(weaponAnchor);
     const gunGroup = weaponAnchor;
 
@@ -697,6 +698,7 @@
       strafeAngle = 0,
       turnRate = 0,
       crouching = false,
+      prone = false,
       sliding = false,
       onGround = true,
       vy = 0,
@@ -719,8 +721,9 @@
     rig.idleTime = (rig.idleTime || 0) + dt;
     const t = rig.idleTime;
     const moveAmt = KC.clamp(speedRatio, 0, 1.45);
-    const isSprinting = moveAmt > 1.05 && !crouching && !aiming;
+    const isSprinting = moveAmt > 1.05 && !crouching && !prone && !aiming;
     const crouchAmt = crouching ? 1 : 0;
+    const proneAmt = prone ? 1 : 0;
 
     /* Battlefield and roleplay use different weapons in slot 3. */
     const isLongGun = weaponIndex >= 1;
@@ -750,7 +753,7 @@
       ? Math.abs(Math.sin(walkPhase)) * 0.048 * Math.min(1.25, moveAmt)
       : 0;
     const breathe = Math.sin(t * 2.3) * 0.008 * (1 - Math.min(1, moveAmt));
-    const crouchDrop = crouchAmt * 0.29 + (sliding ? 0.34 : 0) + landingImpact * 0.14;
+    const crouchDrop = (crouching && !prone ? 0.29 : 0) + proneAmt * (sliding ? 0.1 : 0.52) + (sliding ? 0.34 : 0) + landingImpact * 0.14;
 
     const targetHipY = 0.75 - crouchDrop + strideBounce;
     const targetSpineY = 0.78 - crouchDrop + strideBounce + breathe;
@@ -758,12 +761,12 @@
     rig.upperBody.position.y = KC.lerp(rig.upperBody.position.y, targetSpineY, 0.28);
 
     /* Steer lower body into diagonal/sideways strafe direction */
-    const targetLowerYaw = onGround && moveAmt > 0.1 ? KC.clamp(strafeAngle * 0.65, -0.78, 0.78) : 0;
+    const targetLowerYaw = onGround && moveAmt > 0.1 ? KC.clamp(strafeAngle * 0.65 * (1 - proneAmt), -0.78, 0.78) : 0;
     rig.lowerBody.rotation.y = KC.lerp(rig.lowerBody.rotation.y, targetLowerYaw, 0.22);
     rig.lowerBody.rotation.z = KC.lerp(rig.lowerBody.rotation.z, Math.cos(walkPhase) * 0.045 * Math.min(1, moveAmt), 0.25);
 
     /* 2. Spine Forward Pitch, Lean Roll & Counter-Rotation Twist */
-    const forwardRunLean = sliding ? -0.46 : (isSprinting ? 0.22 : moveAmt * 0.09) + crouchAmt * 0.24;
+    const forwardRunLean = sliding ? -0.46 : (isSprinting ? 0.22 : moveAmt * 0.09) + (crouching ? 0.24 : 0) + proneAmt * 0.74;
     const targetSpineX = forwardRunLean - recoilKick * 0.14;
     const targetSpineZ = -lean * 0.32 - KC.clamp(turnRate * 0.08, -0.14, 0.14);
     const counterTwistY = onGround && !sliding
@@ -819,6 +822,15 @@
       rKneeX = -1.35;
       lHipZ = -0.08;
       rHipZ = 0.12;
+    } else if (prone) {
+      /* Prone / low crawl: hips near ground, legs extended back with scissor kick */
+      const crawlKick = Math.sin(walkPhase) * 0.16 * Math.min(1, moveAmt);
+      lHipX = -0.12 + crawlKick;
+      rHipX = -0.12 - crawlKick;
+      lKneeX = -0.18 - crawlKick * 0.4;
+      rKneeX = -0.18 + crawlKick * 0.4;
+      lHipZ = -0.07;
+      rHipZ = 0.07;
     } else if (crouching && moveAmt < 0.08) {
       /* Stationary tactical crouch: thighs pitched forward, knees bent back */
       lHipX = 0.78;
@@ -2082,6 +2094,7 @@
             yaw: msg.yaw || 0,
             pitch: msg.pitch || 0,
             crouching: !!msg.crouching,
+            prone: !!msg.prone,
             sliding: !!msg.sliding,
             onGround: msg.onGround !== false,
             lean: msg.lean || 0,
@@ -2116,6 +2129,7 @@
             peer.yaw = msg.yaw || 0;
             peer.pitch = msg.pitch || 0;
             peer.crouching = !!msg.crouching;
+            peer.prone = !!msg.prone;
             peer.sliding = !!msg.sliding;
             peer.onGround = msg.onGround !== false;
             peer.lean = msg.lean || 0;
@@ -2285,6 +2299,7 @@
           yaw: Math.round(localState.yaw * 100) / 100,
           pitch: Math.round(localState.pitch * 100) / 100,
           crouching: !!localState.crouching,
+          prone: !!localState.prone,
           sliding: !!localState.sliding,
           onGround: localState.onGround !== false,
           lean: Math.round((localState.lean || 0) * 100) / 100,
@@ -2330,7 +2345,8 @@
           dt,
           walkPhase: peer.walkPhase,
           speedRatio: moved / 4.5,
-          crouching: peer.crouching,
+          crouching: peer.crouching || peer.prone,
+          prone: !!peer.prone,
           sliding: peer.sliding,
           onGround: peer.onGround,
           lean: peer.lean,

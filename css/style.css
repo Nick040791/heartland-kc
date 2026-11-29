@@ -209,6 +209,49 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   text-shadow: 0 1px 3px #000; white-space: nowrap;
 }
 
+/* Optic reticles (holo / red dot) drawn while aiming with non-magnified optics */
+.optic-reticle {
+  position: absolute; left: 50%; top: 50%; width: 0; height: 0;
+  pointer-events: none; z-index: 11;
+}
+.optic-reticle.hidden { display: none; }
+.optic-reticle .optic-ring {
+  position: absolute; left: 50%; top: 50%; width: 9vmin; height: 9vmin;
+  transform: translate(-50%, -50%); border: 2px solid rgba(110, 224, 132, 0.8);
+  border-radius: 50%; box-shadow: inset 0 0 10px rgba(0,0,0,0.5), 0 0 8px rgba(0,0,0,0.65);
+}
+.optic-reticle .optic-dot {
+  position: absolute; left: 50%; top: 50%; width: 6px; height: 6px;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  background: rgba(110, 224, 132, 0.95); box-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+}
+.optic-reticle[data-optic='reddot'] .optic-ring { visibility: hidden; }
+.optic-reticle[data-optic='reddot'] .optic-dot {
+  width: 7px; height: 7px;
+  background: rgba(255, 66, 50, 0.95);
+  box-shadow: 0 0 7px rgba(255, 42, 30, 0.75), 0 0 12px rgba(0, 0, 0, 0.8);
+}
+
+/* Optic cycle switch popup */
+.optic-switch {
+  position: fixed; top: 64px; right: 18px; z-index: 26;
+  background: rgba(8, 10, 8, 0.88); border: 1px solid rgba(195, 207, 176, 0.4);
+  padding: 8px 10px; min-width: 172px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+.optic-switch.hidden { display: none; }
+.optic-switch-head {
+  font-size: 9px; letter-spacing: 0.2em; color: var(--amber); margin-bottom: 6px;
+}
+.optic-switch-row {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 14px;
+  font-size: 10px; letter-spacing: 0.14em; color: var(--cream-dim);
+  padding: 2px 0; opacity: 0.75;
+}
+.optic-switch-row::before { content: ''; display: inline-block; width: 12px; }
+.optic-switch-row.active { color: var(--cream); opacity: 1; }
+.optic-switch-row.active::before { content: '▸'; color: var(--amber); }
+.optic-switch-row .optic-mag { font-size: 9px; color: rgba(211, 222, 194, 0.72); }
+
 /* Tactical Native Vehicle Gunner / Aircraft Weapons Reticle */
 .vehicle-reticle {
   position: absolute; left: 50%; top: 50%; width: 0; height: 0;
