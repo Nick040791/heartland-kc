@@ -832,8 +832,18 @@ function getWeaponSpec(index = state.weapon) {
   return (G.gameMode === 'bf' ? BF_WEAPONS : WEAPONS)[index];
 }
 
+function getWeaponAttachments(index = state.weapon) {
+  const configured = KC.getWeaponCustomization(KC.charConfig, G.gameMode, index).attachments;
+  return configured === null ? player.attachments : configured;
+}
+
+function getMagazineCapacity(index = state.weapon) {
+  const weapon = getWeaponSpec(index);
+  return Math.round(weapon.mag * (getWeaponAttachments(index).includes('extmag') ? 1.5 : 1));
+}
+
 function weaponHasScope(weapon = getWeaponSpec()) {
-  return !!weapon && (weapon.scoped || player.attachments.indexOf('scope') !== -1);
+  return !!weapon && (weapon.scoped || getWeaponAttachments().includes('scope'));
 }
 
 const ZOOM_LEVELS = [1.25, 2.0, 3.2];
@@ -1350,6 +1360,33 @@ function registerVisionCharacter(root) {
   if (state.visionMode !== 'off') applyVisionToCharacter(root, state.visionMode);
 }
 
+function disposeVisionCharacter(root) {
+  const disposed = new Set();
+  root.traverse(node => {
+    const original = visionOriginalMaterials.get(node);
+    if (!original) return;
+    const originals = Array.isArray(original) ? original : [original];
+    const current = Array.isArray(node.material) ? node.material : [node.material];
+    for (const material of originals) {
+      const variants = visionMaterialVariants.get(material);
+      if (variants) {
+        for (const variant of Object.values(variants)) {
+          if (variant && !disposed.has(variant)) { variant.dispose(); disposed.add(variant); }
+        }
+        visionMaterialVariants.delete(material);
+      }
+    }
+    for (const material of current) {
+      if (material && !originals.includes(material) && !disposed.has(material)) {
+        material.dispose();
+        disposed.add(material);
+      }
+    }
+    node.material = original;
+    visionOriginalMaterials.delete(node);
+  });
+}
+
 function toggleVisionMode(mode) {
   if (G.mode !== 'playing') return;
   state.visionMode = state.visionMode === mode ? 'off' : mode;
@@ -1850,7 +1887,7 @@ function buildPistolView() {
     adsPos: new THREE.Vector3(0.0, -0.102, -0.78),
     baseRot: new THREE.Euler(0.02, 0.2, 0.02),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
-    flash, muzzle
+    flash, muzzle, finishMaterials: [steel, dark]
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
@@ -1886,7 +1923,7 @@ function buildRifleView() {
     adsPos: new THREE.Vector3(0.0, -0.145, -0.84),
     baseRot: new THREE.Euler(0.015, 0.17, 0.01),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
-    flash, muzzle
+    flash, muzzle, finishMaterials: [steel, dark]
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
@@ -1926,7 +1963,7 @@ function buildShotgunView() {
     adsPos: new THREE.Vector3(0.0, -0.155, -0.78),
     baseRot: new THREE.Euler(0.015, 0.16, 0.01),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
-    flash, muzzle
+    flash, muzzle, finishMaterials: [steel, dark, wood]
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
@@ -1971,7 +2008,7 @@ function buildSniperView() {
     adsPos: new THREE.Vector3(0.0, -0.205, -0.62),
     baseRot: new THREE.Euler(0.012, 0.15, 0.008),
     adsRot: new THREE.Euler(0.0, 0.0, 0.0),
-    flash, muzzle, magazine
+    flash, muzzle, magazine, finishMaterials: [olive, steel, dark]
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
@@ -2018,7 +2055,7 @@ function buildBattlefieldPistolView(camo) {
   gunBox(g, 0.18, 0.18, 0.34, glove, 0.03, -0.33, 0.4);
   const muzzle = new THREE.Vector3(0, 0.04, -0.53);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.34, -0.225, -1), adsPos: new THREE.Vector3(0, -0.11, -0.8), baseRot: new THREE.Euler(0.02, 0.2, 0.02), adsRot: new THREE.Euler(), flash, muzzle, magazine, slideMesh };
+  g.userData = { basePos: new THREE.Vector3(0.34, -0.225, -1), adsPos: new THREE.Vector3(0, -0.11, -0.8), baseRot: new THREE.Euler(0.02, 0.2, 0.02), adsRot: new THREE.Euler(), flash, muzzle, magazine, slideMesh, finishMaterials: [metal, slide] };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
   g.scale.setScalar(0.55);
@@ -2049,7 +2086,7 @@ function buildBattlefieldM4View(camo) {
   gunBox(g, 0.19, 0.19, 0.45, glove, 0.04, -0.33, 0.44, 0.08);
   const muzzle = new THREE.Vector3(0, 0.035, -1.28);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.12), adsPos: new THREE.Vector3(0, -0.145, -0.84), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine };
+  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.12), adsPos: new THREE.Vector3(0, -0.145, -0.84), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine, finishMaterials: [metal] };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
   g.scale.setScalar(0.52);
@@ -2083,7 +2120,7 @@ function buildBattlefieldAKView(camo) {
   gunBox(g, 0.2, 0.2, 0.48, glove, 0.04, -0.33, 0.45, 0.08);
   const muzzle = new THREE.Vector3(0, 0.045, -1.57);
   const flash = addMuzzleFlash(g, muzzle);
-  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.14), adsPos: new THREE.Vector3(0, -0.145, -0.86), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine };
+  g.userData = { basePos: new THREE.Vector3(0.36, -0.25, -1.14), adsPos: new THREE.Vector3(0, -0.145, -0.86), baseRot: new THREE.Euler(0.015, 0.17, 0.01), adsRot: new THREE.Euler(), flash, muzzle, magazine, finishMaterials: [metal, wood] };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
   g.scale.setScalar(0.5);
@@ -2122,7 +2159,8 @@ function buildBattlefieldRPGView(camo) {
     baseRot: new THREE.Euler(0.015, 0.17, 0.01),
     adsRot: new THREE.Euler(),
     flash, rocket: warheadShape,
-    muzzle: new THREE.Vector3(0, 0.02, -1.34)
+    muzzle: new THREE.Vector3(0, 0.02, -1.34),
+    finishMaterials: [tube, warhead]
   };
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
@@ -2160,9 +2198,54 @@ function setupWeapons() {
   }
   for (const g of weaponGroups.concat(battlefieldWeaponGroups)) {
     g.visible = false;
+    g.userData.originalFinishColors = g.userData.finishMaterials.map(material => material.color.getHex());
+    const material = new THREE.MeshStandardMaterial({ color: 0x252b2b, roughness: 0.75, metalness: 0.45, flatShading: true });
+    const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.28, 6), material);
+    suppressor.rotation.x = Math.PI / 2;
+    suppressor.position.copy(g.userData.muzzle).add(new THREE.Vector3(0, 0, -0.13));
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.28, 6), material);
+    scope.rotation.x = Math.PI / 2;
+    scope.position.set(0, 0.24, -0.2);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.1), material);
+    grip.position.set(0, -0.19, -0.55);
+    const extmag = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.18, 0.1), material);
+    extmag.position.set(0, -0.28, -0.16);
+    g.add(suppressor, scope, grip, extmag);
+    g.userData.customAttachments = { silencer: suppressor, scope, grip, extmag };
     weaponRoot.add(g);
   }
+  applyWeaponViewCustomization();
   setupCarCockpit();
+}
+
+function applyWeaponViewCustomization() {
+  for (const [mode, groups] of [['gtb', weaponGroups], ['bf', battlefieldWeaponGroups]]) {
+    groups.forEach((group, index) => {
+      const config = KC.getWeaponCustomization(KC.charConfig, mode, index);
+      const finish = KC.WEAPON_FINISHES.find(item => item.id === config.finish);
+      group.userData.finishMaterials.forEach((material, i) => {
+        material.color.setHex(finish.color === null ? group.userData.originalFinishColors[i] : finish.color);
+      });
+      const attachments = config.attachments === null ? player.attachments : config.attachments;
+      for (const [name, mesh] of Object.entries(group.userData.customAttachments)) {
+        mesh.visible = attachments.includes(name) && !(name === 'scope' && index === 3);
+      }
+    });
+  }
+}
+
+function saveWeaponCustomization(index, config) {
+  const mode = G.gameMode;
+  const loadouts = KC.charConfig.weaponLoadouts;
+  if (!loadouts || typeof loadouts !== 'object' || Array.isArray(loadouts)) KC.charConfig.weaponLoadouts = {};
+  const modeLoadouts = KC.charConfig.weaponLoadouts[mode];
+  if (!modeLoadouts || typeof modeLoadouts !== 'object' || Array.isArray(modeLoadouts)) KC.charConfig.weaponLoadouts[mode] = {};
+  KC.charConfig.weaponLoadouts[mode][index] = { finish: config.finish, attachments: config.attachments };
+  KC.saveCharConfig(KC.charConfig);
+  if (state.ammo[index] !== undefined) state.ammo[index] = Math.min(state.ammo[index], getMagazineCapacity(index));
+  applyWeaponViewCustomization();
+  rebuildPlayerRig();
+  updateHUD();
 }
 
 /* ============================================================
@@ -2831,8 +2914,9 @@ const NPC_BAG_MAT = new THREE.MeshStandardMaterial({ color: 0xd98a2b, roughness:
 function rebuildPlayerRig() {
   if (playerRig && playerRig.group) {
     scene.remove(playerRig.group);
+    KC.disposeCharacterRig(playerRig);
   }
-  playerRig = KC.buildCustomPersonMesh(KC.charConfig, { showNametag: false, military: G.gameMode === 'bf' });
+  playerRig = KC.buildCustomPersonMesh(KC.charConfig, { showNametag: false, military: G.gameMode === 'bf', defaultAttachments: player.attachments });
   registerVisionCharacter(playerRig.group);
   /* Draw the player's own weapon over the body so it stays readable in the third-person camera */
   playerRig.weaponAnchor.traverse(o => {
@@ -6378,8 +6462,10 @@ function tryShoot() {
   const crouchMult = player.prone ? 0.42 : (player.crouching ? 0.65 : 1.0);
   const speed = Math.hypot(player.vel.x, player.vel.z);
   const moveMult = 1 + clamp(speed / 5.2, 0, 1) * 1.6;
-  const hasScope = player.attachments.indexOf('scope') !== -1;
-  const hasGrip = player.attachments.indexOf('grip') !== -1;
+  const equipped = getWeaponAttachments();
+  const hasScope = equipped.includes('scope');
+  const hasGrip = equipped.includes('grip');
+  const hasSilencer = equipped.includes('silencer');
   const recoilMult = hasGrip ? 0.6 : 1.0;
   /* ADS accuracy now scales with the equipped optic; scope attachment keeps its flat bonus */
   const opticSpread = player.adsBlend > 0.5 ? getOptic().spreadMult : 1.0;
@@ -6393,13 +6479,12 @@ function tryShoot() {
   player.recoilYaw += rand(-0.003, 0.003) * adsMult;
   player.shake = Math.max(player.shake, 0.11 * adsMult);
 
-  G.sound.shoot(w.sound);
+  G.sound.shoot(w.sound, hasSilencer);
   triggerGamepadRumble(state.weapon === 1 ? 0.38 : 0.25, 70);
   updateHUD();
 
   const origin = camera.position.clone();
   const pellets = w.pellets || 1;
-  const hasSilencer = player.attachments.indexOf('silencer') !== -1;
   let lastEnd = origin.clone().addScaledVector(camera.getWorldDirection(new THREE.Vector3()), w.range);
   for (let pi = 0; pi < pellets; pi++) {
     const dir = new THREE.Vector3();
@@ -7019,7 +7104,7 @@ function findNearestShop() {
 }
 
 function findNearestAttachmentPickup() {
-  if (activeVehicle || !city || !city.attachmentPickups) return null;
+  if (activeVehicle || getWeaponSpec().kind === 'rocket' || !city || !city.attachmentPickups) return null;
   let best = null, bestD = 2.6;
   for (const p of city.attachmentPickups) {
     if (p.picked) continue;
@@ -7029,17 +7114,30 @@ function findNearestAttachmentPickup() {
   return best;
 }
 
+function equipAcquiredAttachment(type) {
+  if (getWeaponSpec().kind === 'rocket' || !KC.WEAPON_ATTACHMENTS.includes(type)) return false;
+  if (getWeaponAttachments().includes(type)) return false;
+  const config = KC.getWeaponCustomization(KC.charConfig, G.gameMode, state.weapon);
+  if (config.attachments !== null) {
+    saveWeaponCustomization(state.weapon, { ...config, attachments: [...config.attachments, type] });
+  } else {
+    player.attachments.push(type);
+    rebuildPlayerRig();
+  }
+  return true;
+}
+
 function pickupAttachment(pickup) {
-  if (!pickup || pickup.picked) return;
+  if (!pickup || pickup.picked || getWeaponSpec().kind === 'rocket' || !KC.WEAPON_ATTACHMENTS.includes(pickup.type)) return;
   pickup.picked = true;
   if (pickup.mesh) { pickup.mesh.visible = false; }
-  if (player.attachments.indexOf(pickup.type) === -1) {
-    player.attachments.push(pickup.type);
+  if (equipAcquiredAttachment(pickup.type)) {
     notify('ATTACHMENT', ATTACHMENTS[pickup.type].name + ' ACQUIRED', 'money');
   } else {
     notify('ATTACHMENT', ATTACHMENTS[pickup.type].name + ' (SPARE)', '');
   }
   G.sound.money();
+  applyWeaponViewCustomization();
   updateHUD();
 }
 
@@ -7064,8 +7162,8 @@ function buyShop(shop) {
     state.cash -= 400;
     /* Unlock/upgrade: give carbine if not owned, else ammo */
     if (state.weapon !== 1) { state.weapon = 1; notify('SHOP', 'CARBINE ACQUIRED', 'money'); }
-    else { state.ammo[1] = WEAPONS[1].mag; notify('SHOP', 'CARBINE RESTOCKED', 'money'); }
-    state.ammo[state.weapon] = WEAPONS[state.weapon].mag;
+    else { state.ammo[1] = getMagazineCapacity(1); notify('SHOP', 'CARBINE RESTOCKED', 'money'); }
+    state.ammo[state.weapon] = getMagazineCapacity();
     G.sound.money();
   } else if (shop.type === 'armor') {
     if (state.cash < 150) { notify('SHOP', 'NEED $150 FOR ARMOR', 'danger'); return; }
@@ -7076,10 +7174,7 @@ function buyShop(shop) {
   } else if (shop.type === 'ammo') {
     if (state.cash < 60) { notify('SHOP', 'NEED $60 FOR AMMO', 'danger'); return; }
     state.cash -= 60;
-    state.ammo[0] = WEAPONS[0].mag;
-    state.ammo[1] = WEAPONS[1].mag;
-    state.ammo[2] = WEAPONS[2].mag;
-    state.ammo[3] = WEAPONS[3].mag;
+    state.ammo = WEAPONS.map((weapon, index) => getMagazineCapacity(index));
     notify('SHOP', 'ALL AMMO RESTOCKED', 'money');
     G.sound.money();
   }
@@ -7140,7 +7235,7 @@ function applyPlayerDamage(amount) {
 function startReload() {
   if (activeVehicle || player.climbing || state.reloading) return;
   const w = getWeaponSpec();
-  if (state.ammo[state.weapon] >= w.mag) return;
+  if (state.ammo[state.weapon] >= getMagazineCapacity()) return;
   state.reloading = true;
   state.reloadTimer = w.reload;
   state.reloadClick = false;
@@ -7152,6 +7247,7 @@ function switchWeapon(index) {
   const weaponCount = (G.gameMode === 'bf' ? BF_WEAPONS : WEAPONS).length;
   if (activeVehicle || index === state.weapon || index < 0 || index >= weaponCount) return;
   state.weapon = index;
+  applyWeaponViewCustomization();
   state.reloading = false;
   state.fireTimer = 0.18;
   player.equipBlend = 1.0;
@@ -7317,7 +7413,7 @@ function updateWeaponState(dt) {
     }
     if (state.reloadTimer <= 0) {
       state.reloading = false;
-      state.ammo[state.weapon] = getWeaponSpec().mag;
+      state.ammo[state.weapon] = getMagazineCapacity();
       G.sound.reload(2);
       updateHUD();
     }
@@ -10280,7 +10376,7 @@ function completeRandomEvent(reason = 'COMPLETED') {
   state.cash += reward;
   state.health = Math.min(100, state.health + 30);
   state.armor = Math.min(100, state.armor + 40);
-  state.ammo = [WEAPONS[0].mag, WEAPONS[1].mag];
+  state.ammo = WEAPONS.map((weapon, index) => getMagazineCapacity(index));
   if (kind === 'CITIZEN_RESCUE' && state.wanted > 0) {
     state.wanted = Math.max(0, state.wanted - 1);
     if (state.wanted === 0) clearWanted(true);
@@ -10687,7 +10783,9 @@ function backOutOfMenu() {
     return true;
   } else if (screen.id === 'world-modal') {
     screen.classList.add('hidden');
-  } else if (screen.id === 'char-modal' || screen.id === 'session-modal') {
+  } else if (screen.id === 'char-modal') {
+    hideCharacterModal();
+  } else if (screen.id === 'session-modal') {
     screen.classList.add('hidden');
   } else if (screen.id === 'rp-menu') {
     toggleRPMenu();
@@ -11940,7 +12038,7 @@ function updateHUD() {
   if ($('weapon-name')) $('weapon-name').textContent = weapon.name;
   if ($('ammo')) $('ammo').textContent = String(state.ammo[state.weapon]);
   if ($('reserve')) $('reserve').textContent = '∞';
-  if ($('weapon-bar-fill')) $('weapon-bar-fill').style.width = clamp(state.ammo[state.weapon] / weapon.mag * 100, 0, 100) + '%';
+  if ($('weapon-bar-fill')) $('weapon-bar-fill').style.width = clamp(state.ammo[state.weapon] / getMagazineCapacity() * 100, 0, 100) + '%';
   if ($('slot-1')) $('slot-1').classList.toggle('active', state.weapon === 0);
   if ($('slot-2')) $('slot-2').classList.toggle('active', state.weapon === 1);
   if ($('slot-3')) $('slot-3').classList.toggle('active', state.weapon === 2);
@@ -11960,7 +12058,8 @@ function updateHUD() {
     reloadHint.textContent = state.reloading ? 'RELOADING...' : 'R // RELOAD';
   }
   const attEl = $('attachments');
-  if (attEl) attEl.textContent = 'ATTACHMENTS: ' + (player.attachments.length ? player.attachments.map((a) => ATTACHMENTS[a].name).join(' · ') : 'NONE');
+  const equipped = getWeaponAttachments();
+  if (attEl) attEl.textContent = 'ATTACHMENTS: ' + (equipped.length ? equipped.map((a) => ATTACHMENTS[a].name).join(' · ') : 'NONE');
 
   /* Tactical status pills: Stance, Camera, Flashlight, Zoom, XInput */
   const stanceEl = $('hud-stance');
@@ -12232,7 +12331,7 @@ function startGame() {
   $('death-screen').classList.add('hidden');
   if ($('rp-menu')) $('rp-menu').classList.add('hidden');
   rpMenuOpen = false;
-  if ($('char-modal')) $('char-modal').classList.add('hidden');
+  hideCharacterModal();
   if ($('session-modal')) $('session-modal').classList.add('hidden');
   if ($('world-modal')) $('world-modal').classList.add('hidden');
   $('damage-flash').style.opacity = '0';
@@ -12245,6 +12344,7 @@ function startGame() {
   camera.updateProjectionMatrix();
   if (G.gameMode !== 'bf') {
     applyRPRole(rpRole, true);
+    state.ammo = WEAPONS.map((weapon, index) => getMagazineCapacity(index));
     G.mode = 'playing';
     startTravel('Kauffman Center');
     randomEvent.cooldown = 4.5;
@@ -12362,7 +12462,7 @@ function respawn() {
   state.lastPoliceCar = -99;
   state.reloading = false;
   state.fireTimer = 0;
-  state.ammo = [12, 24, 8, 5];
+  state.ammo = (G.gameMode === 'bf' ? BF_WEAPONS : WEAPONS).map((weapon, index) => getMagazineCapacity(index));
   state.recoilPitch = 0;
   state.recoilYaw = 0;
   state.muzzleTimer = 0;
@@ -12418,7 +12518,7 @@ function resumeGame() {
   if (G.mode !== 'paused') return;
   G.mode = 'playing';
   $('pause-screen').classList.add('hidden');
-  if ($('char-modal')) $('char-modal').classList.add('hidden');
+  hideCharacterModal();
   if ($('session-modal')) $('session-modal').classList.add('hidden');
   if ($('world-modal')) $('world-modal').classList.add('hidden');
   $('pointer-hint').classList.toggle('hidden', pointer.locked);
@@ -12593,8 +12693,9 @@ function spawnAtBase(base) {
   state.grenades = cls.grenades;
   state.weapon = cls.weapon;
   player.attachments = cls.attachments.slice();
-  const extBonus = player.attachments.indexOf('extmag') !== -1 ? 1.5 : 1.0;
-  state.ammo = BF_WEAPONS.map((w) => Math.round(w.mag * extBonus));
+  applyWeaponViewCustomization();
+  rebuildPlayerRig();
+  state.ammo = BF_WEAPONS.map((w, index) => getMagazineCapacity(index));
   state.damageTimer = 99;
   state.damageFlash = 0;
   state.firing = false;
@@ -12636,6 +12737,9 @@ function applyRPRole(roleId, resetCash = false) {
   state.weapon = r.weapon;
   state.grenades = r.grenades;
   player.attachments = r.attachments.slice();
+  applyWeaponViewCustomization();
+  for (let i = 0; i < Math.min(state.ammo.length, WEAPONS.length); i++) state.ammo[i] = Math.min(state.ammo[i], getMagazineCapacity(i));
+  rebuildPlayerRig();
   const badge = $('rp-role-badge');
   if (badge) {
     badge.classList.toggle('hidden', G.gameMode === 'bf');
@@ -12699,14 +12803,16 @@ function performRPAction(act) {
   } else if (act === 'ammo') {
     if (state.cash < 100) { notify('SUPPLY', 'NEED $100 FOR AMMO RESUPPLY', 'danger'); return; }
     state.cash -= 100;
-    state.ammo = WEAPONS.map((w) => w.mag);
+    state.ammo = WEAPONS.map((weapon, index) => getMagazineCapacity(index));
     state.grenades = Math.min(5, (state.grenades || 0) + 2);
     notify('SUPPLY', 'MAGAZINES & FRAGS RESTOCKED', 'money');
     G.sound.money();
   } else if (act === 'silencer') {
+    if (getWeaponAttachments().includes('silencer')) { notify('TACTICAL', 'SUPPRESSOR ALREADY EQUIPPED'); return; }
     if (state.cash < 250) { notify('SUPPLY', 'NEED $250 FOR SUPPRESSOR', 'danger'); return; }
     state.cash -= 250;
-    if (player.attachments.indexOf('silencer') === -1) player.attachments.push('silencer');
+    equipAcquiredAttachment('silencer');
+    applyWeaponViewCustomization();
     notify('TACTICAL', 'SUPPRESSOR MOUNTED', 'money');
     G.sound.money();
   } else if (act.startsWith('role_')) {
@@ -12827,14 +12933,47 @@ function interact() {
   }
 }
 
+let closeCharacterCustomizer = null;
+function hideCharacterModal() {
+  if (closeCharacterCustomizer) closeCharacterCustomizer();
+  else if ($('char-modal')) $('char-modal').classList.add('hidden');
+}
+
 function wireCharacterModal() {
   const modal = $('char-modal');
   if (!modal) return;
   const O = KC.CHAR_OPTIONS;
   const cfg = KC.charConfig;
-  const preview = $('char-preview-canvas');
+  const canvas = $('char-preview-canvas');
+  const weaponSelect = $('custom-weapon');
+  const finishSelect = $('custom-finish');
+  const attachmentInputs = Array.from($('custom-attachments').querySelectorAll('input'));
+  let tab = 'appearance';
+  let previewRenderer = null;
+  let previewScene = null;
+  let previewCamera = null;
+  let previewRig = null;
+  let previewAngle = 0.3;
+  let returnFocus = null;
+  let dragX = null;
 
-  const syncUI = () => {
+  const selectedWeapon = () => Number(weaponSelect.value) || 0;
+  const renderPreview = () => {
+    if (previewRenderer && previewScene && previewCamera) previewRenderer.render(previewScene, previewCamera);
+  };
+  const updatePreview = () => {
+    if (!previewScene) return;
+    if (previewRig) {
+      previewScene.remove(previewRig.group);
+      KC.disposeCharacterRig(previewRig);
+    }
+    previewRig = KC.buildCustomPersonMesh(cfg, { military: G.gameMode === 'bf', preview: true, defaultAttachments: player.attachments });
+    previewRig.group.rotation.y = previewAngle;
+    previewScene.add(previewRig.group);
+    KC.applyCharacterPose(previewRig, { weaponIndex: selectedWeapon(), aiming: tab === 'weapons', hasWeapon: tab === 'weapons' });
+    renderPreview();
+  };
+  const syncAppearance = () => {
     if ($('char-callsign')) $('char-callsign').value = cfg.callsign || 'OUTLAW_26';
     if ($('char-skin-val')) $('char-skin-val').textContent = (O.skins[cfg.skinIdx] || O.skins[0]).name;
     if ($('char-hair-val')) $('char-hair-val').textContent = (O.hairStyles.find((h) => h.id === cfg.hairStyle) || O.hairStyles[0]).label;
@@ -12844,32 +12983,157 @@ function wireCharacterModal() {
     if ($('char-accent-val')) $('char-accent-val').textContent = (O.accentColors[cfg.accentColorIdx] || O.accentColors[0]).name;
     if ($('char-pants-val')) $('char-pants-val').textContent = (O.pantsColors[cfg.pantsColorIdx] || O.pantsColors[0]).name;
     if ($('char-acc-val')) $('char-acc-val').textContent = (O.accessories.find((a) => a.id === cfg.accessory) || O.accessories[0]).label;
-    KC.drawCharPreviewCanvas(preview, cfg);
+    $('char-camo-val').textContent = (O.militaryPatterns.find(item => item.id === cfg.militaryPattern) || O.militaryPatterns[0]).label;
+    $('military-pattern-row').classList.toggle('hidden', G.gameMode !== 'bf');
+    $('char-preview-tag').textContent = cfg.callsign || 'OUTLAW_26';
+  };
+  const syncWeapon = () => {
+    const index = selectedWeapon();
+    const config = KC.getWeaponCustomization(cfg, G.gameMode, index);
+    const attachments = config.attachments === null ? player.attachments : config.attachments;
+    const isRpg = G.gameMode === 'bf' && index === 4;
+    finishSelect.value = config.finish;
+    for (const input of attachmentInputs) {
+      input.checked = attachments.includes(input.value);
+      input.disabled = isRpg;
+    }
+    $('custom-weapon-help').textContent = isRpg
+      ? 'The RPG supports finishes but not attachments.'
+      : config.attachments === null
+        ? 'Class or collected attachments apply until you customize this weapon.'
+        : 'Attachments are free and saved separately for this weapon.';
+    if (!isRpg && index === 3) $('custom-weapon-help').textContent += ' The sniper rifle has a built-in scope.';
+  };
+  const saveAppearance = () => {
+    syncAppearance();
     KC.saveCharConfig(cfg);
     rebuildPlayerRig();
+    updatePreview();
   };
 
   const cycleIdx = (key, len, dir) => {
-    cfg[key] = (cfg[key] + dir + len) % len;
+    cfg[key] = ((Number.isInteger(cfg[key]) ? cfg[key] : 0) + dir + len) % len;
     G.sound.ui();
-    syncUI();
+    saveAppearance();
   };
   const cycleId = (key, arr, dir) => {
     const idx = Math.max(0, arr.findIndex((x) => x.id === cfg[key]));
     cfg[key] = arr[(idx + dir + arr.length) % arr.length].id;
     G.sound.ui();
-    syncUI();
+    saveAppearance();
   };
 
   const bindBtn = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
-  bindBtn('open-char-btn', () => { modal.classList.remove('hidden'); syncUI(); G.sound.ui(); });
-  bindBtn('pause-char-btn', () => { modal.classList.remove('hidden'); syncUI(); G.sound.ui(); });
-  bindBtn('close-char-btn', () => { modal.classList.add('hidden'); G.sound.ui(); });
+  const setTab = (next) => {
+    tab = next;
+    for (const button of modal.querySelectorAll('[data-custom-tab]')) {
+      const active = button.dataset.customTab === tab;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    for (const name of ['appearance', 'weapons', 'tag']) $('custom-' + name).classList.toggle('hidden', name !== tab);
+    $('char-random-btn').classList.toggle('hidden', tab !== 'appearance');
+    updatePreview();
+  };
+  const open = () => {
+    returnFocus = document.activeElement;
+    modal.classList.remove('hidden');
+    weaponSelect.replaceChildren();
+    (G.gameMode === 'bf' ? BF_WEAPONS : WEAPONS).forEach((weapon, index) => {
+      weaponSelect.add(new Option(weapon.name, String(index)));
+    });
+    weaponSelect.value = String(Math.min(state.weapon, weaponSelect.options.length - 1));
+    syncAppearance();
+    syncWeapon();
+    try {
+      previewRenderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true });
+      previewRenderer.setPixelRatio(1);
+      previewRenderer.setSize(220, 280, false);
+      previewScene = new THREE.Scene();
+      previewCamera = new THREE.PerspectiveCamera(36, 220 / 280, 0.1, 20);
+      previewCamera.position.set(1.7, 1.45, -3.8);
+      previewCamera.lookAt(0, 0.95, 0);
+      previewScene.add(new THREE.AmbientLight(0xffffff, 0.8));
+      const light = new THREE.DirectionalLight(0xffffff, 1.1);
+      light.position.set(-2, 4, -3);
+      previewScene.add(light);
+    } catch (error) {
+      console.error('Unable to initialize the character preview:', error);
+      notify('CUSTOMIZE', '3D PREVIEW UNAVAILABLE', 'danger');
+      if (previewRenderer) previewRenderer.dispose();
+      previewRenderer = null;
+      previewScene = null;
+      previewCamera = null;
+    }
+    setTab('appearance');
+    menuFocusScreen = null;
+    focusMenuDefault(modal);
+    G.sound.ui();
+  };
+  closeCharacterCustomizer = () => {
+    modal.classList.add('hidden');
+    if (previewRig) KC.disposeCharacterRig(previewRig);
+    previewRig = null;
+    if (previewRenderer) {
+      previewRenderer.dispose();
+    }
+    previewRenderer = null;
+    previewScene = null;
+    previewCamera = null;
+    dragX = null;
+    if (returnFocus && returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+    returnFocus = null;
+    menuFocusScreen = null;
+  };
+  bindBtn('open-char-btn', open);
+  bindBtn('pause-char-btn', open);
+  bindBtn('close-char-btn', () => { hideCharacterModal(); G.sound.ui(); });
+  modal.querySelectorAll('[data-custom-tab]').forEach(button => button.addEventListener('click', () => {
+    setTab(button.dataset.customTab);
+    G.sound.ui();
+  }));
+  KC.WEAPON_FINISHES.forEach(finish => finishSelect.add(new Option(finish.label, finish.id)));
+  weaponSelect.addEventListener('change', () => { syncWeapon(); updatePreview(); });
+  finishSelect.addEventListener('change', () => {
+    const config = KC.getWeaponCustomization(cfg, G.gameMode, selectedWeapon());
+    saveWeaponCustomization(selectedWeapon(), { ...config, finish: finishSelect.value });
+    syncWeapon();
+    updatePreview();
+  });
+  for (const input of attachmentInputs) input.addEventListener('change', () => {
+    const config = KC.getWeaponCustomization(cfg, G.gameMode, selectedWeapon());
+    const attachments = attachmentInputs.filter(item => item.checked).map(item => item.value);
+    saveWeaponCustomization(selectedWeapon(), { ...config, attachments });
+    syncWeapon();
+    updatePreview();
+  });
+  bindBtn('custom-weapon-reset', () => {
+    saveWeaponCustomization(selectedWeapon(), { finish: 'default', attachments: null });
+    syncWeapon();
+    updatePreview();
+    G.sound.ui();
+  });
+  const rotatePreview = (amount) => {
+    previewAngle += amount;
+    if (previewRig) previewRig.group.rotation.y = previewAngle;
+    renderPreview();
+  };
+  bindBtn('char-rotate-left', () => rotatePreview(-0.3));
+  bindBtn('char-rotate-right', () => rotatePreview(0.3));
+  canvas.addEventListener('pointerdown', event => { dragX = event.clientX; canvas.setPointerCapture(event.pointerId); });
+  canvas.addEventListener('pointermove', event => {
+    if (dragX === null) return;
+    rotatePreview((event.clientX - dragX) * 0.01);
+    dragX = event.clientX;
+  });
+  canvas.addEventListener('pointerup', () => { dragX = null; });
+  canvas.addEventListener('pointercancel', () => { dragX = null; });
 
   if ($('char-callsign')) {
     $('char-callsign').addEventListener('input', (e) => {
-      cfg.callsign = (e.target.value || 'OUTLAW_26').toUpperCase().slice(0, 14);
-      KC.drawCharPreviewCanvas(preview, cfg);
+      e.target.value = e.target.value.toUpperCase().slice(0, 14);
+      cfg.callsign = e.target.value.trim() || 'OUTLAW_26';
+      $('char-preview-tag').textContent = cfg.callsign;
       KC.saveCharConfig(cfg);
     });
   }
@@ -12890,6 +13154,8 @@ function wireCharacterModal() {
   bindBtn('pants-next', () => cycleIdx('pantsColorIdx', O.pantsColors.length, 1));
   bindBtn('acc-prev', () => cycleId('accessory', O.accessories, -1));
   bindBtn('acc-next', () => cycleId('accessory', O.accessories, 1));
+  bindBtn('camo-prev', () => cycleId('militaryPattern', O.militaryPatterns, -1));
+  bindBtn('camo-next', () => cycleId('militaryPattern', O.militaryPatterns, 1));
 
   bindBtn('char-random-btn', () => {
     cfg.skinIdx = KC.randInt(0, O.skins.length - 1);
@@ -12900,11 +13166,10 @@ function wireCharacterModal() {
     cfg.accentColorIdx = KC.randInt(0, O.accentColors.length - 1);
     cfg.pantsColorIdx = KC.randInt(0, O.pantsColors.length - 1);
     cfg.accessory = KC.pick(O.accessories).id;
+    cfg.militaryPattern = KC.pick(O.militaryPatterns).id;
     G.sound.ui();
-    syncUI();
+    saveAppearance();
   });
-
-  syncUI();
 }
 
 function wireSessionModal() {
@@ -13810,6 +14075,7 @@ function loop() {
         weaponLowered: state.weaponLowered,
         meleeSwing: state.meleeTimer > 0 ? Math.sin((1 - state.meleeTimer / 0.6) * Math.PI) : 0,
         weaponIndex: state.weapon,
+        defaultAttachments: player.attachments,
         flashlightOn: player.flashlightOn,
         inCar: !!activeVehicle,
         team: PLAYER_TEAM,
@@ -14165,6 +14431,7 @@ window.POLYGONE = {
   toggleFlashlight,
   toggleVisionMode,
   registerVisionCharacter,
+  disposeVisionCharacter,
   toggleCameraMode,
   updateStanceHold,
   resetStanceHold,

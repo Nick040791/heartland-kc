@@ -25,6 +25,8 @@
       { id: 'cowboy', label: 'MIDWEST HAT' },
       { id: 'afro', label: 'CROWN CURLS' },
       { id: 'visor', label: 'NEON VISOR' },
+      { id: 'mohawk', label: 'MOHAWK' },
+      { id: 'long', label: 'LONG HAIR' },
       { id: 'none', label: 'SHAVED / BALD' }
     ],
     hairColors: [
@@ -42,6 +44,8 @@
       { id: 'kc_jersey', label: '#15 JERSEY' },
       { id: 'tactical', label: 'TACTICAL VEST' },
       { id: 'suit', label: 'EXEC SUIT' },
+      { id: 'field_jacket', label: 'FIELD JACKET' },
+      { id: 'utility_vest', label: 'UTILITY VEST' },
       { id: 'street_tee', label: 'BLOCKY TEE' }
     ],
     shirtColors: [
@@ -70,6 +74,11 @@
       { name: 'OLIVE DRAB', hex: 0x333d2e, css: '#333d2e' },
       { name: 'TRACK WHITE', hex: 0xc8c3ba, css: '#c8c3ba' }
     ],
+    militaryPatterns: [
+      { id: 'woodland', label: 'WOODLAND', colors: ['#3c4d34', '#273421', '#545d3c', '#1e241b'], armor: 0x2c3627 },
+      { id: 'desert', label: 'DESERT', colors: ['#a28b64', '#77684c', '#c4ae80', '#655a47'], armor: 0x75684f },
+      { id: 'urban', label: 'URBAN', colors: ['#606a70', '#394148', '#858e8e', '#252e35'], armor: 0x3e484d }
+    ],
     accessories: [
       { id: 'shades', label: 'DARK SHADES' },
       { id: 'chain', label: 'GOLD CHAIN' },
@@ -88,7 +97,28 @@
     shirtColorIdx: 0,
     accentColorIdx: 0,
     pantsColorIdx: 0,
-    accessory: 'shades'
+    accessory: 'shades',
+    militaryPattern: 'woodland',
+    weaponLoadouts: {}
+  };
+
+  KC.WEAPON_FINISHES = [
+    { id: 'default', label: 'FACTORY', color: null },
+    { id: 'black', label: 'CARBON', color: 0x252b2b },
+    { id: 'tan', label: 'DESERT TAN', color: 0xa38b64 },
+    { id: 'olive', label: 'FIELD OLIVE', color: 0x566348 },
+    { id: 'steel', label: 'STEEL', color: 0x929da2 }
+  ];
+  KC.WEAPON_ATTACHMENTS = ['scope', 'grip', 'silencer', 'extmag'];
+  KC.getWeaponCustomization = function (cfg, mode, index) {
+    const validSlot = (mode === 'gtb' && Number.isInteger(index) && index >= 0 && index < 4)
+      || (mode === 'bf' && Number.isInteger(index) && index >= 0 && index < 5);
+    const raw = validSlot && cfg && cfg.weaponLoadouts && cfg.weaponLoadouts[mode] && cfg.weaponLoadouts[mode][index];
+    const finish = raw && KC.WEAPON_FINISHES.some(item => item.id === raw.finish) ? raw.finish : 'default';
+    const attachments = raw && Array.isArray(raw.attachments)
+      ? KC.WEAPON_ATTACHMENTS.filter(item => raw.attachments.includes(item))
+      : null;
+    return { finish, attachments: mode === 'bf' && index === 4 ? [] : attachments };
   };
 
   KC.loadCharConfig = function () {
@@ -99,16 +129,23 @@
       const raw = localStorage.getItem('polygone_char') || localStorage.getItem('heartland26_char');
       if (raw) {
         const parsed = JSON.parse(raw);
-        return { ...DEFAULT_CHAR, ...parsed };
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const weaponLoadouts = parsed.weaponLoadouts;
+          return {
+            ...DEFAULT_CHAR, ...parsed,
+            weaponLoadouts: weaponLoadouts && typeof weaponLoadouts === 'object' && !Array.isArray(weaponLoadouts) ? weaponLoadouts : {}
+          };
+        }
+        console.warn('Invalid saved character configuration; using defaults.');
       }
-    } catch (e) {}
-    return { ...DEFAULT_CHAR };
+    } catch (e) { console.warn('Unable to load character configuration:', e); }
+    return { ...DEFAULT_CHAR, weaponLoadouts: {} };
   };
 
   KC.saveCharConfig = function (cfg) {
     try {
       localStorage.setItem('polygone_char', JSON.stringify(cfg));
-    } catch (e) {}
+    } catch (e) { console.warn('Unable to save character configuration:', e); }
   };
 
   KC.charConfig = KC.loadCharConfig();
@@ -141,17 +178,19 @@
     upperBody.add(chestGroup);
 
     const isMilitary = !!opts.military;
+    const pattern = O.militaryPatterns.find(item => item.id === cfg.militaryPattern) || O.militaryPatterns[0];
+    if (!KC._playerCamoTextures) KC._playerCamoTextures = {};
     const camoTex = (isMilitary && KC.makeCamoTexture)
-      ? (KC._playerCamoTex || (KC._playerCamoTex = KC.makeCamoTexture(['#3c4d34', '#273421', '#545d3c', '#1e241b'])))
+      ? (KC._playerCamoTextures[pattern.id] || (KC._playerCamoTextures[pattern.id] = KC.makeCamoTexture(pattern.colors)))
       : null;
 
     const skinMat = new THREE.MeshStandardMaterial({ color: skinHex, roughness: 0.85, flatShading: true });
     const shirtMat = new THREE.MeshStandardMaterial({ color: isMilitary ? 0xffffff : shirtHex, map: camoTex, roughness: 0.86, flatShading: true });
-    const accentMat = new THREE.MeshStandardMaterial({ color: isMilitary ? 0x3b4534 : accentHex, roughness: 0.62, metalness: 0.22, flatShading: true });
+    const accentMat = new THREE.MeshStandardMaterial({ color: isMilitary ? pattern.armor : accentHex, roughness: 0.62, metalness: 0.22, flatShading: true });
     const pantsMat = new THREE.MeshStandardMaterial({ color: isMilitary ? 0xd8d8d8 : pantsHex, map: camoTex, roughness: 0.9, flatShading: true });
     const hairMat = new THREE.MeshStandardMaterial({ color: hairHex, roughness: 0.85, flatShading: true });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x16181f, roughness: 0.65, metalness: 0.28, flatShading: true });
-    const armorMat = new THREE.MeshStandardMaterial({ color: isMilitary ? 0x2c3627 : 0x1d2028, roughness: 0.78, metalness: 0.18, flatShading: true });
+    const armorMat = new THREE.MeshStandardMaterial({ color: isMilitary ? pattern.armor : 0x1d2028, roughness: 0.78, metalness: 0.18, flatShading: true });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x5c6470, roughness: 0.38, metalness: 0.62, flatShading: true });
     const goldChainMat = new THREE.MeshStandardMaterial({ color: 0xffc44d, roughness: 0.28, metalness: 0.85 });
 
@@ -234,6 +273,15 @@
       const tie = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.42, 0.045), accentMat);
       tie.position.set(0, 0.40, -0.19);
       chestGroup.add(lapel, tie);
+    } else if (cfg.outfit === 'field_jacket' || cfg.outfit === 'utility_vest') {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.46, 0.07), cfg.outfit === 'field_jacket' ? shirtMat : armorMat);
+      panel.position.set(0, 0.39, -0.17);
+      chestGroup.add(panel);
+      for (const x of [-0.12, 0.12]) {
+        const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.045), accentMat);
+        pocket.position.set(x, 0.28, -0.22);
+        chestGroup.add(pocket);
+      }
     }
 
     /* Sculpted Hips (relative to lowerBody at y=0.75) */
@@ -274,7 +322,7 @@
 
     /* Hair / Hat / Ballistic FAST Helmet */
     if (isMilitary) {
-      const helmMat = new THREE.MeshStandardMaterial({ color: 0x2a3526, roughness: 0.72, metalness: 0.18, flatShading: true });
+      const helmMat = new THREE.MeshStandardMaterial({ color: pattern.armor, roughness: 0.72, metalness: 0.18, flatShading: true });
       const visorMat = new THREE.MeshStandardMaterial({ color: 0x101820, roughness: 0.18, metalness: 0.85, flatShading: true });
       /* Sculpted Rounded FAST/MICH Ballistic Helmet Dome */
       const dome = new THREE.Mesh(new THREE.SphereGeometry(0.195, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.60), helmMat);
@@ -344,6 +392,16 @@
       const visor = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.04, 0.16), accentMat);
       visor.position.set(0, 0.28, -0.20);
       headPivot.add(band, visor);
+    } else if (cfg.hairStyle === 'mohawk') {
+      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.18, 0.29), hairMat);
+      crest.position.set(0, 0.40, 0.01);
+      headPivot.add(crest);
+    } else if (cfg.hairStyle === 'long') {
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.12, 7), hairMat);
+      top.position.set(0, 0.34, 0);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.10), hairMat);
+      back.position.set(0, 0.16, 0.13);
+      headPivot.add(top, back);
     }
 
     /* Accessories */
@@ -576,6 +634,43 @@
     rpgMesh.visible = false;
     weaponAnchor.add(rpgMesh);
 
+    const weaponMeshes = [pistolMesh, rifleMesh, isMilitary ? akMesh : shotgunMesh, sniperMesh, rpgMesh];
+    const muzzlePositions = [-0.25, -0.75, isMilitary ? -0.81 : -0.78, -0.93, -0.76];
+    weaponMeshes.forEach((weapon, index) => {
+      const customization = KC.getWeaponCustomization(cfg, isMilitary ? 'bf' : 'gtb', index);
+      const finish = KC.WEAPON_FINISHES.find(item => item.id === customization.finish);
+      if (finish && finish.color !== null) {
+        weapon.traverse(object => {
+          if (!object.isMesh || !object.material || !object.material.color) return;
+          object.material = object.material.clone();
+          object.material.color.setHex(finish.color);
+        });
+      }
+      const attachments = customization.attachments === null ? (opts.defaultAttachments || []) : customization.attachments;
+      if (attachments.includes('silencer')) {
+        const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.19, 6), darkMat);
+        suppressor.rotation.x = Math.PI / 2;
+        suppressor.position.set(0, 0.025, muzzlePositions[index] - 0.08);
+        weapon.add(suppressor);
+      }
+      if (attachments.includes('scope') && index !== 3) {
+        const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.15, 6), darkMat);
+        scope.rotation.x = Math.PI / 2;
+        scope.position.set(0, 0.12, -0.12);
+        weapon.add(scope);
+      }
+      if (attachments.includes('grip')) {
+        const foregrip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.05), darkMat);
+        foregrip.position.set(0, -0.08, -0.39);
+        weapon.add(foregrip);
+      }
+      if (attachments.includes('extmag')) {
+        const extended = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.06), darkMat);
+        extended.position.set(0, -0.18, index === 0 ? -0.02 : -0.18);
+        weapon.add(extended);
+      }
+    });
+
     /* 3rd-Person Muzzle Flash Sprite right at barrel tip */
     const flashTex = KC.makeGlowTexture ? KC.makeGlowTexture(0.35) : null;
     const muzzleFlash3P = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -664,17 +759,37 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = speaking ? '#57e6c2' : '#f2e8d5';
-        const label = (speaking ? '🔊 ' : '') + (name || 'RUNNER').slice(0, 12) + (dist > 0 ? ' · ' + Math.round(dist) + 'm' : '');
-        ctx.fillText(label, 128, 31);
+        const label = (speaking ? '🔊 ' : '') + String(name || 'RUNNER').slice(0, 14) + (dist > 0 ? ' · ' + Math.round(dist) + 'm' : '');
+        ctx.fillText(label, 128, 31, 205);
         tagSprite.material.map.needsUpdate = true;
       }
     };
 
     if (opts.showNametag) rig.updateNametag(cfg.callsign || 'RUNNER', false, 0);
-    if (window.POLYGONE && window.POLYGONE.registerVisionCharacter) {
+    if (!opts.preview && window.POLYGONE && window.POLYGONE.registerVisionCharacter) {
       window.POLYGONE.registerVisionCharacter(group);
     }
     return rig;
+  };
+
+  KC.disposeCharacterRig = function (rig) {
+    if (!rig || !rig.group) return;
+    if (window.POLYGONE && window.POLYGONE.disposeVisionCharacter) window.POLYGONE.disposeVisionCharacter(rig.group);
+    const disposed = new Set();
+    rig.group.traverse(object => {
+      if (object.geometry && !disposed.has(object.geometry)) {
+        disposed.add(object.geometry);
+        object.geometry.dispose();
+      }
+      const materials = object.material ? (Array.isArray(object.material) ? object.material : [object.material]) : [];
+      for (const material of materials) {
+        if (!material || disposed.has(material)) continue;
+        disposed.add(material);
+        material.dispose();
+      }
+    });
+    if (rig.tagSprite && rig.tagSprite.material.map) rig.tagSprite.material.map.dispose();
+    if (rig.muzzleFlash3P && rig.muzzleFlash3P.material.map) rig.muzzleFlash3P.material.map.dispose();
   };
 
   /* Procedural 3rd-Person Animation Engine for Player & Multiplayer Peers */
@@ -1918,7 +2033,10 @@
 
     _clearRemotePeers() {
       for (const peer of this.peers.values()) {
-        if (peer.rig && peer.rig.group) this.scene.remove(peer.rig.group);
+        if (peer.rig && peer.rig.group) {
+          this.scene.remove(peer.rig.group);
+          KC.disposeCharacterRig(peer.rig);
+        }
       }
       this.peers.clear();
     }
@@ -2124,7 +2242,9 @@
         if (!peer) {
           const cfg = msg.char || DEFAULT_CHAR;
           const military = msg.gameMode === 'bf' || (!msg.gameMode && this.session && this.session.mode === 'bf');
-          const rig = KC.buildCustomPersonMesh(cfg, { showNametag: true, military });
+          const defaultAttachments = Array.isArray(msg.defaultAttachments)
+            ? KC.WEAPON_ATTACHMENTS.filter(item => msg.defaultAttachments.includes(item)) : [];
+          const rig = KC.buildCustomPersonMesh(cfg, { showNametag: true, military, defaultAttachments });
           rig.group.position.set(msg.x || 0, msg.y || 0.14, msg.z || 0);
           this.scene.add(rig.group);
           peer = {
@@ -2153,6 +2273,7 @@
             reloadProgress: KC.clamp(Number(msg.reloadProgress) || 0, 0, 1),
             fireTimer: 0,
             military: !!military,
+            defaultAttachments,
             weaponLowered: !!msg.weaponLowered,
             meleeSwing: KC.clamp(Number(msg.meleeSwing) || 0, 0, 1),
             weaponIndex: msg.weaponIndex || 0,
@@ -2199,11 +2320,16 @@
             peer.speaking = !!msg.speaking;
           }
           const military = msg.gameMode ? msg.gameMode === 'bf' : peer.military;
-          if ((msg.char && JSON.stringify(msg.char) !== JSON.stringify(peer.char)) || military !== peer.military) {
+          const defaultAttachments = Array.isArray(msg.defaultAttachments)
+            ? KC.WEAPON_ATTACHMENTS.filter(item => msg.defaultAttachments.includes(item)) : peer.defaultAttachments;
+          if ((msg.char && JSON.stringify(msg.char) !== JSON.stringify(peer.char)) || military !== peer.military
+              || JSON.stringify(defaultAttachments) !== JSON.stringify(peer.defaultAttachments)) {
             if (msg.char) peer.char = msg.char;
             peer.military = military;
+            peer.defaultAttachments = defaultAttachments;
             this.scene.remove(peer.rig.group);
-            peer.rig = KC.buildCustomPersonMesh(peer.char, { showNametag: true, military });
+            KC.disposeCharacterRig(peer.rig);
+            peer.rig = KC.buildCustomPersonMesh(peer.char, { showNametag: true, military, defaultAttachments });
             this.scene.add(peer.rig.group);
           }
         }
@@ -2232,7 +2358,10 @@
     _removePeer(id) {
       const peer = this.peers.get(id);
       if (!peer) return;
-      if (peer.rig && peer.rig.group) this.scene.remove(peer.rig.group);
+      if (peer.rig && peer.rig.group) {
+        this.scene.remove(peer.rig.group);
+        KC.disposeCharacterRig(peer.rig);
+      }
       this.peers.delete(id);
       this._notify('SESSION', (peer.char.callsign || 'PLAYER') + ' LEFT THE SESSION');
       if (this.sessionHost) this._publishSession();
@@ -2364,6 +2493,7 @@
           weaponLowered: !!localState.weaponLowered,
           meleeSwing: localState.meleeSwing || 0,
           weaponIndex: localState.weaponIndex || 0,
+          defaultAttachments: localState.defaultAttachments || [],
           flashlightOn: !!localState.flashlightOn,
           inCar: !!localState.inCar,
           team: localState.team || 'blue',

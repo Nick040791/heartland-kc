@@ -424,8 +424,17 @@ class SoundEngine {
     this._noise(0.4, 3400, 0.09, 'highpass', 0.04, 0.7, 0.25);
   }
 
-  shoot(kind = 'pistol') {
+  shoot(kind = 'pistol', suppressed = false) {
     if (!this.ctx) return;
+    if (suppressed) {
+      if (kind === 'shotgun') this._lastReloadSample = null;
+      else if (kind === 'rifle') this._lastReloadSample = 'reloadRifle';
+      else if (kind === 'pistol') this._lastReloadSample = 'reloadPistol';
+      this._noise(0.055, 650, 0.1, 'lowpass', 0, 1, 0.1);
+      this._tone(115, 0.06, 'triangle', 0.06, 55, 0);
+      this._shellCasing(0.06);
+      return;
+    }
     const pitchVar = 0.96 + Math.random() * 0.08;
     if (kind === 'shotgun') {
       this._lastReloadSample = null;
