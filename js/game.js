@@ -9,7 +9,7 @@
    - Weather System (Clear, Rain, Thunderstorm, Fog, Snow)
    - 1st Person & 3rd Person Camera (On-Foot & Vehicle)
    - Slower, Weightier 1st-Person Walking & Weapon Sway Animation
-   - Shooter Movements: Crouch, Tactical Slide, Lean L/R, ADS Aim, Variable Zoom
+   - Shooter Movements: Crouch, Prone, Tactical Slide, Obstacle Vault, Lean L/R, ADS Aim, Variable Zoom
    - OBB Vehicle & Prop Collisions + Destructible Hydrants/Lamps/Benches
    - Smart NPC Sidewalk/Corner Navigation, Traffic Awareness & Whisker Pathing
    - Full XInput Gamepad Controller Support + Haptic Rumble
@@ -509,7 +509,7 @@ const DEFAULT_CONTROL_BINDINGS = {
   moveBackward: { label: 'Move backward', category: 'MOVEMENT', key: 'KeyS', pad: { kind: 'axis', index: 1, direction: 1 } },
   moveLeft: { label: 'Move left', category: 'MOVEMENT', key: 'KeyA', pad: { kind: 'axis', index: 0, direction: -1 } },
   moveRight: { label: 'Move right', category: 'MOVEMENT', key: 'KeyD', pad: { kind: 'axis', index: 0, direction: 1 } },
-  jump: { label: 'Jump / handbrake', category: 'MOVEMENT', key: 'Space', pad: { kind: 'button', index: 0 } },
+  jump: { label: 'Jump / Vault / handbrake', category: 'MOVEMENT', key: 'Space', pad: { kind: 'button', index: 0 } },
   sprint: { label: 'Sprint / boost', category: 'MOVEMENT', key: 'ShiftLeft', pad: { kind: 'button', index: 10 } },
   crouch: { label: 'Crouch · Hold = Prone', category: 'MOVEMENT', key: 'KeyC', pad: { kind: 'button', index: 1 } },
   leanLeft: { label: 'Lean left', category: 'MOVEMENT', key: 'KeyQ', pad: { kind: 'button', index: 4 } },
@@ -860,7 +860,8 @@ const player = {
   prevYaw: -2.35,
   turnRate: 0,
   strafeAngle: 0,
-  landingImpact: 0
+  landingImpact: 0,
+  vaultTimer: 0
 };
 
 /* ============================================================
@@ -4396,13 +4397,17 @@ function collidesCircle(x, z, r, ignoreCars = false, ignoreCarObj = null) {
   return false;
 }
 
-/* Smoothly push a circle out of static colliders AND vehicle OBBs */
-function resolveCircleWorld(x, z, r, includeCars = true, ignoreCarObj = null) {
+/* Smoothly push a circle out of static colliders AND vehicle OBBs.
+   When `feetY` is supplied, static colliders whose top edge sits below
+   feetY + clearSlack stop pushing — the body passes over their top edge
+   (jump/vault clearance). Callers without feetY keep the old solid-XZ block. */
+function resolveCircleWorld(x, z, r, includeCars = true, ignoreCarObj = null, feetY = null, clearSlack = 0.3) {
   let hitNormalX = 0, hitNormalZ = 0, didHit = false;
   const nearby = city ? city.getNearbyColliders(x, z, r + 3) : [];
   for (let i = 0; i < nearby.length; i++) {
     const c = nearby[i];
     if (!c.active) continue;
+    if (feetY !== null && feetY >= c.h - clearSlack) continue; /* feet near/above the top edge → vault/jump over */
     const nx = clamp(x, c.minX, c.maxX);
     const nz = clamp(z, c.minZ, c.maxZ);
     let dx = x - nx, dz = z - nz;
@@ -4444,6 +4449,34 @@ function resolveCircleWorld(x, z, r, includeCars = true, ignoreCarObj = null) {
   x = clamp(x, -KC.WORLD_LIMIT + r, KC.WORLD_LIMIT - r);
   z = clamp(z, -KC.WORLD_LIMIT + r, KC.WORLD_LIMIT - r);
   return { x, z, didHit, hitNormalX, hitNormalZ };
+}
+
+/* Find a vaultable obstacle blocking the player's near-front path.
+   Qualifies when the obstacle's top edge is BELOW shoulder height:
+   too short to fully block (rel < 0.5 → normal hop clears it) through
+   waist/shoulder band (0.5..1.5). Anything taller cannot be vaulted.
+   Returns { dirX, dirZ } aimed straight across the obstacle's near face. */
+function findVaultObstacle(forwardX, forwardZ) {
+  if (!city || !city.getNearbyColliders || player.slideTimer > 0 || player.prone || player.climbing) return null;
+  const feetY = player.pos.y, px = player.pos.x, pz = player.pos.z;
+  const reach = player.radius + 0.42;
+  const nearby = city.getNearbyColliders(px, pz, player.radius + 1.2);
+  let best = null;
+  for (let i = 0; i < nearby.length; i++) {
+    const c = nearby[i];
+    if (!c.active) continue;
+    const rel = c.h - feetY;
+    if (rel < 0.5 || rel > 1.5) continue;
+    const cx = clamp(px, c.minX, c.maxX), cz = clamp(pz, c.minZ, c.maxZ);
+    let dx = px - cx, dz = pz - cz; /* from the obstacle's near face toward the player */
+    let d = Math.sqrt(dx * dx + dz * dz);
+    if (d < 0.0001) { /* standing over/inside the footprint → carry along the facing line */
+      dx = -forwardX; dz = -forwardZ; d = 1;
+    } else if (d > reach) continue; /* obstacle face too far away to vault */
+    if ((dx / d) * forwardX + (dz / d) * forwardZ < 0.2) continue; /* face not in front of the player */
+    if (!best || c.h < best.h) best = { dirX: -dx / d, dirZ: -dz / d }; /* lowest qualifying obstacle wins */
+  }
+  return best;
 }
 
 /* Destructible street furniture hit check for cars */
@@ -10716,6 +10749,8 @@ function updatePlayer(dt) {
     const slideSpd = 8.8 * clamp(player.slideTimer / 0.62, 0.3, 1);
     player.vel.x = player.slideDir.x * slideSpd;
     player.vel.z = player.slideDir.z * slideSpd;
+  } else if (player.vaultTimer > 0) {
+    /* Vault commitment: horizontal carry velocity holds until the obstacle is cleared */
   } else {
     let baseSpeed = 4.6;
     if (sprint) baseSpeed = 7.8;
@@ -10771,10 +10806,10 @@ function updatePlayer(dt) {
       player.climbing = null;
     }
   } else {
-    /* Move & resolve against buildings, props, AND vehicle OBBs */
+    /* Move & resolve against buildings, props, AND vehicle OBBs (feet-clearance lets jump/vault pass over low tops) */
     const desiredX = player.pos.x + player.vel.x * dt;
     const desiredZ = player.pos.z + player.vel.z * dt;
-    const resolved = resolveCircleWorld(desiredX, desiredZ, player.radius, true, null);
+    const resolved = resolveCircleWorld(desiredX, desiredZ, player.radius, true, null, player.pos.y, player.vaultTimer > 0 ? 0.55 : 0.3);
     player.pos.x = resolved.x;
     player.pos.z = resolved.z;
     if ((isControlDown('jump') || gamepadState.jump) && player.onGround) {
@@ -10783,9 +10818,22 @@ function updatePlayer(dt) {
         player.prone = false;
         player.slideTimer = 0;
       } else {
-        player.vy = 5.4;
-        player.onGround = false;
-        G.sound.footstep();
+        const vault = findVaultObstacle(forward.x, forward.z);
+        if (vault) {
+          /* Vault: strong up-and-over impulse carried straight across the low obstacle's near face */
+          player.vy = 7.0;
+          player.onGround = false;
+          player.vaultTimer = 0.62;
+          const carry = Math.max(Math.hypot(player.vel.x, player.vel.z), 6.5);
+          player.vel.x = vault.dirX * carry;
+          player.vel.z = vault.dirZ * carry;
+          G.sound.footstep(true);
+          triggerGamepadRumble(0.22, 90);
+        } else {
+          player.vy = 5.4;
+          player.onGround = false;
+          G.sound.footstep();
+        }
       }
     }
     const previousY = player.pos.y;
@@ -10803,6 +10851,7 @@ function updatePlayer(dt) {
       player.pos.y = floorY;
       player.vy = 0;
       player.onGround = true;
+      player.vaultTimer = 0;
       if (!wasOnGround && prevVy < -1.8) {
         player.landingImpact = clamp(Math.abs(prevVy) / 7.5, 0.25, 1.0);
         G.sound.footstep();
@@ -10812,6 +10861,7 @@ function updatePlayer(dt) {
     }
   }
   player.landingImpact = (player.landingImpact || 0) * Math.exp(-dt * 9);
+  player.vaultTimer = Math.max(0, (player.vaultTimer || 0) - dt);
 
   /* Track turn rate & local strafe angle for 3rd-person torso lean and leg steering */
   const rawYawDelta = player.yaw - (player.prevYaw ?? player.yaw);
@@ -10854,6 +10904,7 @@ function updatePlayer(dt) {
         crouching: player.crouching,
         prone: player.prone,
         sliding: player.slideTimer > 0,
+        vaulting: player.vaultTimer > 0,
         onGround: player.onGround,
         vy: player.vy,
         landingImpact: player.landingImpact,
@@ -13325,6 +13376,7 @@ function loop() {
         crouching: player.crouching,
         prone: player.prone,
         sliding: player.slideTimer > 0,
+        vaulting: player.vaultTimer > 0,
         onGround: player.onGround,
         lean: player.leanAmount,
         aiming: player.aiming,
@@ -13461,6 +13513,7 @@ window.HEARTLAND = {
   weaponRoot,
   carCockpitRoot,
   get carCockpit() { return carCockpit; },
+  get playerRig() { return playerRig; },
   weaponScene,
   weaponCamera,
   weaponGroups,

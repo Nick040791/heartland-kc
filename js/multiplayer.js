@@ -700,6 +700,7 @@
       crouching = false,
       prone = false,
       sliding = false,
+      vaulting = false,
       onGround = true,
       vy = 0,
       landingImpact = 0,
@@ -724,7 +725,10 @@
     const isSprinting = moveAmt > 1.05 && !crouching && !prone && !aiming;
     const crouchAmt = crouching ? 1 : 0;
     const proneAmt = prone ? 1 : 0;
-    const shouldered = hasWeapon && !weaponLowered && !reloading && !climbing && onGround && !sliding && (aiming || firing || recoilKick > 0.04);
+    /* Smoothed 0..1 blend into the belly-down pose so transitions animate instead of snapping */
+    rig.proneBlend = KC.lerp(rig.proneBlend || 0, (prone && onGround && !sliding && !climbing) ? 1 : 0, 0.16);
+    const pB = rig.proneBlend;
+    const shouldered = !prone && hasWeapon && !weaponLowered && !reloading && !climbing && onGround && !sliding && (aiming || firing || recoilKick > 0.04);
     /* Bladed firing stance: right-handed shooter turns the body ~35 deg right of the aim line, stock in the right shoulder */
     const bladeTarget = shouldered ? (weaponIndex >= 1 ? 0.62 : 0.16) : 0;
     rig.bladeYaw = KC.lerp(rig.bladeYaw || 0, bladeTarget, 0.2);
@@ -760,8 +764,9 @@
     const breathe = Math.sin(t * 2.3) * 0.008 * (1 - Math.min(1, moveAmt));
     const crouchDrop = (crouching && !prone ? 0.29 : 0) + proneAmt * (sliding ? 0.1 : 0.52) + (sliding ? 0.34 : 0) + landingImpact * 0.14;
 
-    const targetHipY = 0.75 - crouchDrop + strideBounce;
-    const targetSpineY = 0.78 - crouchDrop + strideBounce + breathe;
+    const proneCrawl = Math.abs(Math.sin(walkPhase)) * 0.02 * Math.min(1, moveAmt);
+    const targetHipY = KC.lerp(0.75 - crouchDrop + strideBounce, 0.2 + proneCrawl, pB);
+    const targetSpineY = KC.lerp(0.78 - crouchDrop + strideBounce + breathe, 0.22 + proneCrawl + breathe, pB);
     rig.lowerBody.position.y = KC.lerp(rig.lowerBody.position.y, targetHipY, 0.28);
     rig.upperBody.position.y = KC.lerp(rig.upperBody.position.y, targetSpineY, 0.28);
 
@@ -771,8 +776,10 @@
     rig.lowerBody.rotation.z = KC.lerp(rig.lowerBody.rotation.z, Math.cos(walkPhase) * 0.045 * Math.min(1, moveAmt), 0.25);
 
     /* 2. Spine Forward Pitch, Lean Roll & Counter-Rotation Twist */
-    const forwardRunLean = sliding ? -0.46 : (isSprinting ? 0.22 : moveAmt * 0.09) + (crouching ? 0.24 : 0) + proneAmt * 0.74;
-    const targetSpineX = forwardRunLean - recoilKick * 0.14;
+    const forwardRunLean = sliding ? -0.46 : (isSprinting ? 0.22 : moveAmt * 0.09) + (crouching ? 0.24 : 0);
+    const targetSpineX = KC.lerp(-forwardRunLean + recoilKick * 0.14, -1.42 + recoilKick * 0.05, pB);
+    /* Lying flat: pelvis and legs pitch back to horizontal around the hip pivot */
+    rig.lowerBody.rotation.x = KC.lerp(rig.lowerBody.rotation.x, -1.5 * pB, 0.3);
     const targetSpineZ = -lean * 0.32 - KC.clamp(turnRate * 0.08, -0.14, 0.14);
     const counterTwistY = onGround && !sliding
       ? -Math.sin(walkPhase) * (isSprinting ? 0.18 : 0.1) * Math.min(1.2, moveAmt)
@@ -792,7 +799,9 @@
     const reloadHeadPitch = reloading ? -0.35 * Math.sin(reloadProgress * Math.PI) : 0;
     rig.headPivot.rotation.x = KC.lerp(
       rig.headPivot.rotation.x,
-      KC.clamp(pitch * 0.72 - targetSpineX * 0.45 + reloadHeadPitch, -0.75, 0.75),
+      pB > 0.02
+        ? KC.clamp(1.05 * pB + KC.clamp(pitch, -0.6, 0.6) * 0.6, -0.4, 1.45)
+        : KC.clamp(pitch * 0.72 - targetSpineX * 0.45 + reloadHeadPitch, -0.75, 0.75),
       0.3
     );
     rig.headPivot.rotation.y = KC.lerp(
@@ -810,6 +819,14 @@
       rHipX = 0.45 - Math.sin(walkPhase) * 0.35;
       lKneeX = -0.75;
       rKneeX = -0.75;
+    } else if (vaulting) {
+      /* Vault: compact two-leg tuck with knees driven up while hopping the low obstacle */
+      lHipX = 1.02;
+      lKneeX = -1.55;
+      rHipX = 0.78;
+      rKneeX = -1.32;
+      lHipZ = -0.09;
+      rHipZ = 0.09;
     } else if (!onGround) {
       /* Dynamic mid-air jump / fall pose */
       const airLift = KC.clamp(vy * 0.08, -0.3, 0.35);
@@ -828,14 +845,14 @@
       lHipZ = -0.08;
       rHipZ = 0.12;
     } else if (prone) {
-      /* Prone / low crawl: hips near ground, legs extended back with scissor kick */
-      const crawlKick = Math.sin(walkPhase) * 0.16 * Math.min(1, moveAmt);
-      lHipX = -0.12 + crawlKick;
-      rHipX = -0.12 - crawlKick;
-      lKneeX = -0.18 - crawlKick * 0.4;
-      rKneeX = -0.18 + crawlKick * 0.4;
-      lHipZ = -0.07;
-      rHipZ = 0.07;
+      /* Prone: legs trail straight behind, splayed; crawling drags alternating knees up */
+      const crawl = Math.sin(walkPhase) * Math.min(1, moveAmt);
+      lHipX = 0.06 + Math.max(0, crawl) * 0.35;
+      rHipX = 0.06 + Math.max(0, -crawl) * 0.35;
+      lKneeX = -0.08 - Math.max(0, crawl) * 0.85;
+      rKneeX = -0.08 - Math.max(0, -crawl) * 0.85;
+      lHipZ = -0.13;
+      rHipZ = 0.13;
     } else if (crouching && moveAmt < 0.08) {
       /* Stationary tactical crouch: thighs pitched forward, knees bent back */
       lHipX = 0.78;
@@ -885,7 +902,17 @@
     let wx = 0.11, wy = 0.35, wz = -0.27;
     let wrx = -0.26, wry = 0.50, wrz = -0.14;
 
-    if (reloading && hasWeapon) {
+    if (pB > 0.5 && hasWeapon) {
+      /* Prone firing position: chest is horizontal, so chest +Y is world-forward. Rifle points along it, resting just ahead of the head */
+      const lift = KC.clamp(pitch, -0.5, 0.6);
+      wx = isLongGun ? 0.08 : 0.04; wy = isLongGun ? 0.88 : 0.9; wz = -0.2 + recoilKick * 0.03;
+      wrx = Math.PI / 2 + lift * 0.6 + recoilKick * 0.08; wry = 0; wrz = 0;
+      rShoulderX = 2.6; rShoulderY = 0.1; rElbowX = 0.5;
+      lShoulderX = 2.6; lShoulderY = -0.1; lElbowX = 0.5;
+      if (reloading) {
+        wz += reloadWave * 0.08; wrz = reloadWave * 0.4;
+      }
+    } else if (reloading && hasWeapon) {
       /* Tactical Reload: rifle tilted cleanly inward while support hand pulls mag from chest pouch */
       wx = 0.08; wy = 0.38; wz = -0.29;
       wrx = 0.24; wry = 0.58; wrz = 0.36;
@@ -897,6 +924,7 @@
       const kickBack = recoilKick * 0.055;
       if (isLongGun) {
         wx = 0.10; wy = 0.57; wz = -0.30 + kickBack;
+        if (rig.military && weaponIndex === 4) { wx = 0.15; wy = 0.62; wz = -0.12 + kickBack; }
         wrx = pitch * 0.85 + kickPitch; wry = blade - 0.04; wrz = 0;
         rShoulderX = 0.94 + pitch * 0.68 + kickPitch * 0.8;
         rShoulderY = -0.14; rShoulderZ = -0.06; rElbowX = 0.72;
@@ -945,13 +973,13 @@
       }
     } else {
       /* Unarmed natural arm swing */
-      rShoulderX = climbing ? 2.45 + Math.sin(walkPhase) * 0.3 : armSwing;
+      rShoulderX = climbing ? 2.45 + Math.sin(walkPhase) * 0.3 : (pB > 0.5 ? 2.5 : armSwing);
       rElbowX = climbing ? 0.5 : 0.22 + Math.max(0, armSwing) * 0.55;
-      lShoulderX = climbing ? 2.45 - Math.sin(walkPhase) * 0.3 : -armSwing;
+      lShoulderX = climbing ? 2.45 - Math.sin(walkPhase) * 0.3 : (pB > 0.5 ? 2.5 : -armSwing);
       lElbowX = climbing ? 0.5 : 0.22 + Math.max(0, -armSwing) * 0.55;
     }
 
-    if (hasWeapon && weaponLowered && !reloading) {
+    if (hasWeapon && weaponLowered && !reloading && pB <= 0.5) {
       wx = 0.14; wy = 0.22; wz = -0.25;
       wrx = -0.65; wry = isLongGun ? 0.35 : 0.12; wrz = -0.08;
     }
@@ -2101,6 +2129,7 @@
             crouching: !!msg.crouching,
             prone: !!msg.prone,
             sliding: !!msg.sliding,
+            vaulting: !!msg.vaulting,
             onGround: msg.onGround !== false,
             lean: msg.lean || 0,
             aiming: !!msg.aiming,
@@ -2136,6 +2165,7 @@
             peer.crouching = !!msg.crouching;
             peer.prone = !!msg.prone;
             peer.sliding = !!msg.sliding;
+            peer.vaulting = !!msg.vaulting;
             peer.onGround = msg.onGround !== false;
             peer.lean = msg.lean || 0;
             peer.aiming = !!msg.aiming;
@@ -2306,6 +2336,7 @@
           crouching: !!localState.crouching,
           prone: !!localState.prone,
           sliding: !!localState.sliding,
+          vaulting: !!localState.vaulting,
           onGround: localState.onGround !== false,
           lean: Math.round((localState.lean || 0) * 100) / 100,
           aiming: !!localState.aiming,
@@ -2353,6 +2384,7 @@
           crouching: peer.crouching || peer.prone,
           prone: !!peer.prone,
           sliding: peer.sliding,
+          vaulting: peer.vaulting,
           onGround: peer.onGround,
           lean: peer.lean,
           aiming: peer.aiming,
