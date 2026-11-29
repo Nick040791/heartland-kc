@@ -929,6 +929,27 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 .bf-flag-pill.player { background: rgba(45, 116, 206, 0.85); border-color: #82c6ff; color: #fff; }
 .bf-flag-pill.enemy { background: rgba(196, 48, 48, 0.85); border-color: #ff8585; color: #fff; }
 .bf-flag-pill.contested { animation: pulse 0.75s infinite; border-color: var(--amber); }
+.bf-flag-pill.ew-relay { box-shadow: inset 0 -2px 0 var(--amber); }
+.bf-mode-pill {
+  padding: 3px 9px; font-family: var(--condensed); font-size: 13px; letter-spacing: 0.14em;
+  border: 1px solid rgba(255,255,255,0.24); background: rgba(24,26,34,0.9); color: var(--cream);
+  white-space: nowrap;
+}
+.bf-mode-pill.blue { border-color: #82c6ff; color: #82c6ff; background: rgba(45, 116, 206, 0.28); }
+.bf-mode-pill.red { border-color: #ff8585; color: #ff8585; background: rgba(196, 48, 48, 0.28); }
+.bf-mode-pill.amber { border-color: var(--amber); color: var(--amber); background: rgba(255, 177, 59, 0.2); }
+.ew-jam-banner {
+  position: absolute; top: 64px; left: 50%; transform: translateX(-50%);
+  padding: 4px 12px; background: rgba(48, 10, 12, 0.88);
+  border: 1px solid #ff4b4b; color: #ff9a9a;
+  font-size: 9px; font-weight: 700; letter-spacing: 0.2em; white-space: nowrap;
+  box-shadow: 0 4px 16px rgba(255, 50, 50, 0.35);
+  animation: pulse 1.1s infinite;
+}
+.minimap-wrap.ew-jammed .minimap-ring {
+  border-color: #ff4b4b;
+  box-shadow: 0 0 18px rgba(255, 59, 59, 0.55);
+}
 
 /* ============ TACTICAL DEPLOYMENT & ROLEPLAY MENUS ============ */
 .deploy-panel { width: min(760px, 95vw) !important; max-width: 760px; text-align: left; }

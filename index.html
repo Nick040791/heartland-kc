@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0a0a0d">
   <title>polyGONE — Multiplayer Open-World Sandbox</title>
-  <link rel="stylesheet" href="css/style.css?v=20261130a">
+  <link rel="stylesheet" href="css/style.css?v=20261130b">
 </head>
 <body>
   <div id="app">
@@ -59,11 +59,11 @@
         </div>
       </div>
 
-      <!-- Battlefield Conquest Top Bar -->
+      <!-- Battlefield Conquest / Mode Top Bar -->
       <div id="bf-hud-bar" class="bf-hud-bar hidden">
         <span id="bf-mode-badge" class="bf-mode-badge">CONQUEST</span>
         <div class="bf-team bf-blue">
-          <span class="bf-team-tag">BLUEFOR</span>
+          <span id="bf-blue-label" class="bf-team-tag">BLUEFOR</span>
           <div class="bf-ticket-track"><div id="bf-blue-bar" class="bf-ticket-fill blue" style="width:100%"></div></div>
           <strong id="bf-blue-tickets">200</strong>
         </div>
@@ -71,8 +71,12 @@
         <div class="bf-team bf-red">
           <strong id="bf-red-tickets">200</strong>
           <div class="bf-ticket-track"><div id="bf-red-bar" class="bf-ticket-fill red" style="width:100%"></div></div>
-          <span class="bf-team-tag">OPFOR</span>
+          <span id="bf-red-label" class="bf-team-tag">OPFOR</span>
         </div>
+      </div>
+
+      <div id="ew-jam-banner" class="ew-jam-banner hidden" aria-live="polite">
+        ⚡ BLACKOUT EW JAMMING // GPS &amp; IFF OFFLINE — DESTROY RED JAMMER BEACON
       </div>
 
       <div id="banner" class="banner">
@@ -795,11 +799,11 @@
   <script src="vendor/three.min.js"></script>
   <script src="vendor/peerjs.min.js"></script>
   <script src="js/audio.js?v=20261129a"></script>
-  <script src="js/world.js?v=20261128w"></script>
-  <script src="js/maps.js?v=20261130a"></script>
+  <script src="js/world.js?v=20261130a"></script>
+  <script src="js/maps.js?v=20261130b"></script>
   <script src="js/landmarks.js?v=20261128q"></script>
   <script src="js/props.js?v=20261128q"></script>
   <script src="js/multiplayer.js?v=20261130d"></script>
-  <script src="js/game.js?v=20261130f"></script>
+  <script src="js/game.js?v=20261130g"></script>
 </body>
 </html>

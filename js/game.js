@@ -509,6 +509,7 @@ function updateVehicleTags(dt) {
 function updateEntityTags(dt) {
   const px = activeVehicle ? activeVehicle.x : player.pos.x;
   const pz = activeVehicle ? activeVehicle.z : player.pos.z;
+  const ewJammed = G.gameMode === 'bf' && typeof mpMatch !== 'undefined' && mpMatch.ew && mpMatch.ew.active;
   for (const t of entityTags) {
     const e = t.entity;
     if (e.alive === false || !e.group || !e.group.parent) {
@@ -522,13 +523,197 @@ function updateEntityTags(dt) {
     const pos = e.group.position;
     const d = Math.hypot(pos.x - px, pos.z - pz);
     t.tag.mat.opacity = d < 60 ? Math.max(0.25, 1.1 - d / 40) : 0;
-    t.tag.sprite.visible = d < 60 && d > 2;
+    t.tag.sprite.visible = !ewJammed && d < 60 && d > 2;
   }
   for (let i = entityTags.length - 1; i >= 0; i--) {
     if (entityTags[i].entity.alive === false || !entityTags[i].entity.group || !entityTags[i].entity.group.parent) {
       entityTags.splice(i, 1);
     }
   }
+}
+
+/* ============================================================
+   WW3 Multiplayer Mode Engine, Blackout EW & Squad Doctrines
+   ============================================================ */
+const TACTICAL_DOCTRINES = {
+  dprk: {
+    id: 'dprk',
+    name: 'DPRK INFILTRATORS',
+    speedMult: 1.18,
+    hpMult: 0.92,
+    burstBonus: 0,
+    accuracyBonus: 0,
+    engageRange: 44,
+    damageMult: 1.0,
+    roles: ['flanker', 'assaulter', 'flanker', 'assaulter']
+  },
+  russia: {
+    id: 'russia',
+    name: 'RUSSIAN HEAVY',
+    speedMult: 0.96,
+    hpMult: 1.28,
+    burstBonus: 2,
+    accuracyBonus: -0.02,
+    engageRange: 54,
+    damageMult: 1.1,
+    roles: ['assaulter', 'assaulter', 'marksman', 'flanker']
+  },
+  pla: {
+    id: 'pla',
+    name: 'PLA PRECISION',
+    speedMult: 1.04,
+    hpMult: 1.06,
+    burstBonus: 1,
+    accuracyBonus: 0.08,
+    engageRange: 64,
+    damageMult: 1.05,
+    roles: ['marksman', 'flanker', 'assaulter', 'marksman']
+  },
+  coalition: {
+    id: 'coalition',
+    name: 'JOINT COALITION',
+    speedMult: 1.06,
+    hpMult: 1.08,
+    burstBonus: 1,
+    accuracyBonus: 0.04,
+    engageRange: 58,
+    damageMult: 1.02,
+    roles: ['assaulter', 'flanker', 'marksman', 'defender']
+  }
+};
+
+const mpMatch = {
+  mode: 'conquest',
+  ended: false,
+  winner: null,
+  scores: { player: 0, enemy: 0 },
+  targetScore: 200,
+  ctf: {
+    playerFlag: { side: 'player', homeX: 0, homeZ: 0, x: 0, z: 0, state: 'at_base', carrier: null, dropTimer: 0, mesh: null, ring: null },
+    enemyFlag: { side: 'enemy', homeX: 0, homeZ: 0, x: 0, z: 0, state: 'at_base', carrier: null, dropTimer: 0, mesh: null, ring: null }
+  },
+  defense: {
+    wave: 1,
+    maxWaves: 5,
+    phase: 'prep',
+    prepTimer: 6,
+    waveTotal: 0,
+    waveSpawned: 0,
+    waveRemaining: 0,
+    coreHp: 1000,
+    coreMaxHp: 1000,
+    corePos: { x: 0, z: 0 },
+    coreMesh: null,
+    coreRing: null,
+    resupplyMesh: null,
+    resupplyTimer: 0,
+    doctrine: 'dprk',
+    artilleryTimer: 12
+  },
+  tdm: { hvt: null, hvtTimer: 30 },
+  ew: {
+    active: false,
+    timer: 42,
+    duration: 0,
+    jammerMesh: null,
+    jammerHitMesh: null,
+    jammerPos: null,
+    jammerHp: 0,
+    jammerMaxHp: 160
+  }
+};
+
+function assignTacticalProfile(actor, doctrineId = 'coalition', role = null, squadId = 0) {
+  if (!actor) return actor;
+  const doc = TACTICAL_DOCTRINES[doctrineId] || TACTICAL_DOCTRINES.coalition;
+  const roles = doc.roles || ['assaulter', 'flanker', 'marksman', 'defender'];
+  const assignedRole = role || roles[Math.abs(squadId | 0) % roles.length];
+  actor.doctrine = doc.id;
+  actor.tacticalRole = assignedRole;
+  actor.squadId = squadId | 0;
+  actor.flankSign = (actor.squadId % 2 === 0) ? 1 : -1;
+  actor.speed = clamp((actor.speed || 3.6) * doc.speedMult * (assignedRole === 'flanker' || assignedRole === 'runner' ? 1.08 : assignedRole === 'marksman' ? 0.94 : 1.0), 2.5, 5.2);
+  actor.maxHp = Math.round((actor.maxHp || 105) * doc.hpMult);
+  actor.hp = actor.maxHp;
+  actor.damage = Math.round((actor.damage || 22) * doc.damageMult);
+  actor.accuracy = clamp((actor.accuracy || 0.42) + doc.accuracyBonus + (assignedRole === 'marksman' ? 0.08 : 0), 0.25, 0.78);
+  actor.engageRange = doc.engageRange + (assignedRole === 'marksman' ? 10 : assignedRole === 'flanker' ? -4 : 0);
+  actor.burstBonus = doc.burstBonus || 0;
+  return actor;
+}
+
+function defaultMapEnemyDoctrine() {
+  const mapId = (city && city.mapId) || (typeof currentBfMap === 'function' ? currentBfMap().id : 'heartland');
+  if (mapId === 'quarry') return 'dprk';
+  if (mapId === 'crossroads') return 'russia';
+  return 'pla';
+}
+
+function computeSquadObjective(team, actor) {
+  if (!actor || !bfZones.length) return null;
+  const own = team === 'player' ? 'player' : 'enemy';
+  const opp = team === 'player' ? 'enemy' : 'player';
+  const mode = mpMatch.mode || 'conquest';
+  const pos = actor.group && actor.group.position ? actor.group.position : { x: 0, z: 0 };
+
+  if (mode === 'base_defense') {
+    const core = mpMatch.defense.corePos || (city && city.spawnPoints && city.spawnPoints.player[0]) || { x: 0, z: 0 };
+    if (own === 'enemy') {
+      const ang = ((actor.squadId || 0) % 5 - 2) * 0.45;
+      return { x: core.x + Math.sin(ang) * 7, z: core.z + Math.cos(ang) * 7 };
+    }
+    const ringAng = ((actor.squadId || 0) % 6) * (Math.PI / 3);
+    return { x: core.x + Math.cos(ringAng) * 16, z: core.z + Math.sin(ringAng) * 16 };
+  }
+
+  if (mode === 'ctf') {
+    const myFlag = own === 'player' ? mpMatch.ctf.playerFlag : mpMatch.ctf.enemyFlag;
+    const targetFlag = own === 'player' ? mpMatch.ctf.enemyFlag : mpMatch.ctf.playerFlag;
+    if (actor.carryingFlag) {
+      return { x: myFlag.homeX, z: myFlag.homeZ };
+    }
+    if (myFlag.state === 'carried' && actor.tacticalRole !== 'runner') {
+      return { x: myFlag.x, z: myFlag.z };
+    }
+    if (myFlag.state === 'dropped') {
+      return { x: myFlag.x, z: myFlag.z };
+    }
+    if (targetFlag.state === 'carried' && targetFlag.carrier && targetFlag.carrier !== 'player') {
+      const cp = targetFlag.carrier.group ? targetFlag.carrier.group.position : { x: myFlag.homeX, z: myFlag.homeZ };
+      return { x: cp.x, z: cp.z };
+    }
+    if (actor.tacticalRole === 'defender') {
+      return { x: myFlag.homeX + ((actor.squadId % 2) ? 6 : -6), z: myFlag.homeZ };
+    }
+    return { x: targetFlag.x, z: targetFlag.z };
+  }
+
+  if (mode === 'tdm') {
+    if (mpMatch.ew.active && mpMatch.ew.jammerPos && own === 'player' && actor.tacticalRole !== 'defender') {
+      return { x: mpMatch.ew.jammerPos.x, z: mpMatch.ew.jammerPos.z };
+    }
+    if (mpMatch.tdm.hvt && mpMatch.tdm.hvt.alive && own === 'player') {
+      const hp = mpMatch.tdm.hvt.group.position;
+      return { x: hp.x, z: hp.z };
+    }
+    const center = bfZones[0] || { x: 0, z: 0 };
+    const spread = ((actor.squadId || 0) % 4) - 1.5;
+    return { x: center.x + spread * 14, z: center.z + (own === 'player' ? 8 : -8) };
+  }
+
+  /* Conquest: rally whole squads onto the highest-priority objective rather than wandering */
+  if (actor.tacticalRole === 'defender') {
+    const threatened = bfZones.filter((z) => z.owner === own && (z.contested || z.capturing === opp));
+    if (threatened.length) return threatened[0];
+    const owned = bfZones.filter((z) => z.owner === own);
+    if (owned.length) return owned[Math.abs(actor.squadId || 0) % owned.length];
+  }
+  const notOwned = bfZones.filter((z) => z.owner !== own);
+  if (!notOwned.length) return bfZones[0];
+  const contested = notOwned.filter((z) => z.contested || z.capturing);
+  const pool = contested.length ? contested : notOwned;
+  const sorted = pool.slice().sort((a, b) => dist2(pos.x, pos.z, a.x, a.z) - dist2(pos.x, pos.z, b.x, b.z));
+  return sorted[Math.abs(actor.squadId || 0) % Math.min(2, sorted.length)];
 }
 const bfZones = [];
 let bfZoneLayout = null;
@@ -5839,7 +6024,7 @@ function findClearSpotNear(cx, cz, minR = 3, maxR = 14) {
   return { x: cx, z: cz };
 }
 
-function makeAlly(x, z) {
+function makeAlly(x, z, opts = {}) {
   const model = makePerson({ type: 'ally', military: true, team: PLAYER_TEAM });
   model.group.position.set(x, 0.14, z);
   scene.add(model.group);
@@ -5856,6 +6041,8 @@ function makeAlly(x, z) {
     suppressedTimer: 0, bleeding: 0, crippled: false,
     strafe: Math.random() < 0.5 ? 1 : -1, strafeTimer: rand(1.5, 3.2)
   };
+  const squadId = Number.isFinite(opts.squadId) ? opts.squadId : allies.length;
+  assignTacticalProfile(ally, opts.doctrine || 'coalition', opts.role || null, squadId);
   allies.push(ally);
   return ally;
 }
@@ -5884,6 +6071,7 @@ function updateAllies(dt) {
     const a = allies[i];
     if (!a.alive) {
       if (a.mountedVehicle) dismountAllyFromVehicle(a);
+      if (mpMatch.mode === 'ctf' && a.carryingFlag) dropFlagAt(a.carryingFlag, pos.x, pos.z);
       scene.remove(a.group);
       allies.splice(i, 1);
       continue;
@@ -5918,12 +6106,16 @@ function updateAllies(dt) {
     a.suppressedTimer = Math.max(0, (a.suppressedTimer || 0) - dt);
     const effSpeed = a.speed * (a.crippled ? 0.55 : 1.0);
 
-    /* Find nearest living enemy soldier */
-    let targetEnemy = null, bestD = 72;
+    /* Find nearest living enemy soldier (prioritize Base Defense Core breachers or CTF carriers!) */
+    let targetEnemy = null, bestD = a.engageRange ? a.engageRange + 14 : 72;
+    const core = mpMatch.mode === 'base_defense' ? mpMatch.defense.corePos : null;
     for (const t of thugs) {
       if (!t.alive) continue;
-      const d = dist2(pos.x, pos.z, t.group.position.x, t.group.position.z);
-      if (d < bestD) { bestD = d; targetEnemy = t; }
+      let scoreDist = dist2(pos.x, pos.z, t.group.position.x, t.group.position.z);
+      if (scoreDist > bestD) continue;
+      if (t.carryingFlag) scoreDist *= 0.45;
+      else if (core && dist2(t.group.position.x, t.group.position.z, core.x, core.z) < 22) scoreDist *= 0.55;
+      if (scoreDist < bestD) { bestD = dist2(pos.x, pos.z, t.group.position.x, t.group.position.z); targetEnemy = t; }
     }
 
     let moving = false;
@@ -5972,14 +6164,20 @@ function updateAllies(dt) {
       }
     } else if (targetEnemy) {
       const tp = targetEnemy.group.position;
-      const los = bestD < 58 && hasLineOfSight(new THREE.Vector3(pos.x, (pos.y || 0) + 1.5, pos.z), new THREE.Vector3(tp.x, (tp.y || 0) + 1.35, tp.z));
+      const eRange = a.engageRange || 58;
+      const idealStand = a.tacticalRole === 'marksman' ? 44 : a.tacticalRole === 'flanker' ? 28 : 38;
+      const los = bestD < eRange && hasLineOfSight(new THREE.Vector3(pos.x, (pos.y || 0) + 1.5, pos.z), new THREE.Vector3(tp.x, (tp.y || 0) + 1.35, tp.z));
       a.heading = headingToFace(pos, tp);
       a.group.rotation.y = a.heading;
 
-      if (!los || bestD > 38) {
+      if (!los || bestD > idealStand) {
         a.aiState = 'patrol';
         a.crouching = false;
-        const dx = (tp.x - pos.x) / bestD, dz = (tp.z - pos.z) / bestD;
+        let dx = (tp.x - pos.x) / Math.max(0.01, bestD), dz = (tp.z - pos.z) / Math.max(0.01, bestD);
+        if (a.tacticalRole === 'flanker' && bestD > 14 && bestD < 44) {
+          const ang = Math.atan2(dz, dx) + (a.flankSign || 1) * 0.62;
+          dx = Math.cos(ang); dz = Math.sin(ang);
+        }
         const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.65, a, bestD);
         pos.x += dir.x * effSpeed * dt;
         pos.z += dir.z * effSpeed * dt;
@@ -5988,14 +6186,14 @@ function updateAllies(dt) {
         /* Deliberate Take-Aim BEFORE Firing! */
         if (a.aiState !== 'aiming' && a.aiState !== 'firing') {
           a.aiState = 'aiming';
-          a.aimTimer = rand(0.48, 0.72);
-          a.crouching = bestD < 24 && Math.random() < 0.45;
+          a.aimTimer = rand(0.45, 0.72);
+          a.crouching = (a.tacticalRole === 'marksman' || bestD < 26) && Math.random() < 0.55;
         }
         if (a.aiState === 'aiming') {
           a.aimTimer -= dt;
           if (a.aimTimer <= 0) {
             a.aiState = 'firing';
-            a.burstLeft = 2 + Math.floor(Math.random() * 2);
+            a.burstLeft = 2 + Math.floor(Math.random() * 2) + (a.burstBonus || 0);
             a.fireTimer = 0.05;
           }
         } else if (a.aiState === 'firing') {
@@ -6009,7 +6207,7 @@ function updateAllies(dt) {
             const to = new THREE.Vector3(tp.x + rand(-0.35, 0.35), (tp.y || 0) + 1.35 + rand(-0.25, 0.25), tp.z + rand(-0.35, 0.35));
             addTracer(from, to, 0x7fd4ff, 0.75);
             addImpactFlash(from, 0xffe49c, 0.38);
-            if (Math.random() < 0.56) {
+            if (Math.random() < (a.accuracy || 0.56)) {
               targetEnemy.hp -= a.damage;
               targetEnemy.flinchTimer = 0.35;
               spawnParticles(to.x, to.y, to.z, 0x9e1818, 5, 2.8, 0.32, 10);
@@ -6038,19 +6236,19 @@ function updateAllies(dt) {
     } else if (bfZones.length) {
       a.aiState = 'patrol';
       a.crouching = false;
-      if (!a.targetZone || a.targetZone.owner === 'player') {
-        const candidates = bfZones.filter((z) => z.owner !== 'player');
-        a.targetZone = candidates.length ? KC.pick(candidates) : KC.pick(bfZones);
-      }
-      const zd = dist2(pos.x, pos.z, a.targetZone.x, a.targetZone.z);
-      if (zd > 8) {
-        const dx = (a.targetZone.x - pos.x) / zd, dz = (a.targetZone.z - pos.z) / zd;
-        const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.65, a, zd);
-        a.heading = Math.atan2(-dir.x, -dir.z);
-        a.group.rotation.y = a.heading;
-        pos.x += dir.x * effSpeed * dt;
-        pos.z += dir.z * effSpeed * dt;
-        moving = true;
+      const obj = computeSquadObjective('player', a);
+      if (obj) a.targetZone = obj;
+      if (a.targetZone) {
+        const zd = dist2(pos.x, pos.z, a.targetZone.x, a.targetZone.z);
+        if (zd > (a.carryingFlag ? 2.5 : 7)) {
+          const dx = (a.targetZone.x - pos.x) / zd, dz = (a.targetZone.z - pos.z) / zd;
+          const dir = steerDirectionWhiskers(pos.x, pos.z, dx, dz, 1.65, a, zd);
+          a.heading = Math.atan2(-dir.x, -dir.z);
+          a.group.rotation.y = a.heading;
+          pos.x += dir.x * effSpeed * (a.carryingFlag ? 1.08 : 1.0) * dt;
+          pos.z += dir.z * effSpeed * (a.carryingFlag ? 1.08 : 1.0) * dt;
+          moving = true;
+        }
       }
     }
 
@@ -6081,19 +6279,23 @@ function spawnGangsters(count) {
   }
 }
 
-function spawnBattlefieldEnemies() {
+function spawnBattlefieldEnemies(doctrineId = null) {
   if (!city || !city.zones) return;
   const enemyTeam = PLAYER_TEAM === 'blue' ? 'red' : 'blue';
+  const doc = doctrineId || defaultMapEnemyDoctrine();
+  let sq = 0;
   for (const z of city.zones) {
     if (z.owner === 'enemy') {
       for (let i = 0; i < 5; i++) {
         const p = findClearSpotNear(z.x, z.z, 5, 16);
-        makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
+        const h = makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
+        assignTacticalProfile(h, doc, null, sq++);
       }
     } else if (z.owner === 'neutral') {
       for (let i = 0; i < 2; i++) {
         const p = findClearSpotNear(z.x, z.z, 6, 16);
-        makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
+        const h = makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
+        assignTacticalProfile(h, doc, null, sq++);
       }
     }
   }
@@ -6184,28 +6386,37 @@ function updateHostile(actor, dt, peersList) {
   let engagingHostile = false;
   actor.currentTarget = null;
   if (actor.military) {
-    /* Military OPFOR: engage player ONLY if in playing mode & close with real LOS;
-       otherwise engage nearby BLUEFOR allies or advance on neutral/player sectors */
+    /* Military OPFOR: coordinate squad objectives, prioritize flag carriers,
+       and assault the BLUEFOR Command Core in Base Defense! */
     const playerDist = dist2(pos.x, pos.z, player.pos.x, player.pos.z);
-    let nearestAlly = null, allyDist = 52;
+    let nearestAlly = null, allyDist = 56;
     for (const a of allies) {
       if (!a.alive) continue;
       const d = dist2(pos.x, pos.z, a.group.position.x, a.group.position.z);
       if (d < allyDist) { allyDist = d; nearestAlly = a; }
     }
-    if (G.mode === 'playing' && playerDist < 48 && hasLineOfSight(new THREE.Vector3(pos.x, (pos.y || 0) + 1.45, pos.z), new THREE.Vector3(player.pos.x, player.pos.y + playerHitHeight(), player.pos.z))) {
+    const detectRange = actor.engageRange || 52;
+    if (G.mode === 'playing' && playerDist < detectRange && hasLineOfSight(new THREE.Vector3(pos.x, (pos.y || 0) + 1.45, pos.z), new THREE.Vector3(player.pos.x, player.pos.y + playerHitHeight(), player.pos.z))) {
       target = (activeVehicle ? activeVehicle.group.position : player.pos);
       engagingHostile = true;
     } else if (nearestAlly) {
       target = { x: nearestAlly.group.position.x, z: nearestAlly.group.position.z };
       actor.currentTarget = { x: nearestAlly.group.position.x, z: nearestAlly.group.position.z, actor: nearestAlly };
       engagingHostile = true;
-    } else if (bfZones.length) {
-      if (!actor.targetZone || actor.targetZone.owner === 'enemy') {
-        const candidates = bfZones.filter((z) => z.owner !== 'enemy');
-        actor.targetZone = candidates.length ? KC.pick(candidates) : KC.pick(bfZones);
+    } else if (mpMatch.mode === 'base_defense') {
+      const cp = mpMatch.defense.corePos || { x: 0, z: 0 };
+      target = { x: cp.x, z: cp.z };
+      if (dist2(pos.x, pos.z, cp.x, cp.z) < 15.5) {
+        actor.coreAttackTimer = (actor.coreAttackTimer || 0) - dt;
+        if (actor.coreAttackTimer <= 0) {
+          actor.coreAttackTimer = 1.1;
+          damageDefenseCore(actor.damage * 0.45, pos);
+        }
       }
-      target = { x: actor.targetZone.x, z: actor.targetZone.z };
+    } else if (bfZones.length) {
+      const obj = computeSquadObjective('enemy', actor);
+      if (obj) actor.targetZone = obj;
+      if (actor.targetZone) target = { x: actor.targetZone.x, z: actor.targetZone.z };
     }
   } else if (actor.gangster) {
     if (!actor.wanderX) { actor.wanderX = pos.x; actor.wanderZ = pos.z; actor.nextWander = rand(3, 7); actor.randomShootTimer = rand(4, 9); }
@@ -6250,7 +6461,7 @@ function updateHostile(actor, dt, peersList) {
   const tx = target.x, tz = target.z;
   const dx = tx - pos.x, dz = tz - pos.z;
   const dist = Math.hypot(dx, dz);
-  const engageRange = actor.military ? 52 : actor.type === 'cop' ? 38 : 34;
+  const engageRange = actor.military ? (actor.engageRange || 52) : actor.type === 'cop' ? 38 : 34;
 
   /* Realistic bleeding trauma tick */
   if (actor.bleeding > 0) {
@@ -6338,7 +6549,7 @@ function updateHostile(actor, dt, peersList) {
       actor.aimTimer -= dt;
       if (actor.aimTimer <= 0) {
         actor.aiState = 'firing';
-        actor.burstLeft = actor.military ? (2 + Math.floor(Math.random() * 2)) : 2;
+        actor.burstLeft = actor.military ? (2 + Math.floor(Math.random() * 2) + (actor.burstBonus || 0)) : 2;
         actor.fireTimer = 0.04;
       }
     } else if (actor.aiState === 'firing') {
@@ -6371,8 +6582,13 @@ function updateHostile(actor, dt, peersList) {
   } else {
     actor.aiState = 'patrol';
     actor.crouching = false;
-    const desired = actor.type === 'cop' ? 16 : 12;
-    const dirX = dx / Math.max(0.001, dist), dirZ = dz / Math.max(0.001, dist);
+    const desired = actor.type === 'cop' ? 16 : actor.tacticalRole === 'marksman' ? 28 : 12;
+    let dirX = dx / Math.max(0.001, dist), dirZ = dz / Math.max(0.001, dist);
+    if (actor.military && actor.tacticalRole === 'flanker' && engagingHostile && dist > 14 && dist < 44) {
+      const ang = Math.atan2(dirZ, dirX) + (actor.flankSign || 1) * 0.62;
+      dirX = Math.cos(ang);
+      dirZ = Math.sin(ang);
+    }
     if (!actor.hasLos || dist > desired + 3) {
       const steered = steerDirectionWhiskers(pos.x, pos.z, dirX, dirZ, 1.7, actor, dist);
       moveX = steered.x * effSpeed;
@@ -6489,6 +6705,10 @@ function hostileShoot(actor, dist) {
         if (ct.actor.hp <= 0) {
           ct.actor.alive = false;
           spawnParticles(to.x, 1.1, to.z, 0x9e1818, 10, 4, 0.45, 11);
+          if (G.gameMode === 'bf') {
+            if (mpMatch.mode === 'tdm' && !mpMatch.ended) mpMatch.scores.enemy++;
+            if (mpMatch.mode === 'ctf' && ct.actor.carryingFlag) dropFlagAt(ct.actor.carryingFlag, to.x, to.z);
+          }
         }
       } else {
         damageActor(ct.actor, actor.damage, to, false);
@@ -6514,7 +6734,9 @@ function hostileShoot(actor, dist) {
    Player Combat (ADS Spread Reduction, Dynamic Muzzle Light)
    ============================================================ */
 function getShootTargets() {
-  return city.rayMeshes.concat(carHitMeshes, charTargets);
+  const targets = city.rayMeshes.concat(carHitMeshes, charTargets);
+  if (mpMatch.ew.active && mpMatch.ew.jammerHitMesh) targets.push(mpMatch.ew.jammerHitMesh);
+  return targets;
 }
 
 const activePlayerRockets = [];
@@ -6593,6 +6815,10 @@ function detonatePlayerRocket(rocket, point) {
     const damage = rocket.damage * 1.55 * Math.max(0.12, 1 - distance / (radius + 2.5));
     if (!vehicle.wrecked) showHitmarker(vehicle.hp <= damage);
     damageVehicle(vehicle, damage, new THREE.Vector3(vehicle.x, (vehicle.y || 0) + 0.8, vehicle.z), 'antitank');
+  }
+  if (mpMatch.ew.active && mpMatch.ew.jammerPos) {
+    const jd = dist2(point.x, point.z, mpMatch.ew.jammerPos.x, mpMatch.ew.jammerPos.z);
+    if (jd < radius + 2.5) damageEwJammer(rocket.damage * 1.4 * Math.max(0.2, 1 - jd / (radius + 2.5)));
   }
   suppressNearbyHostiles(point.x, point.z, player.pos.x, player.pos.z, radius * 2.3);
 }
@@ -6748,6 +6974,12 @@ function tryShoot() {
         else if (part === 'torso' && pellets === 1 && dist < 7.5 && state.weapon >= 1) partMult = Math.max(partMult, 1.85);
         const dmg = (w.damage / pellets) * partMult * falloff;
         damageActor(actor, dmg, h.point, head, part);
+      } else if (h.object.userData.ewJammer) {
+        spawnParticles(h.point.x, h.point.y, h.point.z, 0xff5b5b, 8, 4.5, 0.3, 10);
+        addImpactFlash(h.point, 0xff4b4b, 0.55);
+        G.sound.impact();
+        showHitmarker(false);
+        damageEwJammer(w.damage / pellets);
       } else if (h.object.userData.car) {
         const hitCar = h.object.userData.car;
         spawnParticles(h.point.x, h.point.y, h.point.z, 0xffe08a, 7, 4.2, 0.28, 10);
@@ -6919,6 +7151,10 @@ function updateGrenades(dt) {
           damageVehicle(v, 225 * (1 - vd / 13.5), new THREE.Vector3(v.x, (v.y || 0) + 0.8, v.z), 'explosive');
         }
       }
+      if (mpMatch.ew.active && mpMatch.ew.jammerPos) {
+        const jd = dist2(p.x, p.z, mpMatch.ew.jammerPos.x, mpMatch.ew.jammerPos.z);
+        if (jd < 12) damageEwJammer(220 * (1 - jd / 12));
+      }
       suppressNearbyHostiles(p.x, p.z, p.x, p.z, 22);
       scene.remove(g.mesh);
       activeGrenades.splice(i, 1);
@@ -6996,10 +7232,23 @@ function killActor(actor, cause = 'shot') {
     G.sound.wanted();
     spawnWorldPickup(p.x, p.z, 'armor');
   } else if (actor.type === 'thug') {
-    state.cash += 60;
-    notify('CASH', 'VIPER DOWN  +$60', 'money');
+    state.cash += actor.isHvt ? 180 : 60;
+    notify('CASH', actor.isHvt ? 'HVT ELIMINATED  +$180' : (G.gameMode === 'bf' ? 'HOSTILE DOWN  +$60' : 'VIPER DOWN  +$60'), 'money');
     G.sound.money();
     spawnWorldPickup(p.x, p.z, Math.random() < 0.65 ? 'cash' : 'armor');
+    if (G.gameMode === 'bf') {
+      if (mpMatch.mode === 'tdm' && !mpMatch.ended) {
+        mpMatch.scores.player += actor.isHvt ? 3 : 1;
+        if (mpMatch.tdm.hvt === actor) mpMatch.tdm.hvt = null;
+      }
+      if (mpMatch.mode === 'ctf' && actor.carryingFlag) {
+        dropFlagAt(actor.carryingFlag, p.x, p.z);
+      }
+      if (mpMatch.mode === 'base_defense') {
+        mpMatch.defense.waveRemaining = Math.max(0, mpMatch.defense.waveRemaining - 1);
+        if (actor.isBoss) notify('DEFENSE', 'AXIS COMMANDER ELIMINATED!', 'money');
+      }
+    }
     if (state.contract.stage === 'fight' && !actor.isEventActor) {
       state.contract.remaining = Math.max(0, state.contract.remaining - 1);
       updateObjective();
@@ -8445,8 +8694,22 @@ function isNpcCrewMember(npc) {
 }
 
 function pickNpcAssaultZone(own, x, z) {
-  /* own = 'player' | 'enemy' faction label. Contested sectors first, then
-     whichever unowned sector is CLOSEST so the frontline creeps steadily */
+  /* own = 'player' | 'enemy' faction label. Mode-aware priority:
+     - base_defense: OPFOR pushes BLUEFOR Command Core, allies patrol Core perimeter
+     - ctf: vehicles push opposing flag or chase carried flag
+     - tdm: vehicles push central plaza / active combat sector
+     - conquest: contested sectors first, then closest unowned sector */
+  if (mpMatch.mode === 'base_defense') {
+    const core = mpMatch.defense.corePos || (bfZones.find((zo) => zo.owner === 'player') || bfZones[0]);
+    if (core) return { name: 'COMMAND CORE', x: core.x, z: core.z, owner: 'player' };
+  }
+  if (mpMatch.mode === 'ctf') {
+    const targetFlag = own === 'player' ? mpMatch.ctf.enemyFlag : mpMatch.ctf.playerFlag;
+    if (targetFlag) return { name: own === 'player' ? 'OPFOR FLAG' : 'BLUEFOR FLAG', x: targetFlag.x, z: targetFlag.z };
+  }
+  if (mpMatch.mode === 'tdm' && bfZones.length) {
+    return bfZones[0];
+  }
   const notOwned = bfZones.filter((zo) => zo.owner !== own);
   if (!notOwned.length) return null;
   const contested = notOwned.filter((zo) => zo.contested || zo.capturing);
@@ -10022,32 +10285,409 @@ function nextContract() {
   notify('CONTRACT', 'MEET THE CONTACT // ' + next.toUpperCase());
 }
 
+function buildCtfFlagMesh(colorHex) {
+  const g = new THREE.Group();
+  const matPole = new THREE.MeshStandardMaterial({ color: 0xd0d6de, roughness: 0.45, metalness: 0.6, flatShading: true });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.8, 6), matPole);
+  pole.position.y = 1.9;
+  const cloth = new THREE.Mesh(
+    new THREE.BoxGeometry(1.5, 0.9, 0.08),
+    new THREE.MeshBasicMaterial({ color: colorHex, toneMapped: false })
+  );
+  cloth.position.set(0.76, 3.25, 0);
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(2.0, 2.35, 20),
+    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.68, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.08;
+  g.add(pole, cloth, ring);
+  g.userData.ring = ring;
+  return g;
+}
+
+function buildDefenseCoreMesh() {
+  const g = new THREE.Group();
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x263242, roughness: 0.55, metalness: 0.55, flatShading: true });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x57e6c2, toneMapped: false });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.2, 3.0), baseMat);
+  base.position.y = 0.6;
+  const tower = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), glowMat);
+  tower.position.y = 2.65;
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(3.2, 3.6, 24),
+    new THREE.MeshBasicMaterial({ color: 0x57e6c2, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, toneMapped: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.08;
+  g.add(base, tower, ring);
+  g.userData.coreCrystal = tower;
+  return g;
+}
+
+function buildEwJammerMesh() {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x2a181a, roughness: 0.5, metalness: 0.5, flatShading: true });
+  const redMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b, toneMapped: false });
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 3.6, 6), bodyMat);
+  post.position.y = 1.8;
+  const dish = new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.7, 8), redMat);
+  dish.position.y = 3.9;
+  const hitbox = new THREE.Mesh(
+    new THREE.BoxGeometry(1.8, 4.4, 1.8),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  hitbox.position.y = 2.2;
+  hitbox.userData.ewJammer = true;
+  g.add(post, dish, hitbox);
+  g.userData.hitMesh = hitbox;
+  g.userData.dish = dish;
+  return g;
+}
+
+function removeAndDisposeMesh(mesh) {
+  if (!mesh) return;
+  if (mesh.parent) mesh.parent.remove(mesh);
+  if (typeof disposeObject3D === 'function') disposeObject3D(mesh);
+}
+
+function clearEwBlackout(destroyed = false) {
+  const ew = mpMatch.ew;
+  const wasActive = ew.active;
+  ew.active = false;
+  ew.jammerPos = null;
+  ew.jammerHp = 0;
+  ew.jammerHitMesh = null;
+  removeAndDisposeMesh(ew.jammerMesh);
+  ew.jammerMesh = null;
+  const banner = $('ew-jam-banner');
+  if (banner) banner.classList.add('hidden');
+  const mmWrap = document.querySelector('.minimap-wrap');
+  if (mmWrap) mmWrap.classList.remove('ew-jammed');
+  if (wasActive && destroyed) {
+    state.cash += 150;
+    notify('EW COUNTERMEASURE', 'BLACKOUT JAMMER DESTROYED +$150 — GPS RESTORED', 'money');
+    G.sound.missionComplete();
+  } else if (wasActive) {
+    notify('COMMS', 'GPS & IFF SIGNALS RESTORED', 'money');
+  }
+}
+
+function triggerEwBlackout(reason = 'BLACKOUT EW PULSE DETECTED') {
+  const ew = mpMatch.ew;
+  if (ew.active || G.gameMode !== 'bf') return false;
+  let jx = 0, jz = 0;
+  if (city && city.ewRelayPos) {
+    jx = city.ewRelayPos.x + 2.5;
+    jz = city.ewRelayPos.z;
+  } else if (bfZones.length) {
+    jx = bfZones[0].x + 6;
+    jz = bfZones[0].z;
+  }
+  const safe = typeof findClearSpotNear === 'function' ? findClearSpotNear(jx, jz, 1, 14) : { x: jx, z: jz };
+  ew.active = true;
+  ew.duration = 28;
+  ew.jammerHp = ew.jammerMaxHp;
+  ew.jammerPos = { x: safe.x, z: safe.z };
+  if (typeof THREE !== 'undefined' && typeof scene !== 'undefined' && scene && scene.add) {
+    const mesh = buildEwJammerMesh();
+    const gy = typeof groundHeightAt === 'function' ? groundHeightAt(safe.x, safe.z) : 0;
+    mesh.position.set(safe.x, gy, safe.z);
+    scene.add(mesh);
+    ew.jammerMesh = mesh;
+    ew.jammerHitMesh = mesh.userData.hitMesh;
+  }
+  const banner = $('ew-jam-banner');
+  if (banner) banner.classList.remove('hidden');
+  const mmWrap = document.querySelector('.minimap-wrap');
+  if (mmWrap) mmWrap.classList.add('ew-jammed');
+  notify('CYBER WARFARE', reason + ' — DESTROY RED JAMMER BEACON!', 'danger');
+  if (G.sound && G.sound.ui) G.sound.ui();
+  return true;
+}
+
+function damageEwJammer(amount) {
+  const ew = mpMatch.ew;
+  if (!ew.active) return false;
+  ew.jammerHp = Math.max(0, ew.jammerHp - amount);
+  if (ew.jammerHp <= 0) {
+    if (ew.jammerPos && typeof spawnExplosion === 'function') {
+      spawnExplosion(ew.jammerPos.x, 1.5, ew.jammerPos.z, 1.2);
+      G.sound.crash(0.75);
+    }
+    clearEwBlackout(true);
+    return true;
+  }
+  return false;
+}
+
+function clearMultiplayerModeObjects() {
+  clearEwBlackout(false);
+  for (const side of ['playerFlag', 'enemyFlag']) {
+    const f = mpMatch.ctf[side];
+    removeAndDisposeMesh(f.mesh);
+    f.mesh = null;
+    f.carrier = null;
+    f.state = 'at_base';
+  }
+  for (const a of allies) a.carryingFlag = null;
+  for (const t of thugs) t.carryingFlag = null;
+  player.carryingFlag = null;
+  removeAndDisposeMesh(mpMatch.defense.coreMesh);
+  removeAndDisposeMesh(mpMatch.defense.resupplyMesh);
+  mpMatch.defense.coreMesh = null;
+  mpMatch.defense.resupplyMesh = null;
+  mpMatch.tdm.hvt = null;
+}
+
+function setConquestZoneRingVisibility(visible) {
+  for (const z of bfZones) {
+    const show = visible || z.owner === 'player' || z.owner === 'enemy';
+    if (z.mesh) z.mesh.visible = show;
+    if (z.ring) z.ring.visible = show;
+    if (z.flag && z.flag.parent) z.flag.visible = visible;
+  }
+}
+
+function dropFlagAt(flag, x, z) {
+  if (!flag || flag.state !== 'carried') return;
+  if (flag.carrier && typeof flag.carrier === 'object') flag.carrier.carryingFlag = null;
+  if (flag.carrier === 'player') player.carryingFlag = null;
+  flag.carrier = null;
+  flag.state = 'dropped';
+  flag.dropTimer = 18;
+  flag.x = clamp(x, -KC.WORLD_LIMIT + 6, KC.WORLD_LIMIT - 6);
+  flag.z = clamp(z, -KC.WORLD_LIMIT + 6, KC.WORLD_LIMIT - 6);
+  if (flag.mesh) {
+    const gy = typeof groundHeightAt === 'function' ? groundHeightAt(flag.x, flag.z) : 0;
+    flag.mesh.position.set(flag.x, gy, flag.z);
+    flag.mesh.scale.setScalar(1);
+    if (flag.mesh.userData.ring) flag.mesh.userData.ring.visible = true;
+  }
+  notify('CTF', (flag.side === 'player' ? 'BLUEFOR' : 'OPFOR') + ' FLAG DROPPED!', flag.side === 'player' ? 'danger' : 'money');
+}
+
+function returnFlagHome(flag) {
+  if (!flag) return;
+  if (flag.carrier && typeof flag.carrier === 'object') flag.carrier.carryingFlag = null;
+  if (flag.carrier === 'player') player.carryingFlag = null;
+  flag.carrier = null;
+  flag.state = 'at_base';
+  flag.x = flag.homeX;
+  flag.z = flag.homeZ;
+  if (flag.mesh) {
+    const gy = typeof groundHeightAt === 'function' ? groundHeightAt(flag.homeX, flag.homeZ) : 0;
+    flag.mesh.position.set(flag.homeX, gy, flag.homeZ);
+    flag.mesh.scale.setScalar(1);
+    if (flag.mesh.userData.ring) flag.mesh.userData.ring.visible = true;
+  }
+}
+
+function initMultiplayerModeState() {
+  clearMultiplayerModeObjects();
+  const mode = KC.getMpMode ? KC.getMpMode(G.mpMode).id : 'conquest';
+  mpMatch.mode = mode;
+  mpMatch.ended = false;
+  mpMatch.winner = null;
+  mpMatch.scores = { player: 0, enemy: 0 };
+  mpMatch.ew.timer = 38;
+  const respBtn = $('respawn-btn');
+  if (respBtn) respBtn.innerHTML = 'WAKE UP <span>→</span>';
+
+  const map = currentBfMap();
+  setConquestZoneRingVisibility(mode === 'conquest');
+
+  if (mode === 'tdm') {
+    mpMatch.targetScore = map.id === 'quarry' ? 25 : map.id === 'crossroads' ? 35 : 50;
+    mpMatch.tdm.hvt = null;
+    mpMatch.tdm.hvtTimer = 24;
+  } else if (mode === 'ctf') {
+    mpMatch.targetScore = 3;
+    const pBase = bfBasePoint('ally');
+    const eBase = bfBasePoint('enemy');
+    const setupFlag = (f, baseX, baseZ, side) => {
+      f.side = side;
+      f.homeX = baseX;
+      f.homeZ = baseZ;
+      f.x = baseX;
+      f.z = baseZ;
+      f.state = 'at_base';
+      f.carrier = null;
+      f.dropTimer = 0;
+      const col = (side === 'player') ? (PLAYER_TEAM === 'blue' ? 0x4a90d9 : 0xd94a4a) : (PLAYER_TEAM === 'blue' ? 0xd94a4a : 0x4a90d9);
+      const mesh = buildCtfFlagMesh(col);
+      mesh.position.set(baseX, groundHeightAt(baseX, baseZ), baseZ);
+      scene.add(mesh);
+      f.mesh = mesh;
+    };
+    setupFlag(mpMatch.ctf.playerFlag, pBase.x + 5, pBase.z, 'player');
+    setupFlag(mpMatch.ctf.enemyFlag, eBase.x - 5, eBase.z, 'enemy');
+  } else if (mode === 'base_defense') {
+    const d = mpMatch.defense;
+    d.wave = 1;
+    d.maxWaves = 5;
+    d.phase = 'prep';
+    d.prepTimer = 6;
+    d.waveTotal = 0;
+    d.waveSpawned = 0;
+    d.waveRemaining = 0;
+    d.coreHp = 1000;
+    d.coreMaxHp = 1000;
+    d.doctrine = 'dprk';
+    d.artilleryTimer = 14;
+    mpMatch.targetScore = 5;
+    const base = bfBasePoint('ally');
+    d.corePos = { x: base.x, z: base.z };
+    const coreMesh = buildDefenseCoreMesh();
+    coreMesh.position.set(base.x, groundHeightAt(base.x, base.z), base.z);
+    scene.add(coreMesh);
+    d.coreMesh = coreMesh;
+    const supply = new THREE.Mesh(
+      new THREE.BoxGeometry(1.4, 0.9, 1.0),
+      new THREE.MeshStandardMaterial({ color: 0x57e6c2, emissive: 0x267565, emissiveIntensity: 0.7, flatShading: true })
+    );
+    supply.position.set(base.x + 4.5, groundHeightAt(base.x + 4.5, base.z) + 0.45, base.z);
+    scene.add(supply);
+    d.resupplyMesh = supply;
+  } else {
+    mpMatch.targetScore = map.tickets;
+    if (bfZones.length) bfZones[0].isEwSector = true;
+  }
+}
+
+function endMultiplayerMatch(winner, subtitle) {
+  if (mpMatch.ended) return;
+  mpMatch.ended = true;
+  mpMatch.winner = winner;
+  clearEwBlackout(false);
+  const won = winner === 'player';
+  showBanner(won ? 'VICTORY' : 'DEFEAT', subtitle || currentBfMap().name);
+  notify('MATCH OVER', (won ? 'COALITION VICTORY — ' : 'OPFOR VICTORY — ') + subtitle, won ? 'money' : 'danger');
+  if (won) G.sound.missionComplete();
+  die();
+  const dtEl = document.querySelector('.death-title');
+  if (dtEl) dtEl.textContent = won ? 'VICTORY' : 'DEFEAT';
+  const respBtn = $('respawn-btn');
+  if (respBtn) respBtn.innerHTML = 'PLAY AGAIN <span>→</span>';
+}
+
+function damageDefenseCore(dmg, attackerPos = null) {
+  const d = mpMatch.defense;
+  if (mpMatch.ended || mpMatch.mode !== 'base_defense') return;
+  d.coreHp = Math.max(0, d.coreHp - dmg);
+  if (attackerPos && d.corePos) {
+    addTracer(new THREE.Vector3(attackerPos.x, 1.4, attackerPos.z), new THREE.Vector3(d.corePos.x, 1.8, d.corePos.z), 0xff5b5b, 0.55);
+    spawnParticles(d.corePos.x, 2.0, d.corePos.z, 0x57e6c2, 4, 2.5, 0.3, 8);
+  }
+  if (d.coreHp <= 0) {
+    endMultiplayerMatch('enemy', 'COMMAND CORE DESTROYED');
+  }
+}
+
+function updateElectronicWarfare(dt) {
+  const ew = mpMatch.ew;
+  if (ew.active) {
+    ew.duration -= dt;
+    if (ew.jammerMesh && ew.jammerMesh.userData.dish) {
+      ew.jammerMesh.userData.dish.rotation.y += dt * 3.5;
+    }
+    if (ew.duration <= 0) clearEwBlackout(false);
+    return;
+  }
+  if (G.mode !== 'playing') return;
+  ew.timer -= dt;
+  if (ew.timer <= 0) {
+    if (mpMatch.mode === 'conquest') {
+      const ewZone = bfZones.find((z) => z.isEwSector) || bfZones[0];
+      if (ewZone && ewZone.owner === 'enemy') {
+        triggerEwBlackout('BLACKOUT RELAY CAPTURED BY OPFOR');
+        ew.timer = 48;
+      } else {
+        ew.timer = 20;
+      }
+    } else if (mpMatch.mode === 'tdm' || mpMatch.mode === 'ctf') {
+      triggerEwBlackout('AXIS BLACKOUT EW JAMMER ACTIVE');
+      ew.timer = 55;
+    }
+  }
+}
+
 function updateBattlefieldHUD() {
   const bar = $('bf-hud-bar');
   if (bar) bar.classList.toggle('hidden', G.gameMode !== 'bf' || G.mode === 'menu');
   const modeBadge = $('bf-mode-badge');
+  const mode = mpMatch.mode || G.mpMode || 'conquest';
   if (modeBadge) {
-    const modeInfo = KC.getMpMode ? KC.getMpMode(G.mpMode) : { shortName: 'CONQUEST' };
+    const modeInfo = KC.getMpMode ? KC.getMpMode(mode) : { shortName: 'CONQUEST' };
     modeBadge.textContent = modeInfo.shortName || 'CONQUEST';
   }
   if (G.gameMode !== 'bf') return;
+
+  const bLbl = $('bf-blue-label'), rLbl = $('bf-red-label');
   const bNum = $('bf-blue-tickets'), rNum = $('bf-red-tickets');
   const bBar = $('bf-blue-bar'), rBar = $('bf-red-bar');
+  const row = $('bf-flags-row');
+
+  if (mode === 'base_defense') {
+    const d = mpMatch.defense;
+    const pct = Math.max(0, Math.round((d.coreHp / d.coreMaxHp) * 100));
+    if (bLbl) bLbl.textContent = 'CORE HP';
+    if (rLbl) rLbl.textContent = 'HOSTILES';
+    if (bNum) bNum.textContent = pct + '%';
+    if (rNum) rNum.textContent = d.phase === 'prep' ? 'PREP' : String(d.waveRemaining);
+    if (bBar) bBar.style.width = pct + '%';
+    if (rBar) rBar.style.width = clamp(d.waveTotal ? (d.waveRemaining / d.waveTotal) * 100 : 0, 0, 100) + '%';
+    if (row) {
+      const docName = (TACTICAL_DOCTRINES[d.doctrine] && TACTICAL_DOCTRINES[d.doctrine].name) || 'HOSTILES';
+      row.innerHTML = '<span class="bf-mode-pill amber">WAVE ' + d.wave + '/' + d.maxWaves + ' · ' + docName + '</span>';
+    }
+    return;
+  }
+
+  if (mode === 'tdm' || mode === 'ctf') {
+    const target = mpMatch.targetScore || (mode === 'ctf' ? 3 : 50);
+    const blueScore = PLAYER_TEAM === 'blue' ? mpMatch.scores.player : mpMatch.scores.enemy;
+    const redScore = PLAYER_TEAM === 'red' ? mpMatch.scores.player : mpMatch.scores.enemy;
+    if (bLbl) bLbl.textContent = 'BLUEFOR';
+    if (rLbl) rLbl.textContent = 'OPFOR';
+    if (bNum) bNum.textContent = String(blueScore);
+    if (rNum) rNum.textContent = String(redScore);
+    if (bBar) bBar.style.width = clamp((blueScore / target) * 100, 0, 100) + '%';
+    if (rBar) rBar.style.width = clamp((redScore / target) * 100, 0, 100) + '%';
+    if (row) {
+      if (mode === 'tdm') {
+        const hvtTxt = (mpMatch.tdm.hvt && mpMatch.tdm.hvt.alive) ? ' · ⚡ HVT ACTIVE (+3)' : '';
+        row.innerHTML = '<span class="bf-mode-pill amber">FIRST TO ' + target + hvtTxt + '</span>';
+      } else {
+        const pf = mpMatch.ctf.playerFlag, ef = mpMatch.ctf.enemyFlag;
+        const stTxt = (f) => f.state === 'at_base' ? 'SAFE' : f.state === 'carried' ? 'TAKEN' : 'DROP';
+        const pCls = pf.state === 'at_base' ? 'blue' : pf.state === 'carried' ? 'red' : 'amber';
+        const eCls = ef.state === 'at_base' ? 'red' : ef.state === 'carried' ? 'blue' : 'amber';
+        row.innerHTML = '<span class="bf-mode-pill ' + pCls + '">BLU FLAG: ' + stTxt(pf) + '</span>' +
+          '<span class="bf-mode-pill ' + eCls + '">RED FLAG: ' + stTxt(ef) + '</span>';
+      }
+    }
+    return;
+  }
+
+  /* Conquest HUD */
+  if (bLbl) bLbl.textContent = 'BLUEFOR';
+  if (rLbl) rLbl.textContent = 'OPFOR';
+  const maxT = Math.max(1, currentBfMap().tickets || 200);
   const blueTickets = PLAYER_TEAM === 'blue' ? bfTickets.player : bfTickets.enemy;
   const redTickets = PLAYER_TEAM === 'red' ? bfTickets.player : bfTickets.enemy;
   if (bNum) bNum.textContent = Math.max(0, Math.ceil(blueTickets));
   if (rNum) rNum.textContent = Math.max(0, Math.ceil(redTickets));
-  if (bBar) bBar.style.width = clamp((blueTickets / 200) * 100, 0, 100) + '%';
-  if (rBar) rBar.style.width = clamp((redTickets / 200) * 100, 0, 100) + '%';
-  const row = $('bf-flags-row');
+  if (bBar) bBar.style.width = clamp((blueTickets / maxT) * 100, 0, 100) + '%';
+  if (rBar) rBar.style.width = clamp((redTickets / maxT) * 100, 0, 100) + '%';
   if (row) {
-    if (row.children.length !== bfZones.length) {
+    if (row.children.length !== bfZones.length || !row.children[0]?.classList?.contains('bf-flag-pill')) {
       row.innerHTML = '';
       for (const z of bfZones) {
         const d = document.createElement('span');
         d.className = 'bf-flag-pill';
         d.textContent = z.code || z.name[0];
-        d.title = z.name + (z.label ? ' — ' + z.label : '');
+        d.title = z.name + (z.label ? ' — ' + z.label : '') + (z.isEwSector ? ' [EW RELAY]' : '');
         row.appendChild(d);
       }
     }
@@ -10060,22 +10700,42 @@ function updateBattlefieldHUD() {
         : z.owner === 'enemy'
           ? (PLAYER_TEAM === 'blue' ? 'enemy' : 'player')
           : 'neutral';
-      pill.className = 'bf-flag-pill ' + ownerColor + (z.contested || z.capturing ? ' contested' : '');
+      pill.className = 'bf-flag-pill ' + ownerColor + (z.contested || z.capturing ? ' contested' : '') + (z.isEwSector ? ' ew-relay' : '');
     }
   }
 }
 
-function updateBattlefield(dt) {
-  if (G.gameMode !== 'bf') return;
+function maintainSquads(minAllies = 9, minEnemies = 13, doctrine = null) {
   const enemyTeam = PLAYER_TEAM === 'blue' ? 'red' : 'blue';
-  const playerColor = PLAYER_TEAM === 'blue' ? 0x4a90d9 : 0xd94a4a;
-  const enemyColor = enemyTeam === 'blue' ? 0x4a90d9 : 0xd94a4a;
-  const playerFaction = PLAYER_TEAM === 'blue' ? 'BLUEFOR' : 'OPFOR';
-  const enemyFaction = enemyTeam === 'blue' ? 'BLUEFOR' : 'OPFOR';
-  const px = activeVehicle ? activeVehicle.x : player.pos.x;
-  const pz = activeVehicle ? activeVehicle.z : player.pos.z;
-  let activeCaptureMsg = '';
+  const doc = doctrine || defaultMapEnemyDoctrine();
+  const livingEnemies = thugs.filter((t) => t.alive).length;
+  if (livingEnemies < minEnemies) {
+    const eZones = mpMatch.mode === 'conquest' ? bfZones.filter((z) => z.owner === 'enemy') : [];
+    const src = eZones.length ? KC.pick(eZones) : bfBasePoint('enemy');
+    const need = Math.min(4, minEnemies - livingEnemies);
+    for (let i = 0; i < need; i++) {
+      const p = findClearSpotNear(src.x, src.z, 5, 14);
+      const h = makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
+      assignTacticalProfile(h, doc, mpMatch.mode === 'ctf' && i === 0 ? 'runner' : null, livingEnemies + i);
+    }
+  }
+  const livingAllies = allies.filter((a) => a.alive).length;
+  if (livingAllies < minAllies) {
+    const pZones = mpMatch.mode === 'conquest' ? bfZones.filter((z) => z.owner === 'player') : [];
+    const src = pZones.length ? KC.pick(pZones) : bfBasePoint('ally');
+    const need = Math.min(3, minAllies - livingAllies);
+    for (let i = 0; i < need; i++) {
+      const p = findClearSpotNear(src.x, src.z, 5, 14);
+      makeAlly(p.x, p.z, {
+        role: mpMatch.mode === 'ctf' ? (i === 0 ? 'runner' : i === 1 ? 'escort' : 'defender') : null,
+        squadId: livingAllies + i
+      });
+    }
+  }
+}
 
+function updateConquestMode(dt, enemyTeam, playerColor, enemyColor, playerFaction, enemyFaction, px, pz) {
+  let activeCaptureMsg = '';
   for (const z of bfZones) {
     let blueCount = (G.mode === 'playing' && dist2(px, pz, z.x, z.z) < z.radius) ? 1 : 0;
     for (const a of allies) {
@@ -10121,48 +10781,12 @@ function updateBattlefield(dt) {
     }
   }
 
-  /* Periodic Squad Reinforcements for both teams */
   bfReinforceTimer -= dt;
   if (bfReinforceTimer <= 0) {
-    bfReinforceTimer = 15;
-    const livingEnemies = thugs.filter((t) => t.alive).length;
-    if (livingEnemies < 14 && bfTickets.enemy > 10) {
-      const eZones = bfZones.filter((z) => z.owner === 'enemy');
-      const src = eZones.length ? KC.pick(eZones) : bfBasePoint('enemy');
-      for (let i = 0; i < 3; i++) {
-        const p = findClearSpotNear(src.x, src.z, 5, 14);
-        makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
-      }
-    }
-    const livingAllies = allies.filter((a) => a.alive).length;
-    if (livingAllies < 9 && bfTickets.player > 10) {
-      const pZones = bfZones.filter((z) => z.owner === 'player');
-      const src = pZones.length ? KC.pick(pZones) : bfBasePoint('ally');
-      for (let i = 0; i < 2; i++) {
-        const p = findClearSpotNear(src.x, src.z, 5, 14);
-        makeAlly(p.x, p.z);
-      }
-    }
+    bfReinforceTimer = 14;
+    if (bfTickets.enemy > 8 && bfTickets.player > 8) maintainSquads(9, 14);
   }
 
-  /* NPC Vehicle War: both AI factions launch their own attacks on a cadence */
-  bfConvoyTimer -= dt;
-  if (bfConvoyTimer <= 0) {
-    bfConvoyTimer = rand(16, 26);
-    if (!city || !city.noVehicles) {
-      if (countNpcDrivenVehicles() < 6) {
-        launchNpcVehicleAssault('enemy');
-        launchNpcVehicleAssault('ally');
-        if (Math.random() < 0.5) launchNpcVehicleAssault('ally'); /* blue fields a real war */
-        if (Math.random() < 0.4) launchNpcHeliAssault('enemy');
-        if (Math.random() < 0.4) launchNpcHeliAssault('ally');
-        if (Math.random() < 0.3) launchNpcBoatCrew('enemy');
-        if (Math.random() < 0.3) launchNpcBoatCrew('ally');
-      }
-    }
-  }
-
-  /* Ticket Bleed based on sector majority */
   const playerOwned = bfZones.filter((z) => z.owner === 'player').length;
   const enemyOwned = bfZones.filter((z) => z.owner === 'enemy').length;
   if (playerOwned > enemyOwned) bfTickets.enemy -= (playerOwned - enemyOwned) * dt * 0.25;
@@ -10172,26 +10796,262 @@ function updateBattlefield(dt) {
 
   if (bfTickets.enemy <= 0) {
     bfTickets.enemy = 0;
-    showBanner('VICTORY', currentBfMap().name + ' SECURED');
-    notify('BATTLEFIELD', playerFaction + ' VICTORY!', 'money');
-    die();
-    const dtEl = document.querySelector('.death-title');
-    if (dtEl) dtEl.textContent = 'VICTORY';
+    endMultiplayerMatch('player', currentBfMap().name + ' SECURED');
   } else if (bfTickets.player <= 0) {
     bfTickets.player = 0;
-    showBanner('DEFEAT', 'ALLIED TICKETS DEPLETED');
-    notify('BATTLEFIELD', enemyFaction + ' VICTORY', 'danger');
-    die();
-    const dtEl = document.querySelector('.death-title');
-    if (dtEl) dtEl.textContent = 'DEFEAT';
+    endMultiplayerMatch('enemy', 'ALLIED TICKETS DEPLETED');
   }
-
-  updateBattlefieldHUD();
 
   const title = $('objective-title');
   const sub = $('objective-sub');
-  if (title) title.textContent = activeCaptureMsg || 'CONQUEST · RIVERFRONT';
+  if (title) title.textContent = activeCaptureMsg || ('CONQUEST · ' + currentBfMap().name);
   if (sub) sub.innerHTML = 'SECTORS ' + playerOwned + '/' + bfZones.length + ' · ' + PLAYER_TEAM.toUpperCase() + ' ' + Math.ceil(bfTickets.player) + ' vs ' + enemyTeam.toUpperCase() + ' ' + Math.ceil(bfTickets.enemy) + ' · [M] DEPLOY';
+}
+
+function updateTdmMode(dt) {
+  bfReinforceTimer -= dt;
+  if (bfReinforceTimer <= 0) {
+    bfReinforceTimer = 8;
+    maintainSquads(10, 14);
+  }
+  mpMatch.tdm.hvtTimer -= dt;
+  if (mpMatch.tdm.hvtTimer <= 0 && (!mpMatch.tdm.hvt || !mpMatch.tdm.hvt.alive)) {
+    mpMatch.tdm.hvtTimer = 38;
+    const candidates = thugs.filter((t) => t.alive);
+    if (candidates.length) {
+      const pick = KC.pick(candidates);
+      pick.isHvt = true;
+      pick.maxHp = Math.round(pick.maxHp * 1.45);
+      pick.hp = pick.maxHp;
+      mpMatch.tdm.hvt = pick;
+      notify('TDM INTEL', 'HIGH-VALUE TARGET MARKED (+3 KILLS / +$180)', 'money');
+    }
+  }
+  if (mpMatch.scores.player >= mpMatch.targetScore) {
+    endMultiplayerMatch('player', 'TDM KILL TARGET REACHED (' + mpMatch.scores.player + ')');
+  } else if (mpMatch.scores.enemy >= mpMatch.targetScore) {
+    endMultiplayerMatch('enemy', 'OPFOR REACHED ' + mpMatch.targetScore + ' KILLS');
+  }
+  const title = $('objective-title');
+  const sub = $('objective-sub');
+  if (title) title.textContent = 'TEAM DEATHMATCH // FIRST TO ' + mpMatch.targetScore;
+  if (sub) sub.innerHTML = 'KILLS ' + mpMatch.scores.player + ' vs ' + mpMatch.scores.enemy + (mpMatch.tdm.hvt && mpMatch.tdm.hvt.alive ? ' · HVT ACTIVE (+3)' : '') + ' · [M] DEPLOY';
+}
+
+function updateCtfMode(dt, px, pz) {
+  bfReinforceTimer -= dt;
+  if (bfReinforceTimer <= 0) {
+    bfReinforceTimer = 10;
+    maintainSquads(10, 12);
+  }
+
+  const processFlag = (flag, enemyFlag, carrierSide) => {
+    const isEnemyFlag = flag.side === 'enemy';
+    if (flag.state === 'carried') {
+      if (flag.carrier === 'player') {
+        if (G.mode !== 'playing') { dropFlagAt(flag, px, pz); return; }
+        flag.x = px; flag.z = pz;
+        if (flag.mesh) {
+          flag.mesh.position.set(px, (activeVehicle ? 1.8 : player.pos.y + 1.1), pz);
+          flag.mesh.scale.setScalar(0.65);
+        }
+      } else if (flag.carrier && flag.carrier.alive) {
+        const cp = flag.carrier.group.position;
+        flag.x = cp.x; flag.z = cp.z;
+        if (flag.mesh) {
+          flag.mesh.position.set(cp.x, (cp.y || 0) + 1.2, cp.z);
+          flag.mesh.scale.setScalar(0.65);
+        }
+      } else {
+        dropFlagAt(flag, flag.x, flag.z);
+      }
+      /* Check capture at carrier's home base when home flag is safe */
+      const home = enemyFlag;
+      if (home.state === 'at_base' && dist2(flag.x, flag.z, home.homeX, home.homeZ) < 4.5) {
+        mpMatch.scores[carrierSide]++;
+        notify('CAPTURE THE FLAG', (carrierSide === 'player' ? 'BLUEFOR' : 'OPFOR') + ' CAPTURED THE FLAG! (' + mpMatch.scores[carrierSide] + '/' + mpMatch.targetScore + ')', carrierSide === 'player' ? 'money' : 'danger');
+        if (carrierSide === 'player') { state.cash += 250; G.sound.missionComplete(); }
+        returnFlagHome(flag);
+      }
+      return;
+    }
+
+    if (flag.state === 'dropped') {
+      flag.dropTimer -= dt;
+      if (flag.dropTimer <= 0) {
+        returnFlagHome(flag);
+        notify('CTF', (flag.side === 'player' ? 'BLUEFOR' : 'OPFOR') + ' FLAG AUTO-RETURNED', '');
+        return;
+      }
+    }
+
+    /* Check pickups / returns by friendly team or enemy team */
+    const grabbers = isEnemyFlag
+      ? (G.mode === 'playing' && !activeVehicle ? [{ isPlayer: true, x: px, z: pz }] : []).concat(allies.filter((a) => a.alive && !a.carryingFlag).map((a) => ({ actor: a, x: a.group.position.x, z: a.group.position.z })))
+      : thugs.filter((t) => t.alive && !t.carryingFlag).map((t) => ({ actor: t, x: t.group.position.x, z: t.group.position.z }));
+
+    for (const g of grabbers) {
+      if (dist2(g.x, g.z, flag.x, flag.z) < 3.4) {
+        flag.state = 'carried';
+        flag.carrier = g.isPlayer ? 'player' : g.actor;
+        if (g.isPlayer) player.carryingFlag = flag;
+        else g.actor.carryingFlag = flag;
+        if (flag.mesh && flag.mesh.userData.ring) flag.mesh.userData.ring.visible = false;
+        notify('CTF', (isEnemyFlag ? 'BLUEFOR TOOK OPFOR FLAG!' : 'OPFOR TOOK BLUEFOR FLAG!'), isEnemyFlag ? 'money' : 'danger');
+        break;
+      }
+    }
+
+    if (flag.state === 'dropped') {
+      const returners = isEnemyFlag
+        ? thugs.filter((t) => t.alive).map((t) => ({ x: t.group.position.x, z: t.group.position.z }))
+        : (G.mode === 'playing' ? [{ x: px, z: pz }] : []).concat(allies.filter((a) => a.alive).map((a) => ({ x: a.group.position.x, z: a.group.position.z })));
+      for (const r of returners) {
+        if (dist2(r.x, r.z, flag.x, flag.z) < 3.4) {
+          returnFlagHome(flag);
+          notify('CTF', (isEnemyFlag ? 'OPFOR' : 'BLUEFOR') + ' FLAG RETURNED TO BASE!', isEnemyFlag ? 'danger' : 'money');
+          break;
+        }
+      }
+    }
+  };
+
+  processFlag(mpMatch.ctf.enemyFlag, mpMatch.ctf.playerFlag, 'player');
+  processFlag(mpMatch.ctf.playerFlag, mpMatch.ctf.enemyFlag, 'enemy');
+
+  if (mpMatch.scores.player >= mpMatch.targetScore) {
+    endMultiplayerMatch('player', 'ALL 3 ENEMY FLAGS CAPTURED');
+  } else if (mpMatch.scores.enemy >= mpMatch.targetScore) {
+    endMultiplayerMatch('enemy', 'OPFOR CAPTURED 3 FLAGS');
+  }
+
+  const title = $('objective-title');
+  const sub = $('objective-sub');
+  const pf = mpMatch.ctf.playerFlag, ef = mpMatch.ctf.enemyFlag;
+  if (title) title.textContent = player.carryingFlag ? 'RETURN ENEMY FLAG TO HOME BASE!' : 'CAPTURE THE FLAG · ' + mpMatch.scores.player + ' - ' + mpMatch.scores.enemy;
+  if (sub) sub.innerHTML = 'BLU FLAG: ' + pf.state.toUpperCase() + ' · RED FLAG: ' + ef.state.toUpperCase() + ' · FIRST TO ' + mpMatch.targetScore;
+}
+
+function updateBaseDefenseMode(dt, px, pz) {
+  const d = mpMatch.defense;
+  const enemyTeam = PLAYER_TEAM === 'blue' ? 'red' : 'blue';
+  if (d.coreMesh && d.coreMesh.userData.coreCrystal) {
+    d.coreMesh.userData.coreCrystal.rotation.y += dt * 1.6;
+  }
+  if (d.resupplyMesh) {
+    d.resupplyMesh.rotation.y += dt * 1.4;
+    d.resupplyTimer = Math.max(0, d.resupplyTimer - dt);
+    if (G.mode === 'playing' && d.resupplyTimer <= 0 && dist2(px, pz, d.resupplyMesh.position.x, d.resupplyMesh.position.z) < 3.5) {
+      d.resupplyTimer = 6.0;
+      state.health = Math.min(100, state.health + 45);
+      state.armor = Math.min(100, state.armor + 45);
+      state.grenades = Math.max(state.grenades || 0, 3);
+      state.ammo = BF_WEAPONS.map((w, idx) => getMagazineCapacity(idx));
+      notify('RESUPPLY', 'AMMO, ARMOR & FRAGS REPLENISHED', 'money');
+      G.sound.ui();
+    }
+  }
+
+  if (d.phase === 'prep') {
+    d.prepTimer -= dt;
+    if (d.prepTimer <= 0) {
+      const doctrines = ['dprk', 'russia', 'pla', 'russia', 'pla'];
+      d.doctrine = doctrines[(d.wave - 1) % doctrines.length];
+      d.phase = 'active';
+      d.waveTotal = 6 + d.wave * 3;
+      d.waveSpawned = 0;
+      d.waveRemaining = d.waveTotal;
+      maintainSquads(10, 0, d.doctrine);
+      const docInfo = TACTICAL_DOCTRINES[d.doctrine];
+      showBanner('WAVE ' + d.wave + ' // ' + docInfo.name, 'DEFEND THE COMMAND CORE');
+      notify('BASE DEFENSE', 'WAVE ' + d.wave + ': ' + docInfo.name + ' INBOUND', 'danger');
+      if (d.wave === 1 || d.wave === 3 || d.wave === 5) {
+        triggerEwBlackout('WAVE ' + d.wave + ' CYBER BLACKOUT JAMMING ACTIVE');
+      }
+      /* Spawn wave vanguard */
+      const outer = bfZones.filter((z) => z.owner !== 'player');
+      const spawnSrc = outer.length ? outer : [bfBasePoint('enemy')];
+      for (let i = 0; i < d.waveTotal; i++) {
+        const s = spawnSrc[i % spawnSrc.length];
+        const p = findClearSpotNear(s.x, s.z, 6, 18);
+        const h = makeHostile('thug', p.x, p.z, { military: true, team: enemyTeam, gangster: false });
+        assignTacticalProfile(h, d.doctrine, null, i);
+        if (d.wave === d.maxWaves && i === 0) {
+          h.isBoss = true;
+          h.maxHp = 320;
+          h.hp = 320;
+          h.damage = Math.round(h.damage * 1.35);
+        }
+        d.waveSpawned++;
+      }
+    }
+  } else {
+    const aliveWave = thugs.filter((t) => t.alive).length;
+    d.waveRemaining = aliveWave;
+    if (d.wave >= 2 && !city?.noVehicles && d.artilleryTimer !== undefined) {
+      d.artilleryTimer -= dt;
+      if (d.artilleryTimer <= 0) {
+        d.artilleryTimer = 14;
+        if (countNpcDrivenVehicles() < 4) launchNpcVehicleAssault('enemy');
+      }
+    }
+    if (aliveWave <= 0) {
+      if (d.wave >= d.maxWaves) {
+        endMultiplayerMatch('player', 'ALL 5 AXIS ASSAULT WAVES REPELLED');
+        return;
+      }
+      d.wave++;
+      d.phase = 'prep';
+      d.prepTimer = 8;
+      clearEwBlackout(false);
+      state.cash += 300;
+      notify('WAVE CLEARED', 'PREPARE FOR WAVE ' + d.wave + ' (+$300 · RESUPPLY AT CORE)', 'money');
+      G.sound.missionComplete();
+    }
+  }
+
+  const title = $('objective-title');
+  const sub = $('objective-sub');
+  if (title) title.textContent = d.phase === 'prep'
+    ? ('WAVE ' + d.wave + ' IN ' + Math.ceil(d.prepTimer) + 's')
+    : ('WAVE ' + d.wave + '/' + d.maxWaves + ' · ' + (TACTICAL_DOCTRINES[d.doctrine]?.name || 'ASSAULT'));
+  if (sub) sub.innerHTML = 'CORE HP ' + Math.round(d.coreHp) + '/' + d.coreMaxHp + ' · HOSTILES ' + d.waveRemaining + ' · RESUPPLY AT FOB';
+}
+
+function updateBattlefield(dt) {
+  if (G.gameMode !== 'bf' || mpMatch.ended) return;
+  const enemyTeam = PLAYER_TEAM === 'blue' ? 'red' : 'blue';
+  const playerColor = PLAYER_TEAM === 'blue' ? 0x4a90d9 : 0xd94a4a;
+  const enemyColor = enemyTeam === 'blue' ? 0x4a90d9 : 0xd94a4a;
+  const playerFaction = PLAYER_TEAM === 'blue' ? 'BLUEFOR' : 'OPFOR';
+  const enemyFaction = enemyTeam === 'blue' ? 'BLUEFOR' : 'OPFOR';
+  const px = activeVehicle ? activeVehicle.x : player.pos.x;
+  const pz = activeVehicle ? activeVehicle.z : player.pos.z;
+
+  updateElectronicWarfare(dt);
+
+  /* Combined-arms NPC Vehicle War (crossroads & heartland) */
+  if (mpMatch.mode !== 'base_defense') {
+    bfConvoyTimer -= dt;
+    if (bfConvoyTimer <= 0) {
+      bfConvoyTimer = rand(15, 24);
+      if (city && !city.noVehicles && countNpcDrivenVehicles() < 6) {
+        launchNpcVehicleAssault('enemy');
+        launchNpcVehicleAssault('ally');
+        if (Math.random() < 0.45) launchNpcHeliAssault('enemy');
+        if (Math.random() < 0.45) launchNpcHeliAssault('ally');
+        if (Math.random() < 0.3) launchNpcBoatCrew('enemy');
+        if (Math.random() < 0.3) launchNpcBoatCrew('ally');
+      }
+    }
+  }
+
+  if (mpMatch.mode === 'tdm') updateTdmMode(dt);
+  else if (mpMatch.mode === 'ctf') updateCtfMode(dt, px, pz);
+  else if (mpMatch.mode === 'base_defense') updateBaseDefenseMode(dt, px, pz);
+  else updateConquestMode(dt, enemyTeam, playerColor, enemyColor, playerFaction, enemyFaction, px, pz);
+
+  updateBattlefieldHUD();
 }
 
 function updateContract(dt) {
@@ -12110,30 +12970,34 @@ function drawMinimap() {
   const top = cy - (pz + MM_EXTENT) * viewScale;
   ctx.drawImage(minimapBase, 0, 0, minimapBase.width, minimapBase.height, left, top, drawSize, drawSize);
 
-  /* Battlefield Live Sector Overlays on Minimap */
+  /* Battlefield Live Sector, Mode & EW Overlays on Minimap */
+  const ewJammed = G.gameMode === 'bf' && mpMatch.ew && mpMatch.ew.active;
   if (G.gameMode === 'bf') {
-    for (const z of bfZones) {
-      const zx = cx + (z.x - px) * viewScale;
-      const zz = cy + (z.z - pz) * viewScale;
-      const zr = z.radius * viewScale;
-      const playerColor = PLAYER_TEAM === 'blue' ? '#4a90d9' : '#d94a4a';
-      const enemyColor = PLAYER_TEAM === 'blue' ? '#d94a4a' : '#4a90d9';
-      const col = z.owner === 'player' ? playerColor : z.owner === 'enemy' ? enemyColor : '#9aa4b2';
-      ctx.beginPath();
-      ctx.arc(zx, zz, zr, 0, Math.PI * 2);
-      ctx.fillStyle = z.owner === 'player' ? 'rgba(74,144,217,0.22)' : z.owner === 'enemy' ? 'rgba(217,74,74,0.22)' : 'rgba(160,170,185,0.16)';
-      ctx.fill();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 13px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(z.code || z.name[0], zx, zz);
+    if (mpMatch.mode === 'conquest') {
+      for (const z of bfZones) {
+        const zx = cx + (z.x - px) * viewScale;
+        const zz = cy + (z.z - pz) * viewScale;
+        const zr = z.radius * viewScale;
+        const playerColor = PLAYER_TEAM === 'blue' ? '#4a90d9' : '#d94a4a';
+        const enemyColor = PLAYER_TEAM === 'blue' ? '#d94a4a' : '#4a90d9';
+        const col = z.owner === 'player' ? playerColor : z.owner === 'enemy' ? enemyColor : '#9aa4b2';
+        ctx.beginPath();
+        ctx.arc(zx, zz, zr, 0, Math.PI * 2);
+        ctx.fillStyle = z.owner === 'player' ? 'rgba(74,144,217,0.22)' : z.owner === 'enemy' ? 'rgba(217,74,74,0.22)' : 'rgba(160,170,185,0.16)';
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(z.code || z.name[0], zx, zz);
+      }
     }
     for (const a of allies) {
       if (!a.alive) continue;
+      if (ewJammed && Math.hypot(a.group.position.x - px, a.group.position.z - pz) > 24) continue;
       const ax = cx + (a.group.position.x - px) * viewScale;
       const az = cy + (a.group.position.z - pz) * viewScale;
       ctx.fillStyle = '#65b8ff';
@@ -12202,7 +13066,49 @@ function drawMinimap() {
   }
   for (const t of thugs) {
     if (!t.alive) continue;
+    if (ewJammed) continue;
     blip(t.group.position.x, t.group.position.z, '#ff6a4a', 3.2, 'dot');
+  }
+  if (G.gameMode === 'bf') {
+    if (mpMatch.mode === 'ctf') {
+      const pf = mpMatch.ctf.playerFlag;
+      const ef = mpMatch.ctf.enemyFlag;
+      if (pf) {
+        blip(pf.homeX, pf.homeZ, '#4a90d9', 3.6, 'square');
+        blip(pf.x, pf.z, '#7be0ff', 4.6, 'diamond');
+      }
+      if (ef) {
+        blip(ef.homeX, ef.homeZ, '#d94a4a', 3.6, 'square');
+        blip(ef.x, ef.z, '#ff6464', 4.6, 'diamond');
+      }
+    } else if (mpMatch.mode === 'tdm' && mpMatch.tdm.hvt && mpMatch.tdm.hvt.alive && !ewJammed) {
+      blip(mpMatch.tdm.hvt.group.position.x, mpMatch.tdm.hvt.group.position.z, '#ffb13b', 5.0, 'diamond');
+    } else if (mpMatch.mode === 'base_defense' && mpMatch.defense.corePos) {
+      const cp = mpMatch.defense.corePos;
+      const cpx = cx + (cp.x - px) * viewScale;
+      const cpz = cy + (cp.z - pz) * viewScale;
+      ctx.beginPath();
+      ctx.arc(cpx, cpz, 18 * viewScale, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(87,230,194,0.85)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      blip(cp.x, cp.z, '#57e6c2', 5.0, 'diamond');
+    }
+    if (ewJammed && mpMatch.ew.jammerPos) {
+      const jp = mpMatch.ew.jammerPos;
+      const jx = cx + (jp.x - px) * viewScale;
+      const jz = cy + (jp.z - pz) * viewScale;
+      ctx.beginPath();
+      ctx.arc(jx, jz, 26, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,64,64,0.16)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,80,80,0.75)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      blip(jp.x, jp.z, '#ff4d4d', 4.8, 'diamond');
+    }
   }
   for (const car of cars) {
     if (!car.isPolice || car.controlled) continue;
@@ -12233,8 +13139,20 @@ function drawMinimap() {
   ctx.fill();
   ctx.restore();
 
+  if (ewJammed) {
+    ctx.fillStyle = 'rgba(18, 8, 12, 0.36)';
+    ctx.fillRect(0, 0, size, size);
+    const scanOff = Math.floor((performance.now() * 0.08) % 10);
+    ctx.fillStyle = 'rgba(255, 72, 72, 0.14)';
+    for (let y = scanOff; y < size; y += 10) ctx.fillRect(0, y, size, 2);
+    ctx.fillStyle = '#ff6d6d';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('EW BLACKOUT', cx, size - 22);
+  }
+
   ctx.restore();
-  ctx.strokeStyle = 'rgba(242,232,213,0.12)';
+  ctx.strokeStyle = ewJammed ? 'rgba(255,75,75,0.65)' : 'rgba(242,232,213,0.12)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(cx, cy, radius - 1, 0, Math.PI * 2);
@@ -12709,8 +13627,10 @@ function startGame() {
     bfConvoyTimer = 10;
     clearThugs();
     clearAllies();
-    spawnBattlefieldEnemies();
-    spawnBattlefieldAllies(8);
+    prepareBattlefieldTeams();
+    initMultiplayerModeState();
+    if (mpMatch.mode !== 'base_defense') spawnBattlefieldEnemies();
+    spawnBattlefieldAllies(10);
     seedNpcVehicleWar();
     G.mode = 'deploying';
     if (document.pointerLockElement) document.exitPointerLock();
@@ -12725,7 +13645,8 @@ function startGame() {
     updateWeaponView(0);
     if (KC.multiplayer) KC.multiplayer.updateSessionUI();
     showSpawnSelect((base) => spawnAtBase(base));
-    showBanner(mpModeInfo.name, bfMap.name + ' // CHOOSE CLASS & SECTOR');
+    const docLabel = (TACTICAL_DOCTRINES[defaultMapEnemyDoctrine()] && TACTICAL_DOCTRINES[defaultMapEnemyDoctrine()].name) || 'OPFOR';
+    showBanner(mpModeInfo.name, bfMap.name + ' · VS ' + docLabel + ' // CHOOSE CLASS');
   }
 }
 
@@ -12753,8 +13674,17 @@ function die() {
   if (playerRig) playerRig.group.visible = false;
   state.damageFlash = 1;
   $('damage-flash').style.opacity = '1';
-  if (G.gameMode === 'bf') {
-    bfTickets.player = Math.max(0, bfTickets.player - 1);
+  if (G.gameMode === 'bf' && !mpMatch.ended) {
+    if (mpMatch.mode === 'ctf' && player.carryingFlag) {
+      const f = player.carryingFlag;
+      player.carryingFlag = null;
+      dropFlagAt(f, player.pos.x, player.pos.z);
+    }
+    if (mpMatch.mode === 'tdm') {
+      mpMatch.scores.enemy = Math.min(mpMatch.targetScore, (mpMatch.scores.enemy || 0) + 1);
+    } else if (mpMatch.mode === 'conquest') {
+      bfTickets.player = Math.max(0, bfTickets.player - 1);
+    }
     updateBattlefieldHUD();
   }
   const dtEl = document.querySelector('.death-title');
@@ -12822,13 +13752,17 @@ function respawn() {
   drawMinimap();
   updateWeaponView(0);
   if (G.gameMode === 'bf') {
-    if (bfTickets.player <= 0 || bfTickets.enemy <= 0) {
-      bfTickets = { player: 200, enemy: 200 };
+    if (mpMatch.ended) {
+      startGame();
+      return;
+    }
+    if (mpMatch.mode === 'conquest' && (bfTickets.player <= 0 || bfTickets.enemy <= 0)) {
+      bfTickets = { player: currentBfMap().tickets || 200, enemy: currentBfMap().tickets || 200 };
     }
     G.mode = 'deploying';
     if (document.pointerLockElement) document.exitPointerLock();
     showSpawnSelect((base) => spawnAtBase(base));
-    showBanner('REDEPLOY', 'SELECT CONTROLLED SECTOR');
+    showBanner('REDEPLOY', mpMatch.mode === 'base_defense' ? 'HOLD THE COMMAND CORE' : 'SELECT CONTROLLED SECTOR');
   } else {
     let spawn = findSafeSpawn();
     resetPlayer(spawn);
@@ -13196,6 +14130,7 @@ function toMenu() {
   removeCops();
   clearThugs();
   clearAllies();
+  clearMultiplayerModeObjects();
   clearRandomEvent(true);
   removeContractMarker();
   removeCorpses();
@@ -14781,6 +15716,7 @@ function teardownWorld() {
   removeCorpses();
   clearThugs();
   clearAllies();
+  clearMultiplayerModeObjects();
   for (const a of peds) {
     if (a.model) removeCharacterTargets(a);
     scene.remove(a.group);
@@ -15142,6 +16078,13 @@ window.POLYGONE = {
   selectBfMap,
   selectMultiplayerMap,
   setMpMode,
+  mpMatch,
+  TACTICAL_DOCTRINES,
+  computeSquadObjective,
+  initMultiplayerModeState,
+  triggerEwBlackout,
+  clearEwBlackout,
+  damageEwJammer,
   loadCampaignSave,
   saveCampaignProgress,
   clearCampaignSave,

@@ -1920,6 +1920,40 @@ KC.buildBattlefield = function (scene) {
   addFloodlight(12, 12);
   addFloodlight(-12, -12);
 
+  /* Blackout EW Command Relay Masts (north depot approach) + Analog Signal Flares */
+  city.ewRelayPos = { x: 10, z: -34 };
+  for (const [mx, mz, col] of [[10, -34, 0xff4b4b], [-10, -34, 0xffb13b]]) {
+    addBox(2.2, 0.45, 2.2, darkConcreteMat, mx, 0.22, mz, 0, { collide: true, tag: 'prop' });
+    addCylinder(0.28, 0.44, 10.5, 6, metalMat, mx, 5.45, mz);
+    const mastDishPivot = new THREE.Group();
+    mastDishPivot.position.set(mx, 10.9, mz);
+    const mastDish = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 0.3, 0.8, 7), metalMat);
+    mastDish.rotation.x = Math.PI * 0.34;
+    mastDishPivot.add(mastDish);
+    scene.add(mastDishPivot);
+    const mastStrobe = addGlowSprite(col, mx, 12.1, mz, 3.6, 0.72, false);
+    city.updaters.push((t) => {
+      mastDishPivot.rotation.y = t * 1.3;
+      mastStrobe.material.opacity = 0.35 + 0.45 * Math.abs(Math.sin(t * 3.2 + mx));
+    });
+  }
+  addWatchtower(-102, 38);
+  for (const [fx, fz, fcol] of [
+    [114, 130, 0x65b8ff],
+    [126, 130, 0x65b8ff],
+    [8, 8, 0xffb13b],
+    [-104, 114, 0x57e6c2],
+    [-50, -170, 0xff5b5b]
+  ]) {
+    addCylinder(0.15, 0.18, 0.38, 6, rustMat, fx, 0.19, fz, { ray: false });
+    const fGlow = addGlowSprite(fcol, fx, 0.58, fz, 2.5, 0.75, false);
+    addLightPool(fx, 0.05, fz, fcol, 10, 0.24);
+    city.updaters.push((t) => {
+      const flick = 0.88 + 0.2 * Math.sin(t * 9.0 + fx + fz);
+      fGlow.scale.set(2.5 * flick, 2.5 * flick, 1);
+    });
+  }
+
   /* --- 4. SECTOR DELTA: RIVERFRONT FUEL DOCKS (SOUTHWEST, x: -110, z: 110) --- */
   /* 3 Industrial Fuel Storage Tanks */
   for (const tz of [82, 100, 118]) {
@@ -2239,6 +2273,7 @@ KC.buildBattlefield = function (scene) {
     /* Bravo Artillery Ridge & Delta Docks */
     { x: 124, z: -105, heading: Math.PI / 2, color: 0x5c533e, style: 'humvee', kind: 'parked' },
     { x: -102, z: 96, heading: 0, color: 0x3a4a5c, style: 'suv', kind: 'parked' },
+    { x: -96, z: 126, heading: Math.PI / 2, color: 0x46543c, style: 'humvee', kind: 'parked' },
     /* Opfor Fortress (ALPHA) — Heavy Tank & Armored APC */
     { x: -34, z: -176, heading: 0, color: 0x3f4338, style: 'tank', kind: 'parked' },
     { x: -46, z: -172, heading: 0, color: 0x3d3632, style: 'humvee', kind: 'parked' },

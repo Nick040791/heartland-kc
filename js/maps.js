@@ -281,7 +281,7 @@ KC.buildArenaMap = function (scene, def) {
         : spec.style === 'wood' ? mat.wood
           : mat.concrete;
     const doorW = Math.min(spec.doorW || 5, w - 4);
-    const door = spec.door || 'south';
+    const doorSet = new Set(Array.isArray(spec.doors) ? spec.doors : [spec.door || 'south']);
 
     /* floor */
     addBox(w, 0.12, d, mat.concreteDark, x, 0.06, z, 0, { ray: false, cast: false });
@@ -293,7 +293,7 @@ KC.buildArenaMap = function (scene, def) {
       { axis: 'z', at: x + w / 2 - t / 2, len: d, side: 'east' }
     ];
     for (const ws of wallSpecs) {
-      const isDoor = ws.side === door;
+      const isDoor = doorSet.has(ws.side);
       if (ws.axis === 'x') {
         if (isDoor) {
           const segLen = (ws.len - doorW) / 2;
@@ -391,6 +391,41 @@ KC.buildArenaMap = function (scene, def) {
     addGlowSprite(0xffd9a0, tw.x, th + 1.6, tw.z, 3.2, 0.4, true);
     addLightPool(tw.x, 0.05, tw.z, 0xffc27a, 16, 0.2);
     city.watchtowerLadders.push({ x: tw.x, z: tw.z, height: th });
+  }
+
+  /* ---------- Concrete Jersey barriers ---------- */
+  for (const br of (def.barriers || [])) {
+    addBox(br.alongZ ? 0.85 : (br.len || 5.2), 1.15, br.alongZ ? (br.len || 5.2) : 0.85, mat.concrete, br.x, 0.575, br.z, 0, { collide: true, tag: 'cover' });
+  }
+
+  /* ---------- WW3 Electronic Warfare Relay Masts ---------- */
+  city.ewRelayPos = (def.ewMasts && def.ewMasts.length) ? { x: def.ewMasts[0].x, z: def.ewMasts[0].z } : null;
+  for (const m of (def.ewMasts || [])) {
+    addBox(2.0, 0.4, 2.0, mat.concreteDark, m.x, 0.2, m.z, 0, { collide: true, tag: 'prop' });
+    addCylinder(0.28, 0.42, 9.2, 6, mat.metal, m.x, 4.8, m.z, { collide: false });
+    const pivot = new THREE.Group();
+    pivot.position.set(m.x, 9.6, m.z);
+    const dish = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 0.25, 0.7, 7), mat.metal);
+    dish.rotation.x = Math.PI * 0.35;
+    pivot.add(dish);
+    scene.add(pivot);
+    const strobe = addGlowSprite(m.color || 0xff4b4b, m.x, 10.6, m.z, 3.2, 0.72, false);
+    city.updaters.push((t) => {
+      pivot.rotation.y = t * 1.4;
+      strobe.material.opacity = 0.35 + 0.45 * Math.abs(Math.sin(t * 3.5 + m.x));
+    });
+  }
+
+  /* ---------- Analog Ground Signal Flares ---------- */
+  for (const f of (def.flares || [])) {
+    const col = f.color || 0xff9f3b;
+    addCylinder(0.14, 0.16, 0.36, 6, mat.rust, f.x, 0.18, f.z, { collide: false, ray: false });
+    const glow = addGlowSprite(col, f.x, 0.55, f.z, 2.4, 0.72, false);
+    addLightPool(f.x, 0.05, f.z, col, 9, 0.24);
+    city.updaters.push((t) => {
+      const flick = 0.88 + 0.22 * Math.sin(t * 9.5 + f.x + f.z);
+      glow.scale.set(2.4 * flick, 2.4 * flick, 1);
+    });
   }
 
   /* ---------- Capture sectors ---------- */
@@ -570,18 +605,32 @@ KC.buildArenaMap = function (scene, def) {
       { code: 'E', name: 'RIDGE CAMP', label: 'OPFOR STAGING', x: 0, z: -78, owner: 'enemy', radius: 15, color: 0xd94a4a }
     ],
     buildings: [
-      { x: -52, z: -40, w: 44, d: 30, h: 11, style: 'metal', door: 'south', doorW: 9 },
-      { x: 54, z: -42, w: 26, d: 22, h: 13, style: 'concrete', door: 'west', doorW: 5 },
-      { x: 58, z: 44, w: 24, d: 18, h: 8, style: 'brick', door: 'north', doorW: 5 },
-      { x: -60, z: 46, w: 26, d: 20, h: 7, style: 'metal', door: 'east', doorW: 7 },
-      { x: -14, z: -64, w: 18, d: 14, h: 6, style: 'concrete', door: 'south', doorW: 4 },
-      { x: 18, z: 40, w: 16, d: 14, h: 6, style: 'concrete', door: 'north', doorW: 4 }
+      { x: -52, z: -40, w: 44, d: 30, h: 11, style: 'metal', doors: ['south', 'east'], doorW: 9 },
+      { x: 54, z: -42, w: 26, d: 22, h: 13, style: 'concrete', doors: ['west', 'south'], doorW: 5 },
+      { x: 58, z: 44, w: 24, d: 18, h: 8, style: 'brick', doors: ['north', 'west'], doorW: 5 },
+      { x: -60, z: 46, w: 26, d: 20, h: 7, style: 'metal', doors: ['east', 'north'], doorW: 7 },
+      { x: -14, z: -64, w: 18, d: 14, h: 6, style: 'concrete', doors: ['south', 'east'], doorW: 4 },
+      { x: 18, z: 40, w: 16, d: 14, h: 6, style: 'concrete', doors: ['north', 'west'], doorW: 4 }
     ],
     containers: quarryContainers,
     sandbags: [
       { x: 0, z: -16, len: 10 }, { x: -14, z: 20, len: 8, alongZ: true },
       { x: 16, z: 22, len: 8, alongZ: true }, { x: -34, z: -4, len: 7 },
-      { x: 34, z: -6, len: 7 }, { x: 0, z: 30, len: 12 }, { x: -70, z: 0, len: 8, alongZ: true }
+      { x: 34, z: -6, len: 7 }, { x: 0, z: 30, len: 12 }, { x: -70, z: 0, len: 8, alongZ: true },
+      { x: 70, z: 2, len: 8, alongZ: true }
+    ],
+    barriers: [
+      { x: -16, z: -6, len: 5.5 }, { x: 16, z: 16, len: 5.5 },
+      { x: -28, z: 46, len: 5, alongZ: true }, { x: 28, z: -50, len: 5, alongZ: true }
+    ],
+    ewMasts: [
+      { x: 0, z: -42, color: 0xff4b4b },
+      { x: 0, z: 40, color: 0xffb13b }
+    ],
+    flares: [
+      { x: -10, z: 74, color: 0x65b8ff }, { x: 10, z: 74, color: 0x65b8ff },
+      { x: -10, z: 4, color: 0xffb13b }, { x: 10, z: 4, color: 0xffb13b },
+      { x: -10, z: -78, color: 0xff5b5b }, { x: 10, z: -78, color: 0xff5b5b }
     ],
     crates: [
       { x: -34, z: 12, stack: true }, { x: 36, z: 12 }, { x: -8, z: -34 },
@@ -594,7 +643,8 @@ KC.buildArenaMap = function (scene, def) {
     attachments: [
       { x: -4, z: 26, type: 'extmag' }, { x: 4, z: 26, type: 'grip' },
       { x: -44, z: -30, type: 'scope' }, { x: 46, z: -34, type: 'silencer' },
-      { x: 0, z: -66, type: 'extmag' }, { x: -6, z: 66, type: 'grip' }
+      { x: 0, z: -66, type: 'extmag' }, { x: -6, z: 66, type: 'grip' },
+      { x: -70, z: 20, type: 'silencer' }, { x: 70, z: 20, type: 'scope' }
     ],
     spawn: { player: { x: 0, z: 80 }, enemy: { x: 0, z: -86 } }
   };
@@ -603,7 +653,7 @@ KC.buildArenaMap = function (scene, def) {
     id: 'crossroads',
     name: 'RIVERBEND CROSSROADS',
     tag: 'MID RANGE',
-    blurb: 'Light armour · 5 sectors',
+    blurb: 'Mechanized · 5 sectors',
     seed: 8123,
     size: 420,
     bounds: 180,
@@ -629,19 +679,19 @@ KC.buildArenaMap = function (scene, def) {
       { code: 'E', name: 'RIDGE CAMP', label: 'OPFOR BASE', x: 112, z: -138, owner: 'enemy', radius: 16, color: 0xd94a4a }
     ],
     buildings: [
-      /* Town square framing the crossroads */
-      { x: -38, z: -26, w: 22, d: 18, h: 9, style: 'brick', door: 'south' },
-      { x: 38, z: -26, w: 22, d: 18, h: 11, style: 'brick', door: 'south' },
-      { x: -40, z: 30, w: 24, d: 18, h: 8, style: 'concrete', door: 'north' },
-      { x: 42, z: 34, w: 20, d: 20, h: 12, style: 'concrete', door: 'north' },
+      /* Town square framing the crossroads: multi-door breachable corner houses */
+      { x: -38, z: -26, w: 22, d: 18, h: 9, style: 'brick', doors: ['south', 'east'] },
+      { x: 38, z: -26, w: 22, d: 18, h: 11, style: 'brick', doors: ['south', 'west'] },
+      { x: -40, z: 30, w: 24, d: 18, h: 8, style: 'concrete', doors: ['north', 'east'] },
+      { x: 42, z: 34, w: 20, d: 20, h: 12, style: 'concrete', doors: ['north', 'west'] },
       /* Depot sheds */
-      { x: -96, z: -92, w: 40, d: 26, h: 9, style: 'metal', door: 'east', doorW: 10 },
+      { x: -96, z: -92, w: 40, d: 26, h: 9, style: 'metal', doors: ['east', 'south'], doorW: 10 },
       { x: -132, z: -56, w: 20, d: 16, h: 7, style: 'metal', door: 'south' },
       /* Church + hall on the east ridge */
-      { x: 96, z: -88, w: 20, d: 30, h: 14, style: 'brick', door: 'west', doorW: 5 },
+      { x: 96, z: -88, w: 20, d: 30, h: 14, style: 'brick', doors: ['west', 'south'], doorW: 5 },
       { x: 128, z: -60, w: 16, d: 14, h: 6, style: 'concrete', door: 'south' },
       /* Farmstead south-west */
-      { x: -120, z: 78, w: 22, d: 16, h: 7, style: 'wood', door: 'east' },
+      { x: -120, z: 78, w: 22, d: 16, h: 7, style: 'wood', doors: ['east', 'south'] },
       { x: -146, z: 108, w: 16, d: 12, h: 5, style: 'wood', door: 'north' }
     ],
     containers: [
@@ -657,6 +707,18 @@ KC.buildArenaMap = function (scene, def) {
       { x: -110, z: 106, len: 10 }, { x: 112, z: -116, len: 10 },
       { x: -60, z: 20, len: 8 }, { x: 66, z: -8, len: 8 }
     ],
+    barriers: [
+      { x: -14, z: -42, len: 6 }, { x: 14, z: 42, len: 6 },
+      { x: -56, z: 12, len: 6, alongZ: true }, { x: 56, z: -12, len: 6, alongZ: true }
+    ],
+    ewMasts: [
+      { x: 24, z: -52, color: 0xff4b4b }
+    ],
+    flares: [
+      { x: -102, z: 124, color: 0x65b8ff },
+      { x: -12, z: 12, color: 0xffb13b },
+      { x: 104, z: -130, color: 0xff5b5b }
+    ],
     crates: [
       { x: -30, z: 4, stack: true }, { x: 32, z: 6 }, { x: -88, z: -74, stack: true },
       { x: 104, z: -74 }, { x: -110, z: 90 }, { x: 120, z: -120, stack: true }
@@ -664,7 +726,7 @@ KC.buildArenaMap = function (scene, def) {
     barrels: [
       { x: -46, z: 6 }, { x: -49, z: 9 }, { x: 50, z: 12 }, { x: -104, z: -104 }
     ],
-    towers: [{ x: -150, z: -20 }, { x: 150, z: 40 }, { x: 0, z: -140 }],
+    towers: [{ x: -150, z: -20 }, { x: 150, z: 40 }, { x: 0, z: -140 }, { x: 0, z: 136 }],
     attachments: [
       { x: -6, z: 8, type: 'extmag' }, { x: 6, z: -8, type: 'grip' },
       { x: -90, z: -80, type: 'scope' }, { x: 90, z: -76, type: 'silencer' },
@@ -674,8 +736,11 @@ KC.buildArenaMap = function (scene, def) {
     parkedSpots: [
       { x: -96, z: 148, heading: 0, color: 0x4a5a3a, style: 'humvee' },
       { x: -118, z: 116, heading: Math.PI / 2, color: 0x3b4d38, style: 'humvee' },
+      { x: -78, z: 138, heading: Math.PI / 4, color: 0x5c5b46, style: 'tank' },
       { x: 120, z: -122, heading: Math.PI, color: 0x3f4338, style: 'humvee' },
       { x: 100, z: -158, heading: 0, color: 0x4a3230, style: 'armored' },
+      { x: 76, z: -140, heading: -Math.PI * 0.75, color: 0x4b5340, style: 'tank' },
+      { x: -64, z: -92, heading: Math.PI / 2, color: 0x625a44, style: 'humvee' },
       { x: -70, z: -124, heading: Math.PI / 2, color: 0x5c533e, style: 'tank' }
     ],
     vehicleSpots: [],
