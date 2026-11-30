@@ -1006,3 +1006,26 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
   #deploy-map { width: 260px; height: 260px; }
   .bf-ticket-track { width: 48px; }
 }
+
+/* ---------------- Campaign subtitles ---------------- */
+.campaign-subtitle {
+  position: absolute; left: 50%; bottom: 148px; transform: translateX(-50%);
+  max-width: min(760px, 82vw); padding: 10px 20px;
+  background: rgba(6, 7, 11, 0.74);
+  border-left: 2px solid var(--amber);
+  color: var(--cream); font-size: 15px; line-height: 1.5;
+  letter-spacing: 0.02em; text-align: left; z-index: 22;
+  pointer-events: none;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+}
+.campaign-subtitle.hidden { display: none; }
+.campaign-subtitle-speaker {
+  display: block; margin-bottom: 3px;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.22em;
+  color: var(--amber); text-transform: uppercase;
+}
+.campaign-subtitle-line { display: block; }
+
+@media (max-width: 620px) {
+  .campaign-subtitle { bottom: 120px; font-size: 13px; padding: 8px 14px; }
+}

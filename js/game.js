@@ -1251,7 +1251,8 @@ const WEAPONS = [
   { name: 'VECTOR CARBINE', slot: '02', mag: 24, damage: 55, rate: 0.095, spread: 0.007, adsSpread: 0.002, moveSpread: 0.016, range: 175, falloff: 0.72, velocity: 780, damageTiers: [[26, 28], [46, 23], [Infinity, 19]], hitMults: { head: 1.6, upperTorso: 1.0, lowerTorso: 1.0, limb: 0.92 }, penetration: 0.60, recoil: 0.0085, recoilH: 0.0038, reload: 1.6, sound: 'rifle', headMult: 2.8, torsoMult: 0.95, limbMult: 0.50 },
   { name: 'PUMP SHOTGUN', slot: '03', mag: 8, damage: 240, rate: 0.82, spread: 0.026, adsSpread: 0.018, moveSpread: 0.04, range: 48, falloff: 0.18, velocity: 420, damageTiers: [[11, 200], [22, 112], [Infinity, 56]], hitMults: { head: 1.5, upperTorso: 1.1, lowerTorso: 1.0, limb: 0.85 }, penetration: 0.42, recoil: 0.024, recoilH: 0.010, reload: 2.2, sound: 'shotgun', headMult: 2.2, torsoMult: 0.95, limbMult: 0.65, pellets: 8 },
   { name: 'SNIPER RIFLE', slot: '04', mag: 5, damage: 118, rate: 0.85, spread: 0.0012, adsSpread: 0.0003, moveSpread: 0.010, range: 300, falloff: 0.88, velocity: 1020, damageTiers: [[65, 90], [120, 80], [Infinity, 72]], hitMults: { head: 2.8, upperTorso: 1.25, lowerTorso: 1.0, limb: 0.85 }, penetration: 0.85, recoil: 0.025, recoilH: 0.007, reload: 2.6, sound: 'sniper', headMult: 3.5, torsoMult: 0.96, limbMult: 0.55, scoped: true },
-  { name: 'MICRO-UZI SMG', slot: '05', mag: 32, damage: 34, rate: 0.068, spread: 0.010, adsSpread: 0.003, moveSpread: 0.018, range: 135, falloff: 0.6, velocity: 420, damageTiers: [[16, 26], [30, 20], [Infinity, 16]], hitMults: { head: 1.55, upperTorso: 1.0, lowerTorso: 1.0, limb: 0.9 }, penetration: 0.46, recoil: 0.0085, recoilH: 0.0045, reload: 1.45, sound: 'rifle', headMult: 2.5, torsoMult: 0.92, limbMult: 0.50 }
+  { name: 'MICRO-UZI SMG', slot: '05', mag: 32, damage: 34, rate: 0.068, spread: 0.010, adsSpread: 0.003, moveSpread: 0.018, range: 135, falloff: 0.6, velocity: 420, damageTiers: [[16, 26], [30, 20], [Infinity, 16]], hitMults: { head: 1.55, upperTorso: 1.0, lowerTorso: 1.0, limb: 0.9 }, penetration: 0.46, recoil: 0.0085, recoilH: 0.0045, reload: 1.45, sound: 'rifle', headMult: 2.5, torsoMult: 0.92, limbMult: 0.50 },
+  { name: 'RPG-7 LAUNCHER', slot: '06', mag: 1, damage: 340, rate: 1.35, spread: 0.006, adsSpread: 0.002, moveSpread: 0.02, range: 240, falloff: 1.0, velocity: 58, damageTiers: [[Infinity, 340]], hitMults: { head: 1, upperTorso: 1, lowerTorso: 1, limb: 1 }, penetration: 1.0, recoil: 0.05, recoilH: 0.012, reload: 2.4, sound: 'rocket', kind: 'rocket', blastRadius: 8.5, headMult: 1, torsoMult: 1, limbMult: 1 },
 ];
 
 const BF_WEAPONS = [
@@ -2953,7 +2954,8 @@ function setupWeapons() {
   const shotgun = buildShotgunView();
   const sniper = buildSniperView();
   const uzi = buildBattlefieldSMGView(null);
-  weaponGroups.push(pistol, rifle, shotgun, sniper, uzi);
+  const launcher = buildBattlefieldRPGView(makeBattlefieldCamoTexture());
+  weaponGroups.push(pistol, rifle, shotgun, sniper, uzi, launcher);
   const camo = makeBattlefieldCamoTexture();
   battlefieldWeaponGroups.push(
     buildBattlefieldPistolView(camo),
@@ -5446,6 +5448,95 @@ function findVehicleSpawn(spot, maxDistance = 24) {
   return null;
 }
 
+/* ============================================================
+   Campaign set dressing
+   The real map only contains surveyed buildings, so a residential
+   block can be empty grass. Camp acts drop lightweight low-poly set
+   pieces around their staging point instead of editing the survey data.
+   ============================================================ */
+const missionProps = [];
+function clearMissionProps() {
+  for (const p of missionProps) {
+    if (p.parent) p.parent.remove(p);
+    if (p.geometry) p.geometry.dispose();
+  }
+  missionProps.length = 0;
+}
+
+/* A small Kansas City residential street: brick bungalows, porches, fences. */
+function buildNeighbourhood(cx, cz, radius = 60) {
+  clearMissionProps();
+  const brick = [
+    new THREE.MeshStandardMaterial({ color: 0x8a4b37, roughness: 0.92 }),
+    new THREE.MeshStandardMaterial({ color: 0x6d4230, roughness: 0.94 }),
+    new THREE.MeshStandardMaterial({ color: 0x9a7d5c, roughness: 0.9 })
+  ];
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x3a3238, roughness: 0.88 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.85 });
+  const windowMat = new THREE.MeshStandardMaterial({
+    color: 0x1b2733, roughness: 0.25, metalness: 0.5,
+    emissive: 0xffc06a, emissiveIntensity: 0.18
+  });
+  const yardMat = new THREE.MeshStandardMaterial({ color: 0x3f5a37, roughness: 0.97 });
+  const asphalt = new THREE.MeshStandardMaterial({ color: 0x2f3138, roughness: 0.95 });
+
+  const add = (mesh) => { scene.add(mesh); missionProps.push(mesh); return mesh; };
+
+  /* The street itself runs east-west through the staging area. */
+  const road = add(new THREE.Mesh(new THREE.PlaneGeometry(radius * 2.4, 11), asphalt));
+  road.rotation.x = -Math.PI / 2;
+  road.position.set(cx, groundHeightAt(cx, cz) + 0.04, cz);
+  road.receiveShadow = true;
+
+  const lots = [
+    [-38, -26], [-12, -26], [14, -26], [38, -26],
+    [-38, 26], [-12, 26], [14, 26], [38, 26]
+  ];
+  for (const [ox, oz] of lots) {
+    const x = cx + ox, z = cz + oz;
+    const y = groundHeightAt(x, z);
+    const w = 9 + (Math.abs(ox) % 3), d = 8.5, h = 4.2 + (Math.abs(oz) % 2) * 0.7;
+
+    const yard = add(new THREE.Mesh(new THREE.BoxGeometry(w + 7, 0.06, d + 8), yardMat));
+    yard.position.set(x, y + 0.05, z);
+    yard.receiveShadow = true;
+
+    const body = add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), brick[Math.abs(ox + oz) % brick.length]));
+    body.position.set(x, y + h / 2, z);
+    body.castShadow = true;
+    body.receiveShadow = true;
+
+    const roof = add(new THREE.Mesh(new THREE.ConeGeometry(w * 0.78, 2.4, 4), roofMat));
+    roof.rotation.y = Math.PI / 4;
+    roof.position.set(x, y + h + 1.2, z);
+    roof.castShadow = true;
+
+    /* Porch facing the street. */
+    const porchZ = oz > 0 ? z - d / 2 - 1.2 : z + d / 2 + 1.2;
+    const porch = add(new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.22, 2.4), trimMat));
+    porch.position.set(x, y + 0.55, porchZ);
+    porch.receiveShadow = true;
+    for (const px of [-1.9, 1.9]) {
+      const post = add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.4, 0.18), trimMat));
+      post.position.set(x + px, y + 1.75, porchZ + (oz > 0 ? 0.9 : -0.9));
+    }
+
+    /* Two lit windows and a door. */
+    for (const wx of [-w * 0.26, w * 0.26]) {
+      const win = add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.2, 0.12), windowMat));
+      win.position.set(x + wx, y + 2.5, z + (oz > 0 ? -d / 2 - 0.08 : d / 2 + 0.08));
+    }
+    const door = add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.14), trimMat));
+    door.position.set(x, y + 1.1, z + (oz > 0 ? -d / 2 - 0.08 : d / 2 + 0.08));
+
+    /* Register real collision so the player cannot walk through the house. */
+    if (city) {
+      if (city.addCollider) city.addCollider(x, z, w, d, y + h, 'building');
+      else if (city.addColliderBox) city.addColliderBox(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y + h, 'building', y);
+    }
+  }
+}
+
 function spawnCars() {
   if (!city || city.noVehicles) return;
   for (const [spots, kind] of [[city.parkedSpots, 'parked'], [city.trafficSpots, 'traffic']]) {
@@ -7145,6 +7236,240 @@ function prepareBattlefieldTeams() {
   city.spawnPoints.player = (redPlayer ? bfSpawnLayout.enemy : bfSpawnLayout.player).map((point) => ({ ...point }));
   city.spawnPoints.enemy = (redPlayer ? bfSpawnLayout.player : bfSpawnLayout.enemy).map((point) => ({ ...point }));
   city.enemySpawns = city.spawnPoints.enemy.slice();
+}
+
+
+/* ============================================================
+   Campaign mission hooks (used by js/campaign.js)
+   ============================================================ */
+let missionAircraft = null;
+
+/* Put the game into a clean, mission-owned state: no free-roam peds, no
+   ambient police, no random events — only what the act spawns. */
+function beginMission() {
+  G.missionActive = true;
+  clearRandomEvent(true);
+  clearThugs();
+  clearAllies();
+  removeCorpses();
+  for (const p of peds) { if (p.group) scene.remove(p.group); }
+  peds.length = 0;
+  clearWanted(true);
+  state.wanted = 0;
+  state.health = 100;
+  state.armor = 50;
+  state.ammo = (G.gameMode === 'bf' ? BF_WEAPONS : WEAPONS).map((w, i) => getMagazineCapacity(i));
+  state.reloading = false;
+  state.firing = false;
+  pointer.firing = false;
+  pointer.aiming = false;
+}
+
+function endMission() {
+  G.missionActive = false;
+  despawnGunship();
+}
+
+/* Spawn a small fireteam of USMC allies around a point. */
+function spawnAlliesNear(x, z, count = 3) {
+  for (let i = 0; i < count; i++) {
+    const a = (i / Math.max(1, count)) * Math.PI * 2;
+    const r = 5 + i * 2.2;
+    const px = x + Math.cos(a) * r;
+    const pz = z + Math.sin(a) * r;
+    if (collidesCircle(px, pz, 0.5)) continue;
+    makeAlly(px, pz);
+  }
+}
+
+function countHostiles() {
+  let n = 0;
+  for (const t of thugs) if (t.alive) n++;
+  return n;
+}
+
+function clearHostiles() {
+  clearThugs();
+}
+
+/* Drop a usable RPG at a point and give the player a strong nudge toward it. */
+function spawnRpgPickup(x, z) {
+  if (!city) return null;
+  const y = groundHeightAt(x, z);
+  const group = new THREE.Group();
+  const tube = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.075, 0.075, 1.15, 8),
+    new THREE.MeshStandardMaterial({ color: 0x3c4436, roughness: 0.75, metalness: 0.35, flatShading: true })
+  );
+  tube.rotation.z = Math.PI / 2;
+  const warhead = new THREE.Mesh(
+    new THREE.ConeGeometry(0.13, 0.34, 8),
+    new THREE.MeshStandardMaterial({ color: 0x6a6b55, roughness: 0.8, flatShading: true })
+  );
+  warhead.rotation.z = -Math.PI / 2;
+  warhead.position.x = -0.72;
+  group.add(tube, warhead);
+  group.position.set(x, y + 0.35, z);
+  scene.add(group);
+
+  /* A tall amber beam so the launcher is obvious in the middle of a firefight. */
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffb13b, transparent: true, opacity: 0.16, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+  });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.3, 18, 10, 1, true), beamMat);
+  beam.position.set(x, y + 9, z);
+  scene.add(beam);
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(1.6, 2.1, 20),
+    new THREE.MeshBasicMaterial({ color: 0xffb13b, transparent: true, opacity: 0.55, side: THREE.DoubleSide, toneMapped: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(x, y + 0.12, z);
+  scene.add(ring);
+
+  G.missionRpg = { group, beam, ring, x, z, taken: false };
+  return G.missionRpg;
+}
+
+function updateMissionMarkers(dt) {
+  const r = G.missionRpg;
+  if (!r || r.taken) return;
+  if (r.beam) r.beam.material.opacity = 0.12 + Math.sin(gameTime * 3) * 0.05;
+  if (r.ring) {
+    r.ring.rotation.z += dt * 1.2;
+    const s = 1 + Math.sin(gameTime * 4) * 0.08;
+    r.ring.scale.set(s, s, 1);
+  }
+}
+
+function playerHasRocket() {
+  if (G.missionRpg && !G.missionRpg.taken) {
+    const d = dist2(player.pos.x, player.pos.z, G.missionRpg.x, G.missionRpg.z);
+    if (d < 2.6) {
+      G.missionRpg.taken = true;
+      scene.remove(G.missionRpg.group);
+      if (G.missionRpg.beam) scene.remove(G.missionRpg.beam);
+      if (G.missionRpg.ring) scene.remove(G.missionRpg.ring);
+      /* Battlefield loadout ships an RPG in slot 5; GTB unlocks it here. */
+      if (G.gameMode === 'bf') switchWeapon(4);
+      else {
+        player.attachments.push('rocket');
+        G.missionHasRocket = true;
+      }
+      notify('WEAPON', 'RPG-7 ACQUIRED', 'money');
+      G.sound.money();
+    }
+  }
+  if (G.missionHasRocket) return true;
+  return G.gameMode === 'bf' && state.weapon === 4;
+}
+
+/* Low-flying gunship the act finale must destroy. */
+function spawnGunship(x, z) {
+  despawnGunship();
+  const model = buildHelicopter(0x1d2026);
+  const y = Math.max(28, groundHeightAt(x, z) + 34);
+  model.group.position.set(x, y, z);
+  scene.add(model.group);
+  const craft = {
+    model,
+    group: model.group,
+    x, y, z,
+    radius: 26,
+    angle: Math.atan2(z, x),
+    hp: 3,
+    alive: true,
+    phase: 0
+  };
+  missionAircraft = craft;
+  G.missionAircraft = craft;
+  return craft;
+}
+
+function despawnGunship() {
+  if (missionAircraft) {
+    scene.remove(missionAircraft.group);
+    missionAircraft = null;
+    G.missionAircraft = null;
+  }
+}
+
+function gunshipAlive(craft) {
+  const c = craft || missionAircraft;
+  if (!c) return false;
+  return c.alive && c.hp > 0;
+}
+
+/* Circle the objective and take rocket hits. */
+function updateMissionAircraft(dt) {
+  const c = missionAircraft;
+  if (!c || !c.alive) return;
+  c.phase += dt;
+  c.angle += dt * 0.32;
+  const cx = c.x + Math.cos(c.angle) * c.radius;
+  const cz = c.z + Math.sin(c.angle) * c.radius;
+  const cy = c.y + Math.sin(c.phase * 1.7) * 2.2;
+  c.group.position.set(cx, cy, cz);
+  /* Aircraft nose runs along -Z, so face the tangent of the orbit. */
+  const tx = -Math.sin(c.angle), tz = Math.cos(c.angle);
+  c.group.rotation.y = Math.atan2(-tx, -tz);
+  /* Keep the rotors turning so it reads as a live gunship. */
+  c.rotorPhase = (c.rotorPhase || 0) + dt * 26;
+  if (c.model && c.model.rotorHub) c.model.rotorHub.rotation.y = c.rotorPhase;
+  if (c.model && c.model.tailRotor) c.model.tailRotor.rotation.x = c.rotorPhase * 1.6;
+
+  /* Rocket proximity check: the player fires real projectiles, so detect any
+     rocket that gets close enough to count as a hit. */
+  for (const rocket of activePlayerRockets) {
+    const rp = rocket.mesh.position;
+    const d = Math.hypot(rp.x - cx, rp.y - cy, rp.z - cz);
+    if (d < 9) {
+      rocket.hitGunship = true;
+      damageGunship(1, rp);
+    }
+  }
+}
+
+function damageGunship(amount, at) {
+  const c = missionAircraft;
+  if (!c || !c.alive) return;
+  c.hp -= amount;
+  spawnParticles(at ? at.x : c.group.position.x, at ? at.y : c.group.position.y,
+    at ? at.z : c.group.position.z, 0xffb13b, 20, 5, 0.8, 5);
+  G.sound.explosion();
+  if (c.hp <= 0) {
+    c.alive = false;
+    spawnParticles(c.group.position.x, c.group.position.y, c.group.position.z, 0xff7b2a, 46, 9, 1.6, 4);
+    addShockwave(c.group.position.x, c.group.position.z, 0xffb13b, 26);
+    showBanner('GUNSHIP DOWN', 'THE ASSAULT BREAKS');
+    despawnGunship();
+  }
+}
+
+/* USMC relief column: an LAV and two JLTVs rolling up the avenue. */
+function spawnReliefColumn(x, z) {
+  G.missionColumn = [];
+  const spots = [
+    { x: x + 14, z: z + 30, heading: Math.PI },
+    { x: x + 4, z: z + 44, heading: Math.PI },
+    { x: x + 24, z: z + 44, heading: Math.PI }
+  ];
+  for (const spot of spots) {
+    const v = makeCarObject({
+      ...spot,
+      kind: 'parked',
+      style: 'humvee',
+      color: 0x3d4a35
+    });
+    if (v) G.missionColumn.push(v);
+  }
+  /* Marines dismount. */
+  for (let i = 0; i < 4; i++) {
+    const px = x + 10 + i * 3, pz = z + 24 - i * 2;
+    if (!collidesCircle(px, pz, 0.5)) makeAlly(px, pz);
+  }
 }
 
 function spawnThugs(count, x, z) {
@@ -12197,6 +12522,17 @@ function updateObjective() {
   const title = $('objective-title');
   const sub = $('objective-sub');
   if (!title || !sub) return;
+  /* A running campaign act owns the objective card; free-roam contracts must
+     not overwrite it every frame. */
+  if (G.missionActive) {
+    const label = document.querySelector('#objective-card .objective-label');
+    if (label) label.innerHTML = '<span class="pulse-dot"></span>OBJECTIVE';
+    if (KC.campaign && KC.campaign.objective) {
+      title.textContent = KC.campaign.scene ? KC.campaign.scene.title : 'OBJECTIVE';
+      sub.textContent = KC.campaign.objective;
+    }
+    return;
+  }
   if (state.contract.stage === 'travel') {
     const d = Math.round(contractDistance());
     title.textContent = 'MEET THE CONTACT';
@@ -12603,6 +12939,8 @@ function completeRandomEvent(reason = 'COMPLETED') {
 function updateRandomEvent(dt) {
   if (G.mode !== 'playing') return;
   if (G.gameMode === 'bf') return;
+  /* Campaign acts script their own encounters; ambient events would collide. */
+  if (G.missionActive) return;
 
   if (!randomEvent.active) {
     randomEvent.cooldown -= dt;
@@ -13319,7 +13657,7 @@ function pollGamepad(dt) {
     if (justPressed('thermal')) toggleVisionMode('thermal');
     if (justPressed('weather')) cycleWeather();
     if (justPressed('timeOfDay')) cycleTimeOfDay();
-    if (justPressed('liveEvent')) triggerRandomEvent();
+    if (justPressed('liveEvent') && !G.missionActive) triggerRandomEvent();
     if (justPressed('roleplayMenu')) toggleRPMenu();
     if (justPressed('callCrew') && activeVehicle) callAllyCrewToVehicle(activeVehicle);
     const touchpadPressed = !!(rawGp && rawGp.buttons && rawGp.buttons[17] && (rawGp.buttons[17].pressed || rawGp.buttons[17].value > 0.55));
@@ -15506,6 +15844,17 @@ function performRPAction(act) {
 function toMenu() {
   if (document.pointerLockElement) document.exitPointerLock();
   if (KC.multiplayer) KC.multiplayer.leaveSession();
+  /* Leaving mid-act tears the mission down so nothing keeps ticking in the menu. */
+  if (G.missionActive || (KC.campaign && KC.campaign.active)) {
+    if (KC.campaignStop) KC.campaignStop();
+    if (typeof endMission === 'function') endMission();
+    if (typeof clearMissionProps === 'function') clearMissionProps();
+    if (typeof despawnGunship === 'function') despawnGunship();
+    G.missionHasRocket = false;
+    G.missionRpg = null;
+    G.missionAircraft = null;
+    G.missionColumn = null;
+  }
   G.mode = 'menu';
   rpMenuOpen = false;
   hideSpawnSelect();
@@ -16308,6 +16657,64 @@ function showModeSelectScreen(focus, preferKey = null) {
   return true;
 }
 
+/* Launch a scripted campaign act. Builds the GTB world (if needed) and hands
+   control to js/campaign.js, which owns the scenes. */
+function launchCampaignAct(actNumber) {
+  if (actNumber !== 1) {
+    notify('CAMPAIGN', 'ACT ' + actNumber + ' IS NOT AVAILABLE YET', 'danger');
+    return false;
+  }
+  if (!KC.campaignStartAct1) {
+    notify('CAMPAIGN', 'CAMPAIGN SCRIPT NOT LOADED', 'danger');
+    return false;
+  }
+  G.sound.init();
+  G.sound.setMuted(G.muted);
+  G.gameMode = 'gtb';
+  writeStore('poly_gameMode', 'gtb');
+  if (!city || city.gameMode !== 'gtb') {
+    teardownWorld();
+    city = buildGtbCity();
+    G.city = city;
+    spawnCars();
+    spawnVehicles();
+    buildMinimap();
+    rebuildPlayerRig();
+    applyWeaponViewCustomization();
+    resetPlayer(city.spawnPoints && city.spawnPoints.player ? city.spawnPoints.player[0] : findSafeSpawn());
+    updateMenuCamera(0);
+  }
+  for (const id of ['mode-screen', 'start-screen', 'campaign-screen']) {
+    const el = $(id);
+    if (el) el.classList.add('hidden');
+  }
+  setPlayerTeam('blue');
+  state.health = 100;
+  state.armor = 50;
+  state.weapon = 0;
+  state.ammo = WEAPONS.map((w, i) => getMagazineCapacity(i));
+  state.bestCash = state.bestCash || 0;
+  G.mode = 'playing';
+  gameTime = 0;
+  hideCharacterModal();
+  if ($('session-modal')) $('session-modal').classList.add('hidden');
+  if ($('world-modal')) $('world-modal').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  $('pointer-hint').classList.add('hidden');
+  $('damage-flash').style.opacity = '0';
+  $('low-health').classList.remove('active');
+  if (document.pointerLockElement) document.exitPointerLock();
+  saveCampaignProgress({ act: 1, actLabel: 'ACT I — HEARTLAND' });
+  syncCampaignScreen();
+  KC.campaignStartAct1();
+  camera.fov = getCameraFov();
+  camera.updateProjectionMatrix();
+  updateHUD();
+  drawMinimap();
+  G.sound.ui();
+  return true;
+}
+
 function showCampaignScreen(focus = true) {
   const modeScreen = $('mode-screen');
   const startScreen = $('start-screen');
@@ -16361,10 +16768,10 @@ function wireCampaignScreen() {
       G.sound.init();
       G.sound.setMuted(G.muted);
       G.sound.ui();
-      saveCampaignProgress({ act: 1, actLabel: 'ACT I — SCRIPT PENDING' });
+      if (launchCampaignAct(1)) return;
+      saveCampaignProgress({ act: 1, actLabel: 'ACT I — HEARTLAND' });
       syncCampaignScreen();
-      setNotice('NEW CAMPAIGN INITIALIZED IN SAVE SLOT 01. STORY ACTS WILL LAUNCH HERE ONCE YOUR SCRIPT IS ADDED.');
-      notify('CAMPAIGN', 'NEW SAVE CREATED · READY FOR ACT SCRIPT', 'money');
+      setNotice('CAMPAIGN SAVED. SELECT CONTINUE TO PLAY ACT I.');
     });
   }
   if ($('campaign-continue-btn')) {
@@ -16374,10 +16781,9 @@ function wireCampaignScreen() {
       G.sound.init();
       G.sound.setMuted(G.muted);
       G.sound.ui();
-      saveCampaignProgress(save);
-      syncCampaignScreen();
-      setNotice('LOADED ' + (save.actLabel || 'ACT I') + '. CAMPAIGN ACTS ARE STAGED AND AWAITING YOUR STORY SCRIPT.');
-      notify('CAMPAIGN', 'SAVE LOADED · AWAITING ACT SCRIPT');
+      if (launchCampaignAct(save.act || 1)) return;
+      setNotice('LOADED ' + (save.actLabel || 'ACT I') + '. THAT ACT IS NOT AVAILABLE YET.');
+      notify('CAMPAIGN', 'LOADED ' + (save.actLabel || 'ACT I'));
     });
   }
   if ($('campaign-char-btn')) {
@@ -16897,8 +17303,12 @@ function wireUI() {
     pointer.locked = document.pointerLockElement === renderer.domElement;
     if (pointer.locked) {
       $('pointer-hint').classList.add('hidden');
-    } else if (G.mode === 'playing' && !rpMenuOpen) {
+    } else if (G.mode === 'playing' && !rpMenuOpen && !G.missionActive) {
+      /* Campaign acts are story-driven and tolerate a free cursor (menus,
+         subtitles, cutscenes) without dropping into the pause screen. */
       pauseGame();
+    } else if (G.mode === 'playing' && G.missionActive) {
+      $('pointer-hint').classList.toggle('hidden', false);
     }
   });
 
@@ -17040,6 +17450,11 @@ function loop() {
     updateGrenades(dt);
     updateBallisticBullets(dt);
     updatePlayerRockets(dt);
+    updateMissionAircraft(dt);
+    updateMissionMarkers(dt);
+    /* Campaign weapon pickups are proximity based. */
+    if (G.missionActive) playerHasRocket();
+    if (KC.campaignUpdate) KC.campaignUpdate(dt);
     updateAircraftRockets(dt);
     updateVehicleDestruction(dt);
     updateVehicleCrew(dt);
@@ -17576,6 +17991,27 @@ window.POLYGONE = {
   updateAttachmentPickups,
   findNearestAttachmentPickup,
   spawnAtBase,
+  /* Campaign mission hooks */
+  beginMission,
+  endMission,
+  buildNeighbourhood,
+  clearMissionProps,
+  spawnAlliesNear,
+  countHostiles,
+  clearHostiles,
+  spawnRpgPickup,
+  playerHasRocket,
+  spawnGunship,
+  gunshipAlive,
+  spawnReliefColumn,
+  showBanner,
+  loadCampaignSave,
+  saveCampaignProgress,
+  clearCampaignSave,
+  startAct1: () => launchCampaignAct(1),
+  allies,
+  thugs,
+  damageGunship: (n, at) => damageGunship(n, at),
   pickupAttachment,
   updateBattlefield,
   interact,

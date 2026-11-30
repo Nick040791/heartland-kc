@@ -65,8 +65,12 @@ test('sprint speed constant is boosted above legacy 7.8 m/s baseline', () => {
 test('expanded GTB and Battlefield arsenals preserve slots 0..4 and add working new weapons', () => {
   const { KC } = characterContext();
   const ctx = loadArsenalContext(KC);
-  assert.equal(ctx.WEAPONS.length, 5);
+  /* Slots 0..4 are the legacy arsenal; the campaign launcher is appended for
+     Act I's gunship finale and must not disturb them. */
+  assert.ok(ctx.WEAPONS.length >= 5, 'legacy slots must be preserved');
   assert.equal(ctx.WEAPONS[4].name, 'MICRO-UZI SMG');
+  const launcher = ctx.WEAPONS.findIndex((w) => w.kind === 'rocket');
+  assert.ok(launcher > 4, 'campaign launcher must be appended, not inserted');
   assert.equal(ctx.BF_WEAPONS.length, 9);
   assert.equal(ctx.BF_WEAPONS[1].name, 'M4A1 CARBINE');
   assert.equal(ctx.BF_WEAPONS[4].name, 'RPG-7 ROCKET LAUNCHER');
