@@ -1400,6 +1400,9 @@
     const O = KC.CHAR_OPTIONS;
     const type = opts.type || 'ped';
     const role = opts.role || 'citizen';
+    /* Militia / armed civilians use this exact skeleton and carry pose; only the
+       wardrobe and headgear differ from the military variant. */
+    const militarized = opts.military === true;
     const isLaw = type === 'cop';
     const isThug = type === 'thug';
 
@@ -1409,6 +1412,7 @@
     if (!outfit) {
       if (isLaw) outfit = 'field_jacket';
       else if (isThug) outfit = 'hoodie';
+      else if (militarized) outfit = KC.pick(['field_jacket', 'utility_vest', 'hoodie', 'jacket']);
       else if (role === 'office') outfit = KC.rand() < 0.6 ? 'suit' : 'jacket';
       else if (role === 'fan') outfit = 'kc_jersey';
       else if (role === 'worker') outfit = 'field_jacket';
@@ -1420,6 +1424,7 @@
     if (shirtHex == null) {
       if (isLaw) shirtHex = 0x243b5a;
       else if (isThug) shirtHex = 0x1f2128;
+      else if (militarized) shirtHex = KC.pick([0x4a5240, 0x3f4636, 0x5a5344, 0x37402f]);
       else if (role === 'fan') shirtHex = KC.rand() < 0.6 ? 0xb82028 : 0x243b5a;
       else if (role === 'office') shirtHex = KC.pick([0x243b5a, 0x1f2128, 0xdcd3c2, 0x275946]);
       else if (role === 'worker') shirtHex = KC.pick([0xd99126, 0x275946]);
@@ -1444,17 +1449,26 @@
 
     const rig = KC.buildCustomPersonMesh(cfg, { military: false, showNametag: false });
 
-    /* Keep only the sidearm cops/thugs actually carry; drop the rest of the
-       weapon rack so a street NPC costs about what the old proxy did. */
-    const carried = isLaw || isThug;
-    for (const weapon of [rig.rifleMesh, rig.shotgunMesh, rig.sniperMesh, rig.akMesh, rig.rpgMesh, rig.smgMesh, rig.lmgMesh, rig.dmrMesh, rig.muzzleFlash3P]) {
+    /* Keep only the weapon the NPC actually carries; drop the rest of the rack
+       so a street NPC costs about what the old proxy did. */
+    const carried = isLaw || isThug || militarized;
+    const rifleCarrier = militarized && !(isLaw || isThug);
+    for (const weapon of [rig.shotgunMesh, rig.sniperMesh, rig.akMesh, rig.rpgMesh, rig.smgMesh, rig.lmgMesh, rig.dmrMesh, rig.muzzleFlash3P]) {
       if (weapon) rig.weaponAnchor.remove(weapon);
     }
-    if (rig.pistolMesh) rig.pistolMesh.visible = carried;
-    rig.gunGroup.visible = carried;
+    if (rifleCarrier) {
+      /* Armed militia carry a rifle exactly like a soldier does. */
+      if (rig.pistolMesh) rig.pistolMesh.visible = false;
+      if (rig.rifleMesh) rig.rifleMesh.visible = true;
+      rig.gunGroup.visible = true;
+    } else {
+      if (rig.rifleMesh) rig.weaponAnchor.remove(rig.rifleMesh);
+      if (rig.pistolMesh) rig.pistolMesh.visible = carried;
+      rig.gunGroup.visible = carried;
+    }
 
     /* Street props on the off hand: coffee, phone or a bag */
-    let heldProp = carried ? 'gun' : null;
+    let heldProp = rifleCarrier ? 'rifle' : (carried ? 'gun' : null);
     if (!carried) {
       const roll = opts.prop || (Math.random() < 0.55 ? KC.pick(['phone', 'coffee', 'bag', 'none']) : 'none');
       if (roll === 'phone') {
@@ -1526,6 +1540,106 @@
     rig.hitMeshes = [bodyProxy, headProxy].concat(limbProxies);
     rig.mats = mats;
     rig.civilian = true;
+    if (KC.registerVisionCharacter) KC.registerVisionCharacter(rig.group);
+    return rig;
+  };
+
+  /* Soldiers (allies, hostile infiltrators, cops) built on the same articulated
+     rig the player and multiplayer peers use, so campaign NPCs are no longer the
+     legacy proxy. Mirrors buildCivilianMesh's adapter contract. */
+  KC.buildMilitaryMesh = function (opts = {}) {
+    /* Civilian militia share the exact skeleton, carry pose and rig adapters as
+       soldiers, but with street clothing instead of military kit. */
+    if (opts.militia === true) {
+      return KC.buildCivilianMesh({ ...opts, military: true });
+    }
+    const O = KC.CHAR_OPTIONS;
+    const type = opts.type || 'ally';
+    const isHostile = opts.team && opts.team !== PLAYER_TEAM && opts.team !== 'player';
+    const pattern = opts.militaryPattern || (isHostile
+      ? KC.pick(['desert', 'urban'])
+      : 'woodland');
+
+    const cfg = {
+      callsign: '',
+      skinIdx: opts.skinIdx != null ? opts.skinIdx : KC.randInt(0, O.skins.length - 1),
+      hairStyle: 'cap',
+      hairColorIdx: opts.hairColorIdx != null ? opts.hairColorIdx : KC.randInt(0, O.hairColors.length - 1),
+      outfit: opts.outfit || 'tactical',
+      shirtColorIdx: opts.shirtColorIdx != null ? opts.shirtColorIdx : KC.randInt(0, O.shirtColors.length - 1),
+      accentColorIdx: opts.accentColorIdx != null ? opts.accentColorIdx : KC.randInt(0, O.accentColors.length - 1),
+      pantsColorIdx: opts.pantsColorIdx != null ? opts.pantsColorIdx : KC.randInt(0, O.pantsColors.length - 1),
+      accessory: 'none',
+      militaryPattern: pattern,
+      weaponLoadouts: opts.weaponLoadouts || {}
+    };
+
+    const rig = KC.buildCustomPersonMesh(cfg, { military: true, showNametag: false });
+
+    /* Soldiers carry one long gun and a sidearm. Cop/thug actors keep the pistol
+       so the street crime sim reads the same as before. */
+    const sidearmOnly = type === 'cop' || type === 'thug';
+    for (const weapon of [rig.shotgunMesh, rig.sniperMesh, rig.akMesh, rig.rpgMesh, rig.smgMesh, rig.lmgMesh, rig.dmrMesh, rig.muzzleFlash3P]) {
+      if (weapon) rig.weaponAnchor.remove(weapon);
+    }
+    if (sidearmOnly) {
+      if (rig.rifleMesh) rig.weaponAnchor.remove(rig.rifleMesh);
+      if (rig.pistolMesh) rig.pistolMesh.visible = true;
+      rig.gunGroup.visible = true;
+    } else {
+      if (rig.pistolMesh) rig.pistolMesh.visible = false;
+      if (rig.rifleMesh) rig.rifleMesh.visible = true;
+      rig.gunGroup.visible = true;
+    }
+    const heldProp = 'rifle';
+
+    /* Hit volumes matching the old proxy interface (torso / head / limbs). */
+    const proxyMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
+    const bodyProxy = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 6), proxyMat);
+    bodyProxy.position.y = 1.05;
+    bodyProxy.userData.part = 'torso';
+    rig.group.add(bodyProxy);
+    const headProxy = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), proxyMat);
+    headProxy.position.y = 1.72;
+    headProxy.userData.part = 'head';
+    rig.group.add(headProxy);
+    const limbProxies = [];
+    for (const [lx, ly, lz] of [[-0.32, 1.05, 0], [0.32, 1.05, 0], [-0.14, 0.45, 0], [0.14, 0.45, 0]]) {
+      const lp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 4), proxyMat);
+      lp.position.set(lx, ly, lz);
+      lp.userData.part = 'limb';
+      rig.group.add(lp);
+      limbProxies.push(lp);
+    }
+
+    /* Share materials across the squad, then collapse static joint detail. */
+    rig.group.traverse((o) => {
+      if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+      if (o === bodyProxy || o === headProxy || limbProxies.includes(o)) return;
+      o.material = shareCivilianMaterial(o.material);
+    });
+
+    const mats = [];
+    rig.group.traverse((o) => {
+      if (!o.isMesh || !o.material || o === bodyProxy || o === headProxy || limbProxies.includes(o)) return;
+      if (o.material.isMeshStandardMaterial && mats.indexOf(o.material) < 0) mats.push(o.material);
+    });
+
+    if (KC.mergeModelByMaterial) {
+      for (const joint of [rig.chestGroup, rig.headPivot, rig.hips]) {
+        if (joint) KC.mergeModelByMaterial(joint);
+      }
+    }
+
+    /* Adapter aliases: NPC animation drives head/torso/limb groups directly. */
+    rig.head = rig.headPivot;
+    rig.torso = rig.chestGroup;
+    rig.role = opts.role || type;
+    rig.heldProp = heldProp;
+    rig.hitMeshes = [bodyProxy, headProxy].concat(limbProxies);
+    rig.mats = mats;
+    rig.civilian = false;
+    rig.military = true;
     if (KC.registerVisionCharacter) KC.registerVisionCharacter(rig.group);
     return rig;
   };

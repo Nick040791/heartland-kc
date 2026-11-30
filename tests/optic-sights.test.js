@@ -35,6 +35,7 @@ function loadViewmodels() {
     G: { gameMode: 'gtb' },
     state: { ammo: [1, 1, 1, 1, 1] },
     weaponRoot: new THREE.Group(),
+    cinematic: { active: false },
     KC: { makeGlowTexture: () => new THREE.Texture() }
   };
   vm.createContext(ctx);
@@ -227,6 +228,7 @@ test('leaning while aiming keeps every 3D sight reticle locked on the camera axi
     pointer: { aiming: false, firing: false },
     gamepadState: { vehAim: false, vehFire: false, sprint: false },
     isControlDown: () => false,
+    cinematic: { active: false },
     weaponRoot,
     weaponGroups: gtbViews,
     battlefieldWeaponGroups: bfViews,

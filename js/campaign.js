@@ -145,27 +145,116 @@
         if (P.buildNeighbourhood) P.buildNeighbourhood(data.homeX, data.homeZ, 62);
         placePlayer(data.homeX, data.homeZ, Math.PI);
         P.applyWorldSettings({ dayNightMode: 'CUSTOM', startTimeMinutes: 8 * 60 + 10, weatherMode: 'CLEAR' });
-        data.blackoutAt = 6;
+        data.blackoutAt = 14;
         data.timer = 0;
-        data.stage = 'inside';
-        say('COLE BEANS', 'Ten days of leave. Ten days of quiet.', 4.5);
+        data.stage = 'intro';
         setObjective('Check outside');
+
+        /* A rewind resumes into play instead of replaying the cinematic. */
+        if (data.resumed) {
+          data.stage = 'outside';
+          data.dropDone = true;
+          spawnSquad(data.homeX + 26, data.homeZ - 18, 3);
+          placePlayer(data.homeX + 26, data.homeZ - 18, Math.PI);
+          const PR = api();
+          if (PR.stopCinematic) PR.stopCinematic();
+          setObjective('Get armed and reach the intersection');
+          return;
+        }
+
+        /* ---- OPENING CINEMATIC ----
+           Establish the morning, then the blackout, then the helicopters
+           dropping troops on the avenue two blocks away. */
+        const P0 = api();
+        const hx = data.homeX, hz = data.homeZ;
+        const gy = (x, z) => (P0.city.getTerrainHeight ? P0.city.getTerrainHeight(x, z) : 0);
+        const shots = [
+          /* 1. The quiet neighbourhood, drifting over the rooflines. */
+          {
+            from: { x: hx + 62, y: gy(hx, hz) + 26, z: hz + 74, lookX: hx, lookY: gy(hx, hz) + 6, lookZ: hz },
+            to:   { x: hx + 40, y: gy(hx, hz) + 20, z: hz + 50, lookX: hx, lookY: gy(hx, hz) + 5, lookZ: hz },
+            duration: 4.0,
+            onDone: () => playShot(1)
+          },
+          /* 2. The blackout: street level, lights dying. */
+          {
+            from: { x: hx - 16, y: gy(hx, hz) + 2.2, z: hz + 18, lookX: hx + 40, lookY: gy(hx, hz) + 4, lookZ: hz - 40 },
+            to:   { x: hx - 10, y: gy(hx, hz) + 2.6, z: hz + 10, lookX: hx + 40, lookY: gy(hx, hz) + 6, lookZ: hz - 46 },
+            duration: 3.8,
+            onDone: () => {
+              showBannerLocal('POWER GRID DOWN', 'EVERY LIGHT IN THE CITY JUST WENT OUT');
+              say('', 'The television dies. Every light in the house snaps off.', 4);
+              playShot(2);
+            }
+          },
+          /* 3. Look up: the insertion flight crossing the skyline. */
+          {
+            from: { x: hx - 4, y: gy(hx, hz) + 4, z: hz + 12, lookX: hx + 90, lookY: gy(hx, hz) + 52, lookZ: hz - 70 },
+            to:   { x: hx - 2, y: gy(hx, hz) + 4.4, z: hz + 10, lookX: hx + 60, lookY: gy(hx, hz) + 30, lookZ: hz - 60 },
+            duration: 4.0,
+            onDone: () => {
+              say('COLE BEANS', "Those aren't ours.", 4);
+              playShot(3);
+            }
+          },
+          /* 4. The drop itself — troops on the ropes. */
+          {
+            from: { x: hx + 16, y: gy(hx, hz) + 5, z: hz - 2, lookX: hx + 26, lookY: gy(hx, hz) + 8, lookZ: hz - 18 },
+            to:   { x: hx + 20, y: gy(hx, hz) + 4, z: hz - 6, lookX: hx + 26, lookY: gy(hx, hz) + 0.5, lookZ: hz - 18 },
+            duration: 3.6,
+            onDone: () => {
+              const PP = api();
+              if (PP.spawnInsertionFlight) {
+                /* The flight is scripted to arrive during the cutscene. */
+                data.flight = PP.spawnInsertionFlight({
+                  x: hx + 26, z: hz - 18, count: 3, altitude: 42, speed: 15,
+                  onLanded: () => {
+                    data.dropDone = true;
+                    data.stage = 'outside';
+                    if (data.pendingFinish) { const f = data.pendingFinish; data.pendingFinish = null; f(); }
+                  }
+                });
+              } else {
+                data.stage = 'outside';
+              }
+              playShot(4);
+            }
+          },
+          /* 5. Back to Beans, who has to move. */
+          {
+            from: { x: hx + 6, y: gy(hx, hz) + 3.2, z: hz + 8, lookX: hx, lookY: gy(hx, hz) + 1.6, lookZ: hz },
+            to:   { x: hx + 10, y: gy(hx, hz) + 3.6, z: hz + 12, lookX: hx, lookY: gy(hx, hz) + 1.6, lookZ: hz - 4 },
+            duration: 3.2,
+            onDone: () => {
+              const PP = api();
+              /* Hold the letterbox until the troops are on the ground, so the
+                 drop stays framed instead of snapping to the HUD mid-action. */
+              setObjective('Get armed and reach the intersection');
+              say('COLE BEANS', 'Get your sidearm. Move.', 3.5);
+              const finish = () => { if (PP.stopCinematic) PP.stopCinematic(); };
+              if (data.flight && !data.dropDone) {
+                data.pendingFinish = finish;
+              } else {
+                finish();
+              }
+            }
+          }
+        ];
+        function playShot(i) {
+          const PP = api();
+          if (PP.playCinematicShot) PP.playCinematicShot(shots[i]);
+        }
+        data.shots = shots;
+        playShot(0);
       },
       update(dt, data) {
         data.timer += dt;
-        if (data.stage === 'inside' && data.timer >= data.blackoutAt) {
-          data.stage = 'outside';
-          const P = api();
-          if (P && P.sound && P.sound.ui) P.sound.ui();
-          showBannerLocal('POWER GRID DOWN', 'EVERY LIGHT IN THE CITY JUST WENT OUT');
-          say('', 'The television dies. Every light in the house snaps off.', 4.5);
-          setObjective('Get armed and reach the intersection');
-          /* The street fills with panic. */
-          spawnSquad(data.homeX + 26, data.homeZ - 18, 3);
-        }
-        if (data.stage === 'outside' && Math.hypot(
+        /* The cutscene drives staging; once it clears, the drop is live. */
+        if (data.stage !== 'outside') return;
+        if (!data.reachedPrompted && Math.hypot(
           (api().player.pos.x - (data.homeX + 26)),
           (api().player.pos.z - (data.homeZ - 18))) < 9) {
+          data.reachedPrompted = true;
           data.stage = 'contact';
           advanceScene(data);
         }
@@ -315,7 +404,62 @@
     campaign.sceneData = data || campaign.sceneData;
     if (scene.enter) scene.enter(campaign.sceneData);
     const P = api();
+    /* Every scene entry is a checkpoint: dying rewinds here, never to a
+       free-roam or multiplayer spawn point. */
+    if (P && P.pushCampaignCheckpoint) {
+      const spawn = P.player.pos;
+      P.pushCampaignCheckpoint({
+        id: scene.id,
+        sceneId: scene.id,
+        sceneIndex: index,
+        label: scene.title || scene.id.toUpperCase(),
+        x: spawn.x,
+        z: spawn.z,
+        yaw: P.player.yaw,
+        objective: campaign.objective,
+        restore: () => {
+          /* Replay the scene's staging so the encounter is intact. */
+          if (scene.enter) scene.enter(campaign.sceneData);
+        }
+      });
+    }
     if (P && P.notify) P.notify('ACT I', scene.title, 'money');
+    if (P && P.notify) P.notify('CHECKPOINT', scene.title || 'SCENE REACHED', '');
+  }
+
+  /* Called by the engine after a campaign death so the act can rebuild the
+     beat it had reached. */
+  function rewindToCheckpoint(cp) {
+    if (!cp || !cp.sceneId) return;
+    const scene = scenes.find((sc) => sc.id === cp.sceneId);
+    if (!scene) return;
+    campaign.scene = scene;
+    campaign.sceneIndex = scenes.indexOf(scene);
+    /* Reset the shared scene data so the beat starts clean, keeping only the
+       geography the act already resolved. */
+    const kept = {
+      homeX: campaign.sceneData.homeX,
+      homeZ: campaign.sceneData.homeZ,
+      lineX: campaign.sceneData.lineX,
+      lineZ: campaign.sceneData.lineZ
+    };
+    campaign.sceneData = kept;
+    /* Replaying an already-watched opening cutscene after a death would be
+       punishing, so the opening scene resumes straight into play. */
+    if (scene.id === 'home') {
+      const P = api();
+      campaign.sceneData.stage = 'outside';
+      campaign.sceneData.dropDone = true;
+      campaign.sceneData.resumed = true;
+      if (P.buildNeighbourhood) P.buildNeighbourhood(kept.homeX, kept.homeZ, 62);
+      const drop = { x: kept.homeX + 26, z: kept.homeZ - 18 };
+      placePlayer(drop.x, drop.z, Math.PI);
+      if (P.stopCinematic) P.stopCinematic();
+      setObjective('Get armed and reach the intersection');
+      spawnSquad(drop.x, drop.z, 3);
+      return;
+    }
+    if (scene.enter) scene.enter(campaign.sceneData);
   }
 
   /* ---------------- act lifecycle ---------------- */
@@ -327,6 +471,8 @@
     campaign.complete = false;
     campaign.sceneIndex = 0;
     campaign.sceneData = {};
+    /* A fresh act starts with no checkpoints from a previous run. */
+    if (P.clearCampaignCheckpoints) P.clearCampaignCheckpoints();
     /* Enter gameplay cleanly without the multiplayer / free-roam systems. */
     clearActActors();
     if (P.beginMission) P.beginMission();
@@ -372,6 +518,7 @@
   KC.campaignStartAct1 = startAct1;
   KC.campaignStop = stopAct;
   KC.campaignUpdate = update;
+  KC.campaignRewind = rewindToCheckpoint;
   KC.campaignSay = say;
   KC.campaignScenes = scenes;
 })();

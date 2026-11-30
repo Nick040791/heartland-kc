@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0a0a0d">
   <title>polyGONE — Multiplayer Open-World Sandbox</title>
-  <link rel="stylesheet" href="css/style.css?v=20261131a">
+  <link rel="stylesheet" href="css/style.css?v=20261201b">
 </head>
 <body>
   <div id="app">
@@ -29,11 +29,6 @@
           <div class="objective-label"><span class="pulse-dot"></span>CONTRACT</div>
           <div class="objective-title" id="objective-title">MEET THE CONTACT</div>
           <div class="objective-sub" id="objective-sub">KAUFFMAN CENTER <span class="objective-dist" id="objective-dist">0 m</span></div>
-        </div>
-        <div class="objective-card event-card hidden" id="event-card">
-          <div class="objective-label event-label"><span class="pulse-dot pink"></span>LIVE RANDOM EVENT <span class="event-key-hint">[J]</span></div>
-          <div class="objective-title" id="event-title">ARMORED BANK CONVOY</div>
-          <div class="objective-sub" id="event-sub">INTERCEPT THE PAYLOAD <span class="objective-dist event-dist" id="event-dist">0 m</span></div>
         </div>
         <div class="session-hud-card">
           <div class="session-hud-row">
@@ -744,7 +739,6 @@
         </div>
         <button id="pause-session-btn" class="btn btn-ghost">MULTIPLAYER &amp; VOICE</button>
         <button id="pause-controls-btn" class="btn btn-ghost">GRAPHICS / CONTROLS</button>
-        <button id="pause-event-btn" class="btn btn-ghost" style="border-color: rgba(255,95,143,0.45); color: #ff5f8f;">⚡ SPAWN RANDOM EVENT [J]</button>
         <button id="pause-aimassist-btn" class="btn btn-ghost">AIM ASSIST: STANDARD</button>
         <button id="resume-btn" class="btn btn-primary btn-small">RESUME <span>→</span></button>
         <button id="pause-quit-btn" class="btn btn-ghost">RETURN TO MENU</button>
@@ -756,6 +750,7 @@
       <div class="overlay-panel">
         <div class="overlay-kicker danger">POLICE DEPARTMENT // 911</div>
         <h2 class="death-title">WASTED</h2>
+        <div class="death-note hidden"></div>
         <div class="panel-rule"></div>
         <div class="death-stats">
           <div><span>CASH</span><strong id="death-cash">$0</strong></div>
@@ -853,8 +848,8 @@
   <script src="js/maps.js?v=20261130b"></script>
   <script src="js/landmarks.js?v=20261128q"></script>
   <script src="js/props.js?v=20261128q"></script>
-  <script src="js/multiplayer.js?v=20261130h"></script>
-  <script src="js/campaign.js?v=20261129e"></script>
-  <script src="js/game.js?v=20261131j"></script>
+  <script src="js/multiplayer.js?v=20261201b"></script>
+  <script src="js/campaign.js?v=20261201d"></script>
+  <script src="js/game.js?v=20261201n"></script>
 </body>
 </html>

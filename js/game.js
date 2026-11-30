@@ -988,7 +988,6 @@ const DEFAULT_CONTROL_BINDINGS = {
   thermal: { label: 'Thermal vision', category: 'ACTIONS', key: 'KeyO', pad: { kind: 'button', index: 13, modifier: 8 } },
   weather: { label: 'Cycle weather', category: 'ACTIONS', key: 'KeyN', pad: { kind: 'button', index: 14, modifier: 8 } },
   timeOfDay: { label: 'Advance time', category: 'ACTIONS', key: 'KeyK', pad: { kind: 'button', index: 15, modifier: 8 } },
-  liveEvent: { label: 'Live event', category: 'ACTIONS', key: 'KeyJ', pad: { kind: 'button', index: 0, modifier: 8 } },
   roleplayMenu: { label: 'Roleplay menu', category: 'ACTIONS', key: 'KeyH', pad: { kind: 'button', index: 1, modifier: 8 } },
   callCrew: { label: 'Call vehicle crew', category: 'ACTIONS', key: 'KeyZ', pad: { kind: 'button', index: 10, modifier: 8 } },
   mapOrMute: { label: 'Battlefield map / mute', category: 'ACTIONS', key: 'KeyM', pad: { kind: 'button', index: 9, modifier: 8 } },
@@ -1575,7 +1574,8 @@ const state = {
   muzzleTimer: 0,
   stoppingPowerAmmo: 0,
   stoppingPowerCooldown: 0,
-  weaponLowered: false,
+  weaponLowered: true,
+  holstered: true,
   meleeTimer: 0,
   hornTimer: 0,
   kills: 0,
@@ -3639,7 +3639,10 @@ function updateWeaponView(dt) {
   const aimingInVehicle = !!activeVehicle && !hasVehWep && (player.aiming || pointer.aiming || pointer.firing || gamepadState.vehAim || gamepadState.vehFire || isControlDown('vehicleAim') || isControlDown('vehicleFire'));
   const activeWeaponGroups = G.gameMode === 'bf' ? battlefieldWeaponGroups : weaponGroups;
   const inactiveWeaponGroups = G.gameMode === 'bf' ? weaponGroups : battlefieldWeaponGroups;
-  const show = G.mode === 'playing' && player.cameraMode === '1p' && !player.climbing && !!activeWeaponGroups.length && (!activeVehicle || aimingInVehicle);
+  /* Never draw the viewmodel during a cutscene: the camera is elsewhere. */
+  const show = G.mode === 'playing' && !cinematic.active && !player.holstered
+    && player.cameraMode === '1p' && !player.climbing && !!activeWeaponGroups.length
+    && (!activeVehicle || aimingInVehicle);
   const w = getWeaponSpec();
   const optic = getOptic(w);
   const useLensOptic = optic.overlay === 'lens';
@@ -3783,6 +3786,8 @@ const charTargets = [];
 const corpses = [];
 
 const SKIN_TONES = [0xd6a17a, 0x9a6644, 0x6e4732, 0xe3b992, 0x8d5a3b, 0xc98d6b, 0x523424, 0xefd0b3];
+/* Hostile military call signs, used by campaign infiltrators and Battlefield. */
+const HOSTILE_MILITARY_TAGS = ['KPASOF-1', 'KPASOF-2', 'KPASOF-3', 'KPASOF-4', 'KPASOF-5', 'KPASOF-6', 'KPASOF-7', 'KPASOF-8'];
 const PLAYER_TAGS = ['OUTLAW', 'RUNNER', 'VIBE', 'NOVA', 'GHOST', 'REAPER', 'BLAZE', 'ECHO', 'RAVEN', 'VIPER', 'ONYX', 'PULSE', 'STORM', 'FURY', 'ZERO', 'APEX', 'NITRO', 'ROGUE', 'PHANTOM', 'SHADOW', 'TITAN', 'WRAITH', 'CIPHER', 'BOLT', 'FLUX'];
 const SHIRT_COLORS = [
   0xc8102e, 0x1d5bbf, 0x596a7c, 0x6c3b3b, 0x3e5e50, 0xd99b26,
@@ -3832,6 +3837,11 @@ function makePerson(opts = {}) {
      keep the cheaper military proxy. Bail out before allocating the proxy parts. */
   if (!isMilitary && KC.buildCivilianMesh) {
     return KC.buildCivilianMesh({ ...opts, type, role });
+  }
+  /* Soldiers now use the same articulated rig as the player and multiplayer
+     peers; the legacy proxy below is only a fallback if that builder is absent. */
+  if (isMilitary && KC.buildMilitaryMesh) {
+    return KC.buildMilitaryMesh({ ...opts, type, role, militia: opts.militia === true });
   }
   const group = new THREE.Group();
   const skin = new THREE.MeshStandardMaterial({ color: opts.skin ?? KC.pick(SKIN_TONES), roughness: 0.9, flatShading: true });
@@ -6810,7 +6820,9 @@ function makeHostile(type, x, z, extra = {}) {
   actor.heading = headingToFace(actor.group.position, player.pos);
   actor.group.rotation.y = actor.heading;
   addCharacterTargets(actor);
-  actor.tag = KC.pick(PLAYER_TAGS);
+  /* Uniformed infiltrators are named like a military element, not like street
+     criminals; the call-sign list below is the free-roam gang pool. */
+  actor.tag = extra.military ? KC.pick(HOSTILE_MILITARY_TAGS) : KC.pick(PLAYER_TAGS);
   if (type === 'cop') { cops.push(actor); ensureTag(actor, 'POLICE', '#65b8ff', 2.0); }
   else { thugs.push(actor); ensureTag(actor, actor.tag, '#ff3b3b', 2.0); }
   return actor;
@@ -6829,7 +6841,14 @@ function findClearSpotNear(cx, cz, minR = 3, maxR = 14) {
 }
 
 function makeAlly(x, z, opts = {}) {
-  const model = makePerson({ type: 'ally', military: true, team: PLAYER_TEAM });
+  /* militia: armed civil-defence volunteers — same skeleton as a soldier, street
+     clothes instead of camouflage and plate carriers. */
+  const model = makePerson({
+    type: 'ally',
+    military: true,
+    militia: opts.militia === true,
+    team: PLAYER_TEAM
+  });
   model.group.position.set(x, 0.14, z);
   scene.add(model.group);
   const ally = {
@@ -7246,9 +7265,103 @@ let missionAircraft = null;
 
 /* Put the game into a clean, mission-owned state: no free-roam peds, no
    ambient police, no random events — only what the act spawns. */
+/* ============================================================
+   Campaign checkpoints
+   Acts are linear, so dying rewinds to the last story beat rather
+   than dumping the player at a free-roam or multiplayer spawn point.
+   ============================================================ */
+const campaignCheckpoints = [];
+
+function pushCampaignCheckpoint(entry = {}) {
+  const point = {
+    id: entry.id || ('cp' + campaignCheckpoints.length),
+    label: entry.label || 'CHECKPOINT',
+    x: entry.x != null ? entry.x : player.pos.x,
+    z: entry.z != null ? entry.z : player.pos.z,
+    yaw: entry.yaw != null ? entry.yaw : player.yaw,
+    sceneIndex: entry.sceneIndex != null ? entry.sceneIndex : null,
+    sceneId: entry.sceneId || null,
+    objective: entry.objective || '',
+    /* Optional: restore the encounter exactly as the beat started. */
+    restore: typeof entry.restore === 'function' ? entry.restore : null
+  };
+  /* Keep one checkpoint per scene; re-entering a scene replaces its entry. */
+  const existing = campaignCheckpoints.findIndex((c) => c.sceneId && c.sceneId === point.sceneId);
+  if (existing >= 0) campaignCheckpoints[existing] = point;
+  else campaignCheckpoints.push(point);
+  return point;
+}
+
+function latestCampaignCheckpoint() {
+  return campaignCheckpoints.length ? campaignCheckpoints[campaignCheckpoints.length - 1] : null;
+}
+
+function clearCampaignCheckpoints() {
+  campaignCheckpoints.length = 0;
+}
+
+/* Rewind to the last checkpoint after a campaign death. */
+function respawnAtCampaignCheckpoint() {
+  const cp = latestCampaignCheckpoint();
+  if (!cp) return false;
+
+  state.health = 100;
+  state.armor = 50;
+  state.bleeding = 0;
+  state.bandageTimer = 0;
+  state.damageTimer = 99;
+  state.damageFlash = 0;
+  state.reloading = false;
+  state.fireTimer = 0;
+  state.recoilPitch = 0;
+  state.recoilYaw = 0;
+  state.muzzleTimer = 0;
+  state.firing = false;
+  state.ammo = (G.gameMode === 'bf' ? BF_WEAPONS : WEAPONS).map((w, i) => getMagazineCapacity(i));
+  pointer.firing = false;
+  pointer.aiming = false;
+
+  removeCorpses();
+  clearThugs();
+  clearInsertionFlights();
+  despawnGunship();
+  if (typeof clearMissionProps === 'function') clearMissionProps();
+
+  const y = groundHeightAt(cp.x, cp.z);
+  player.pos.set(cp.x, y, cp.z);
+  player.vel.set(0, 0, 0);
+  player.vy = 0;
+  player.yaw = cp.yaw;
+  player.pitch = 0;
+  player.onGround = true;
+  player.crouching = false;
+  player.prone = false;
+  player.sliding = 0;
+  player.vaultTimer = 0;
+  rebuildPlayerRig();
+
+  $('damage-flash').style.opacity = '0';
+  $('low-health').classList.remove('active');
+  $('death-screen').classList.add('hidden');
+  $('pause-screen').classList.add('hidden');
+  $('start-screen').classList.add('hidden');
+  G.mode = 'playing';
+
+  /* Let the act rebuild its encounter from the beat it had reached. */
+  if (KC.campaign && KC.campaignRewind) KC.campaignRewind(cp);
+
+  updateHUD();
+  updateArea();
+  drawMinimap();
+  updateWeaponView(0);
+  showBanner('CHECKPOINT', cp.label);
+  notify('MISSION', 'RESUMED FROM ' + cp.label, 'money');
+  requestLock();
+  return true;
+}
+
 function beginMission() {
   G.missionActive = true;
-  clearRandomEvent(true);
   clearThugs();
   clearAllies();
   removeCorpses();
@@ -7278,7 +7391,7 @@ function spawnAlliesNear(x, z, count = 3) {
     const px = x + Math.cos(a) * r;
     const pz = z + Math.sin(a) * r;
     if (collidesCircle(px, pz, 0.5)) continue;
-    makeAlly(px, pz);
+    makeAlly(px, pz, { militia: true });
   }
 }
 
@@ -7293,6 +7406,185 @@ function clearHostiles() {
 }
 
 /* Drop a usable RPG at a point and give the player a strong nudge toward it. */
+/* ============================================================
+   Helicopter insertion
+   Infiltrators should arrive the way the story says they do: fast-roping
+   out of matte-black civil helicopters. Each trooper slides down a rope,
+   lands, then joins the fight — so the threat is visible before contact.
+   ============================================================ */
+const insertionFlights = [];
+
+function spawnInsertionFlight(opts = {}) {
+  const {
+    x = 0, z = 0, count = 3, altitude = 34, speed = 13,
+    team = PLAYER_TEAM === 'blue' ? 'red' : 'blue',
+    onLanded = null
+  } = opts;
+  if (!city) return null;
+
+  /* Approach from upwind of the drop so the helicopter crosses the frame. */
+  const angle = opts.angle != null ? opts.angle : Math.PI * 0.75;
+  const startX = x + Math.cos(angle) * 210;
+  const startZ = z + Math.sin(angle) * 210;
+  const y = groundHeightAt(x, z) + altitude;
+
+  const model = buildHelicopter(0x191c20);
+  model.group.position.set(startX, y, startZ);
+  scene.add(model.group);
+
+  const flight = {
+    model,
+    group: model.group,
+    x: startX, y, z: startZ,
+    targetX: x, targetZ: z,
+    altitude,
+    speed,
+    phase: 0,
+    state: 'approach',
+    hold: 0,
+    dropPoint: { x, z, y },
+    troops: [],
+    onLanded,
+    roster: []
+  };
+
+  /* Troopers ride in the airframe until the ropes drop. */
+  const roster = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i / Math.max(1, count)) * Math.PI * 2;
+    const rr = 6 + (i % 3) * 2.2;
+    const tx = x + Math.cos(a) * rr;
+    const tz = z + Math.sin(a) * rr;
+    const actor = makeHostile('thug', tx, tz, { military: true, team, gangster: false });
+    actor.aiState = 'hold';
+    actor.insertion = true;
+    actor.group.visible = false;
+    roster.push({ actor, tx, tz, delay: 0.35 + i * 0.22, dropped: false, landed: false,
+                  rope: null, fromY: y, toY: groundHeightAt(tx, tz) + 0.14 });
+  }
+  flight.roster = roster;
+  insertionFlights.push(flight);
+  return flight;
+}
+
+function spawnRappelRope(flight, entry) {
+  const ropeGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 4);
+  const ropeMat = new THREE.MeshBasicMaterial({ color: 0x1a1c20, toneMapped: false });
+  const rope = new THREE.Mesh(ropeGeo, ropeMat);
+  const top = flight.group.position.y - 1.2;
+  const bottom = entry.toY;
+  rope.scale.y = Math.max(0.1, top - bottom);
+  rope.position.set(entry.tx, (top + bottom) / 2, entry.tz);
+  scene.add(rope);
+  entry.rope = rope;
+}
+
+function updateInsertionFlights(dt) {
+  for (let i = insertionFlights.length - 1; i >= 0; i--) {
+    const f = insertionFlights[i];
+    f.phase += dt;
+    /* Rotors always turn so the approach reads as a live aircraft. */
+    if (f.model.rotorHub) f.model.rotorHub.rotation.y = f.phase * 26;
+    if (f.model.tailRotor) f.model.tailRotor.rotation.x = f.phase * 40;
+
+    if (f.state === 'approach') {
+      /* Fly in over the drop point, slowing as it arrives. */
+      const dx = f.targetX - f.group.position.x;
+      const dz = f.targetZ - f.group.position.z;
+      const dist = Math.hypot(dx, dz);
+      const heading = Math.atan2(-dx, -dz);
+      f.group.rotation.y = heading;
+      const step = Math.min(dist, f.speed * dt);
+      if (dist > 0.01) {
+        f.group.position.x += (dx / dist) * step;
+        f.group.position.z += (dz / dist) * step;
+      }
+      /* Hold a constant height above the ground it is crossing. */
+      f.group.position.y = groundHeightAt(f.group.position.x, f.group.position.z) + f.altitude;
+      /* Bank into the turn for weight. */
+      f.group.rotation.z = Math.sin(f.phase * 1.4) * 0.06;
+      /* Arrive generously: the airframe hovers over the block, not a point. */
+      if (dist < 12 || f.phase > 26) {
+        f.state = 'hover';
+        f.hold = 0;
+        f.group.position.x = f.targetX;
+        f.group.position.z = f.targetZ;
+        f.group.position.y = groundHeightAt(f.targetX, f.targetZ) + f.altitude;
+        f.dropPoint.y = f.group.position.y;
+        for (const entry of f.roster) {
+          entry.fromY = f.group.position.y - 1.4;
+          spawnRappelRope(f, entry);
+        }
+      }
+    } else if (f.state === 'hover') {
+      f.hold += dt;
+      /* Hover with a slow yaw so the ropes read against the skyline. */
+      f.group.position.y = f.dropPoint.y + Math.sin(f.phase * 1.6) * 0.8;
+      f.group.rotation.y += dt * 0.12;
+
+      for (const entry of f.roster) {
+        if (entry.dropped) continue;
+        if (f.hold < entry.delay) continue;
+        entry.dropped = true;
+        entry.actor.group.visible = true;
+        entry.actor.group.position.set(entry.tx, f.group.position.y - 1.4, entry.tz);
+        entry.actor.group.rotation.y = Math.atan2(-(f.targetX - entry.tx), -(f.targetZ - entry.tz));
+      }
+      /* Slide the visible troopers down their ropes. */
+      let allDown = true;
+      for (const entry of f.roster) {
+        if (!entry.dropped) { allDown = false; continue; }
+        if (entry.landed) continue;
+        allDown = false;
+        const p = entry.actor.group.position;
+        p.y = Math.max(entry.toY, p.y - 11 * dt);
+        if (p.y <= entry.toY + 0.01) {
+          entry.landed = true;
+          entry.actor.insertion = false;
+          entry.actor.aiState = 'patrol';
+          entry.actor.fireTimer = rand(0.5, 1.1);
+          if (entry.rope) { scene.remove(entry.rope); entry.rope.geometry.dispose(); entry.rope = null; }
+          if (f.roster.every((e) => e.landed)) {
+            /* Everyone is on the ground: the drop is live, not the departure. */
+            if (f.onLanded) { const cb = f.onLanded; f.onLanded = null; cb(); }
+          }
+        }
+      }
+      if (allDown && f.hold > 2.5) {
+        f.state = 'depart';
+      }
+    } else if (f.state === 'depart') {
+      /* Climb out and away. */
+      f.group.position.y += dt * 16;
+      f.group.position.x -= Math.sin(f.group.rotation.y) * dt * 26;
+      f.group.position.z -= Math.cos(f.group.rotation.y) * dt * 26;
+      f.group.rotation.z = lerp(f.group.rotation.z, 0.22, dt * 2);
+      if (f.group.position.y > f.dropPoint.y + 170) {
+        for (const entry of f.roster) {
+          if (entry.rope) { scene.remove(entry.rope); entry.rope.geometry.dispose(); }
+        }
+        scene.remove(f.group);
+        insertionFlights.splice(i, 1);
+        if (f.onLanded) { const cb = f.onLanded; f.onLanded = null; cb(); }
+      }
+    }
+  }
+}
+
+function clearInsertionFlights() {
+  for (const f of insertionFlights) {
+    for (const entry of f.roster) {
+      if (entry.rope) { scene.remove(entry.rope); entry.rope.geometry.dispose(); }
+    }
+    if (f.group.parent) scene.remove(f.group);
+  }
+  insertionFlights.length = 0;
+}
+
+function insertionBusy() {
+  return insertionFlights.length > 0;
+}
+
 function spawnRpgPickup(x, z) {
   if (!city) return null;
   const y = groundHeightAt(x, z);
@@ -7472,7 +7764,10 @@ function spawnReliefColumn(x, z) {
   }
 }
 
-function spawnThugs(count, x, z) {
+function spawnThugs(count, x, z, opts = {}) {
+  /* Campaign infiltrators are uniformed soldiers, not street criminals, so they
+     get the military rig and rifle carry the multiplayer NPCs use. */
+  const military = opts.military === true || G.missionActive === true;
   for (let i = 0; i < count; i++) {
     let px = x, pz = z;
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -7482,7 +7777,9 @@ function spawnThugs(count, x, z) {
       pz = z + Math.sin(a) * r;
       if (!collidesCircle(px, pz, 0.5)) break;
     }
-    const t = makeHostile('thug', px, pz);
+    const t = makeHostile('thug', px, pz, military
+      ? { military: true, team: PLAYER_TEAM === 'blue' ? 'red' : 'blue', gangster: false }
+      : {});
     t.group.rotation.y = headingToFace(t.group.position, player.pos);
   }
 }
@@ -7519,6 +7816,9 @@ function steerDirectionWhiskers(x, z, dirX, dirZ, probeDist = 1.65, actor = null
 
 function updateHostile(actor, dt, peersList) {
   if (!actor.alive) return;
+  /* Hold the squad during authored shots so the cutscene stays composed and no
+     one shoots the player while the camera is elsewhere. */
+  if (cinematic.active && G.missionActive) return;
   const pos = actor.group.position;
   let target = activeVehicle ? activeVehicle.group.position : player.pos;
   let engagingHostile = false;
@@ -8411,14 +8711,6 @@ function tryShoot() {
         const vehDmg = (w.damage / pellets) * (pellets > 1 ? 0.65 : 0.72) * (hasFmj ? 1.25 : 1.0);
         const penetrated = damageVehicle(hitCar, vehDmg, h.point, 'small_arms');
         if (penetrated && !hitCar.wrecked) showHitmarker(hitCar.hp <= vehDmg);
-        if (hitCar.isEventCar && randomEvent.active) {
-          hitCar.eventHp = (hitCar.eventHp || 80) - w.damage;
-          showHitmarker(hitCar.eventHp <= 0);
-          spawnParticles(h.point.x, h.point.y + 0.3, h.point.z, 0x6ee7a8, 7, 4, 0.35, 6);
-          if (hitCar.eventHp <= 0) {
-            completeRandomEvent('VEHICLE DISABLED');
-          }
-        }
       } else {
         /* Concrete dust & ricochet sparks (or water splash on river) */
         const hitWater = G.gameMode === 'bf' && h.point.x < -145 && h.point.y < 0.2;
@@ -8676,18 +8968,10 @@ function killActor(actor, cause = 'shot') {
         if (actor.isBoss) notify('DEFENSE', 'AXIS COMMANDER ELIMINATED!', 'money');
       }
     }
-    if (state.contract.stage === 'fight' && !actor.isEventActor) {
+    if (state.contract.stage === 'fight') {
       state.contract.remaining = Math.max(0, state.contract.remaining - 1);
       updateObjective();
       if (state.contract.remaining <= 0) completeContract();
-    }
-    if (actor.isEventActor && randomEvent.active) {
-      const aliveLeft = randomEvent.actors.filter((a) => a.alive).length;
-      if (aliveLeft <= 0) {
-        completeRandomEvent('HOSTILES CLEARED');
-      } else {
-        updateRandomEventHUD();
-      }
     }
   }
 
@@ -9094,6 +9378,9 @@ function buyVendorBoost(cart) {
 
 function applyPlayerDamage(amount) {
   if (G.mode !== 'playing') return;
+  /* A cutscene must never kill the player: they cannot react while the camera
+     is away from them. */
+  if (cinematic.active) return;
   /* Post-deploy spawn shield: brief protection while you get your bearings */
   if (gameTime < (player.spawnShield || 0)) return;
   /* Deploy-cluster sanctuary: standing at a spawn point can't be shelled or camped */
@@ -9376,10 +9663,6 @@ function enterCar(car) {
     peds.push(runner);
   }
   if (isCar && car.isPolice) addWanted(1, 'POLICE CRUISER STOLEN');
-  if (car.isEventCar && randomEvent.active) {
-    car.isEventCar = false;
-    completeRandomEvent('VEHICLE HIJACKED');
-  }
   /* Multi-seat team boarding: if a same-team teammate or ally is already driving/piloting,
      board as Gunner (if open) or Passenger! Reject boarding enemy-occupied vehicles. */
   const hasOtherDriver = !!car.driver && car.driver !== 'player';
@@ -12552,463 +12835,6 @@ function updateObjectiveDistance() {
   if (el) el.textContent = Math.round(contractDistance()) + ' m';
 }
 
-/* ============================================================
-   Dynamic Random Events System (5 KC-Themed Street Events)
-   ============================================================ */
-const RANDOM_EVENT_DEFS = [
-  {
-    kind: 'ARMORED_TRUCK',
-    title: 'COMMERCE BANK ARMORED CONVOY',
-    sub: 'RAID ARMORED TRUCK OR CLEAR GUARDS',
-    reward: 850,
-    color: 0x57e6c2
-  },
-  {
-    kind: 'TURF_WAR',
-    title: 'CROSSROADS TURF SHOOTOUT',
-    sub: 'CLEAR RIVAL CREWS & CLAIM STASH',
-    reward: 800,
-    color: 0xff5f8f
-  },
-  {
-    kind: 'CITIZEN_RESCUE',
-    title: 'STRANDED LOCAL AMBUSH',
-    sub: 'RESCUE LOCAL FROM MUGGERS (-1 ★)',
-    reward: 650,
-    color: 0x65b8ff
-  },
-  {
-    kind: 'SUPPLY_DROP',
-    title: 'ROASTERIE AIR CARGO DROP',
-    sub: 'SECURE FLARE CRATE OR CLEAR GUARDS',
-    reward: 700,
-    color: 0xffb13b
-  },
-  {
-    kind: 'GETAWAY_CAR',
-    title: 'STOLEN PLAZA MUSCLE GT',
-    sub: 'HIJACK OR DISABLE FUGITIVE GT',
-    reward: 950,
-    color: 0xff5f8f
-  }
-];
-
-const randomEvent = {
-  active: false,
-  kind: '',
-  title: '',
-  sub: '',
-  reward: 0,
-  color: 0xff5f8f,
-  x: 0,
-  z: 0,
-  timer: 0,
-  cooldown: 6.5,
-  flareTimer: 0,
-  group: null,
-  actors: [],
-  cars: [],
-  citizens: [],
-  lastIdx: -1
-};
-
-function randomEventDistance() {
-  if (!randomEvent.active) return 0;
-  const px = activeVehicle ? activeVehicle.x : player.pos.x;
-  const pz = activeVehicle ? activeVehicle.z : player.pos.z;
-  return dist2(px, pz, randomEvent.x, randomEvent.z);
-}
-
-function updateRandomEventHUD() {
-  const card = $('event-card');
-  if (!card) return;
-  if (!randomEvent.active || G.mode !== 'playing') {
-    card.classList.add('hidden');
-    return;
-  }
-  card.classList.remove('hidden');
-  const titleEl = $('event-title');
-  const subEl = $('event-sub');
-  if (titleEl) titleEl.textContent = randomEvent.title;
-  if (subEl) {
-    const d = Math.round(randomEventDistance());
-    const aliveHostiles = randomEvent.actors.filter((a) => a.alive).length;
-    const prefix = aliveHostiles > 0 ? (randomEvent.sub + ' (' + aliveHostiles + ' LEFT)') : randomEvent.sub;
-    subEl.innerHTML = prefix + ' <span class="objective-dist event-dist" id="event-dist">' + d + ' m</span>';
-  }
-}
-
-function clearRandomEvent(quiet = true) {
-  if (randomEvent.group) {
-    scene.remove(randomEvent.group);
-    randomEvent.group = null;
-  }
-  for (const a of randomEvent.actors) {
-    if (a.alive) {
-      a.alive = false;
-      removeCharacterTargets(a);
-      scene.remove(a.group);
-      const ti = thugs.indexOf(a);
-      if (ti >= 0) thugs.splice(ti, 1);
-    }
-  }
-  randomEvent.actors.length = 0;
-
-  for (const c of randomEvent.citizens) {
-    if (c.alive) {
-      c.alive = false;
-      removeCharacterTargets(c);
-      scene.remove(c.group);
-      const pi = peds.indexOf(c);
-      if (pi >= 0) peds.splice(pi, 1);
-    }
-  }
-  randomEvent.citizens.length = 0;
-
-  for (const car of randomEvent.cars) {
-    if (car === activeVehicle) {
-      car.isEventCar = false;
-      continue;
-    }
-    for (const m of car.hitMeshes || []) {
-      const idx = carHitMeshes.indexOf(m);
-      if (idx >= 0) carHitMeshes.splice(idx, 1);
-    }
-    scene.remove(car.group);
-    const ci = cars.indexOf(car);
-    if (ci >= 0) cars.splice(ci, 1);
-  }
-  randomEvent.cars.length = 0;
-
-  const wasActive = randomEvent.active;
-  randomEvent.active = false;
-  updateRandomEventHUD();
-  if (wasActive && !quiet) {
-    notify('LIVE EVENT', 'EVENT EXPIRED // AREA CLEARED');
-  }
-}
-
-function findRandomEventSpot() {
-  const px = activeVehicle ? activeVehicle.x : player.pos.x;
-  const pz = activeVehicle ? activeVehicle.z : player.pos.z;
-  const yaw = activeVehicle ? activeVehicle.heading : player.yaw;
-  const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
-
-  /* Prefer a road or sidewalk spot 34m-68m ahead of the player so it's immediately visible */
-  if (hasRealWalkSpots()) {
-    /* Real Downtown KC: drop the event on an actual sidewalk ahead of the player. */
-    for (let attempt = 0; attempt < 30; attempt++) {
-      const spot = pickWalkSpotNear(px, pz, 30, 90);
-      if (!collidesCircle(spot.x, spot.z, 1.8)) return { x: spot.x, z: spot.z };
-    }
-  }
-  for (let attempt = 0; attempt < 35; attempt++) {
-    const spread = attempt < 15 ? rand(-1.0, 1.0) : rand(-Math.PI, Math.PI);
-    const baseAng = Math.atan2(fwdZ, fwdX) + spread;
-    const dist = rand(34, 68);
-    let tx = clamp(px + Math.cos(baseAng) * dist, -KC.WORLD_LIMIT + 16, KC.WORLD_LIMIT - 16);
-    let tz = clamp(pz + Math.sin(baseAng) * dist, -KC.WORLD_LIMIT + 16, KC.WORLD_LIMIT - 16);
-    /* Snap to nearest road line so event never spawns inside a building */
-    let bestLineX = KC.ROAD_LINES[0], bestDX = 999;
-    let bestLineZ = KC.ROAD_LINES[0], bestDZ = 999;
-    for (const rl of KC.ROAD_LINES) {
-      if (Math.abs(tx - rl) < bestDX) { bestDX = Math.abs(tx - rl); bestLineX = rl; }
-      if (Math.abs(tz - rl) < bestDZ) { bestDZ = Math.abs(tz - rl); bestLineZ = rl; }
-    }
-    if (bestDX < bestDZ) tx = bestLineX + (Math.random() < 0.5 ? 2.2 : -2.2);
-    else tz = bestLineZ + (Math.random() < 0.5 ? 2.2 : -2.2);
-
-    const dPlayer = dist2(tx, tz, px, pz);
-    if (dPlayer < 24 || dPlayer > 95) continue;
-    if (!collidesCircle(tx, tz, 2.2)) return { x: tx, z: tz };
-  }
-  return { x: clamp(px + 28, -140, 140), z: clamp(pz - 18, -140, 140) };
-}
-
-function buildRandomEventBeacon(x, z, colorHex) {
-  const g = new THREE.Group();
-  g.position.set(x, groundHeightAt(x, z) + 0.02, z);
-
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: colorHex, transparent: true, opacity: 0.14, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
-  });
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.25, 22, 10, 1, true), beamMat);
-  beam.position.y = 11;
-  g.add(beam);
-
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: colorHex, transparent: true, opacity: 0.78, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
-  });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(1.4, 2.1, 24), ringMat);
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.04;
-  g.add(ring);
-
-  /* Low-Poly Glowing Loot / Supply Crate at center of event */
-  const crateGroup = new THREE.Group();
-  crateGroup.position.y = 0.42;
-  const crateBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.95, 0.68, 0.95),
-    new THREE.MeshStandardMaterial({ color: 0x1d2330, roughness: 0.5, metalness: 0.4 })
-  );
-  crateBody.castShadow = true;
-  crateGroup.add(crateBody);
-  const strapMat = new THREE.MeshBasicMaterial({ color: colorHex, toneMapped: false });
-  const strap1 = new THREE.Mesh(new THREE.BoxGeometry(0.99, 0.14, 0.99), strapMat);
-  crateGroup.add(strap1);
-  const strap2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.99), strapMat);
-  crateGroup.add(strap2);
-  g.add(crateGroup);
-
-  const star = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.48, 0),
-    new THREE.MeshBasicMaterial({ color: colorHex, toneMapped: false })
-  );
-  star.position.y = 2.6;
-  g.add(star);
-
-  g.userData.parts = { beam, beamMat, ring, ringMat, crateGroup, star };
-  scene.add(g);
-  return g;
-}
-
-function triggerRandomEvent(preferredKind = null) {
-  if (!city) return null;
-  if (G.gameMode === 'bf') return null;
-  clearRandomEvent(true);
-
-  let idx = randomEvent.lastIdx;
-  if (preferredKind) {
-    const found = RANDOM_EVENT_DEFS.findIndex((d) => d.kind === preferredKind);
-    idx = found >= 0 ? found : 0;
-  } else {
-    idx = (randomEvent.lastIdx + 1 + KC.randInt(0, RANDOM_EVENT_DEFS.length - 2)) % RANDOM_EVENT_DEFS.length;
-  }
-  randomEvent.lastIdx = idx;
-  const def = RANDOM_EVENT_DEFS[idx];
-  const spot = findRandomEventSpot();
-
-  randomEvent.active = true;
-  randomEvent.kind = def.kind;
-  randomEvent.title = def.title;
-  randomEvent.sub = def.sub;
-  randomEvent.reward = def.reward;
-  randomEvent.color = def.color;
-  randomEvent.x = spot.x;
-  randomEvent.z = spot.z;
-  randomEvent.timer = 95;
-  randomEvent.flareTimer = 0;
-  randomEvent.group = buildRandomEventBeacon(spot.x, spot.z, def.color);
-
-  if (def.kind === 'ARMORED_TRUCK') {
-    const truck = makeCarObject({
-      x: spot.x + 2.2,
-      z: spot.z,
-      heading: rand(0, Math.PI * 2),
-      color: 0x16243a,
-      kind: 'parked',
-      style: 'armored'
-    });
-    truck.isEventCar = true;
-    truck.eventHp = 90;
-    randomEvent.cars.push(truck);
-
-    for (let i = 0; i < 2; i++) {
-      const gx = spot.x + (i === 0 ? -2.2 : 2.2);
-      const gz = spot.z + (i === 0 ? -2.4 : 2.6);
-      const guard = makeHostile('thug', gx, gz, { isEventActor: true, hp: 75 });
-      randomEvent.actors.push(guard);
-    }
-  } else if (def.kind === 'TURF_WAR') {
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      const gx = spot.x + Math.cos(a) * 3.8;
-      const gz = spot.z + Math.sin(a) * 3.8;
-      const gangA = i < 2;
-      const rival = makeHostile('thug', gx, gz, {
-        isEventActor: true,
-        isRival: true,
-        rivalTeam: gangA ? 0 : 1,
-        hp: 70
-      });
-      randomEvent.actors.push(rival);
-    }
-  } else if (def.kind === 'CITIZEN_RESCUE') {
-    const brokenCar = makeCarObject({
-      x: spot.x - 2.2,
-      z: spot.z + 1.2,
-      heading: 0.6,
-      color: 0x456b8c,
-      kind: 'parked',
-      style: 'sedan'
-    });
-    randomEvent.cars.push(brokenCar);
-
-    /* Waving stranded KC citizen */
-    const citizenModel = makePerson({ type: 'ped', role: 'fan', prop: 'phone' });
-    citizenModel.group.position.set(spot.x, 0.14, spot.z - 1.4);
-    scene.add(citizenModel.group);
-    const citizen = {
-      type: 'ped', kind: 'ped', alive: true, hp: 60, model: citizenModel, group: citizenModel.group,
-      axis: 'v', line: 28, side: 1, dir: 1, heading: 0, speed: 1.2, scared: 0,
-      fleeX: 0, fleeZ: 0, turnCooldown: 0, phase: 0, stationary: true,
-      homeX: spot.x, homeZ: spot.z - 1.4, baseHeading: 0, isEventCitizen: true
-    };
-    addCharacterTargets(citizen);
-    peds.push(citizen);
-    randomEvent.citizens.push(citizen);
-
-    for (let i = 0; i < 2; i++) {
-      const mugger = makeHostile('thug', spot.x + (i === 0 ? -2.5 : 2.5), spot.z + 2.2, {
-        isEventActor: true,
-        hp: 65
-      });
-      randomEvent.actors.push(mugger);
-    }
-  } else if (def.kind === 'SUPPLY_DROP') {
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      const guard = makeHostile('thug', spot.x + Math.cos(a) * 3.4, spot.z + Math.sin(a) * 3.4, {
-        isEventActor: true,
-        hp: 70
-      });
-      randomEvent.actors.push(guard);
-    }
-  } else if (def.kind === 'GETAWAY_CAR') {
-    const gt = makeCarObject({
-      x: spot.x + 1.8,
-      z: spot.z,
-      heading: rand(0, Math.PI * 2),
-      color: 0xe6ad38,
-      kind: 'parked',
-      style: 'sedan'
-    });
-    gt.isEventCar = true;
-    gt.eventHp = 75;
-    randomEvent.cars.push(gt);
-
-    for (let i = 0; i < 2; i++) {
-      const crew = makeHostile('thug', spot.x + (i === 0 ? -2.4 : 2.6), spot.z + 2.4, {
-        isEventActor: true,
-        hp: 70
-      });
-      randomEvent.actors.push(crew);
-    }
-  }
-
-  updateRandomEventHUD();
-  const d = Math.round(randomEventDistance());
-  notify('LIVE EVENT', def.title + ' // ' + d + 'M AWAY', 'danger');
-  showBanner('LIVE RANDOM EVENT', def.title);
-  G.sound.ui();
-  return randomEvent;
-}
-
-function completeRandomEvent(reason = 'COMPLETED') {
-  if (!randomEvent.active) return;
-  const reward = randomEvent.reward || 750;
-  const title = randomEvent.title;
-  const kind = randomEvent.kind;
-  const ex = randomEvent.x;
-  const ez = randomEvent.z;
-
-  state.cash += reward;
-  state.health = Math.min(100, state.health + 30);
-  state.armor = Math.min(100, state.armor + 40);
-  state.ammo = WEAPONS.map((weapon, index) => getMagazineCapacity(index));
-  if (kind === 'CITIZEN_RESCUE' && state.wanted > 0) {
-    state.wanted = Math.max(0, state.wanted - 1);
-    if (state.wanted === 0) clearWanted(true);
-    else updateWantedUI();
-  }
-
-  spawnParticles(ex, 1.3, ez, 0x6ee7a8, 26, 5.5, 1.1, 4);
-  addShockwave(ex, ez, randomEvent.color, 4.5);
-  showBanner('EVENT COMPLETE', '+$' + reward.toLocaleString('en-US') + ' // ' + reason);
-  notify('EVENT PAYOUT', title + '  +$' + reward.toLocaleString('en-US'), 'money');
-  G.sound.missionComplete();
-  G.sound.money();
-
-  clearRandomEvent(true);
-  randomEvent.cooldown = rand(24, 34);
-  updateHUD();
-}
-
-function updateRandomEvent(dt) {
-  if (G.mode !== 'playing') return;
-  if (G.gameMode === 'bf') return;
-  /* Campaign acts script their own encounters; ambient events would collide. */
-  if (G.missionActive) return;
-
-  if (!randomEvent.active) {
-    randomEvent.cooldown -= dt;
-    if (randomEvent.cooldown <= 0) {
-      triggerRandomEvent();
-    }
-    return;
-  }
-
-  randomEvent.timer -= dt;
-  if (randomEvent.timer <= 0) {
-    clearRandomEvent(false);
-    randomEvent.cooldown = rand(18, 28);
-    return;
-  }
-
-  /* Animate 3D Event Beacon & Crate */
-  if (randomEvent.group && randomEvent.group.userData.parts) {
-    const parts = randomEvent.group.userData.parts;
-    const t = gameTime;
-    parts.star.rotation.y += dt * 2.4;
-    parts.star.position.y = 2.6 + Math.sin(t * 2.8) * 0.2;
-    parts.crateGroup.rotation.y += dt * 0.9;
-    parts.crateGroup.position.y = 0.44 + Math.sin(t * 2.2) * 0.06;
-    const s = 1 + Math.sin(t * 3.1) * 0.12;
-    parts.ring.scale.set(s, s, s);
-    parts.ringMat.opacity = 0.55 + Math.sin(t * 3.1) * 0.22;
-    parts.beamMat.opacity = 0.1 + Math.sin(t * 2.2) * 0.04;
-  }
-
-  /* Periodic signal flare smoke / rival turf-war crossfire effects */
-  randomEvent.flareTimer -= dt;
-  if (randomEvent.flareTimer <= 0) {
-    randomEvent.flareTimer = 0.45;
-    const dist = randomEventDistance();
-    if (dist < 130) {
-      spawnParticles(randomEvent.x, 1.1, randomEvent.z, randomEvent.color, 3, 2.2, 0.75, -1.8);
-      if (randomEvent.kind === 'TURF_WAR' && randomEvent.actors.length >= 2) {
-        const alive = randomEvent.actors.filter((a) => a.alive);
-        if (alive.length >= 2) {
-          const a1 = alive[0].group.position;
-          const a2 = alive[alive.length - 1].group.position;
-          addTracer(
-            new THREE.Vector3(a1.x, 1.35, a1.z),
-            new THREE.Vector3(a2.x + rand(-0.6, 0.6), 1.25, a2.z + rand(-0.6, 0.6)),
-            0xff5f8f,
-            0.55
-          );
-        }
-      }
-    }
-  }
-
-  /* Waving stranded citizen animation */
-  for (const c of randomEvent.citizens) {
-    if (c.alive && c.model) {
-      c.model.leftArm.rotation.x = 2.6 + Math.sin(gameTime * 8) * 0.35;
-      c.model.rightArm.rotation.x = 2.6 + Math.cos(gameTime * 8) * 0.35;
-    }
-  }
-
-  /* Check if player walks or drives directly over the event loot crate to claim it */
-  const d = randomEventDistance();
-  if (d < 3.6) {
-    completeRandomEvent('PAYLOAD SECURED');
-  }
-}
-
 function updateWantedUI() {
   const stars = document.querySelectorAll('#stars .star');
   stars.forEach((s, i) => s.classList.toggle('lit', i < state.wanted));
@@ -13657,7 +13483,6 @@ function pollGamepad(dt) {
     if (justPressed('thermal')) toggleVisionMode('thermal');
     if (justPressed('weather')) cycleWeather();
     if (justPressed('timeOfDay')) cycleTimeOfDay();
-    if (justPressed('liveEvent') && !G.missionActive) triggerRandomEvent();
     if (justPressed('roleplayMenu')) toggleRPMenu();
     if (justPressed('callCrew') && activeVehicle) callAllyCrewToVehicle(activeVehicle);
     const touchpadPressed = !!(rawGp && rawGp.buttons && rawGp.buttons[17] && (rawGp.buttons[17].pressed || rawGp.buttons[17].value > 0.55));
@@ -14175,9 +14000,9 @@ function updatePlayer(dt) {
         pitch: player.pitch,
         flashlightOn: player.flashlightOn,
         climbing: !!player.climbing,
-        weaponLowered: state.weaponLowered,
-        meleeSwing: state.meleeTimer > 0 ? Math.sin((1 - state.meleeTimer / 0.6) * Math.PI) : 0,
-        hasWeapon: !player.climbing
+        weaponLowered: state.weaponLowered || !!player.holstered,
+        hasWeapon: !player.climbing && !player.holstered,
+        meleeSwing: state.meleeTimer > 0 ? Math.sin((1 - state.meleeTimer / 0.6) * Math.PI) : 0
       });
     }
   }
@@ -14410,6 +14235,100 @@ function updateCameraCar(dt) {
 }
 
 /* Real downtown centre the menu camera orbits; falls back to the origin. */
+/* ============================================================
+   Cutscene camera
+   Story beats need more than a static viewpoint, so acts drive a
+   small keyframed camera: position + look target, eased over time,
+   with letterbox bars and the HUD suppressed.
+   ============================================================ */
+const cinematic = {
+  active: false,
+  bar: 0,
+  target: 0,
+  shot: null,
+  time: 0,
+  duration: 0,
+  onDone: null,
+  savedMode: null,
+  shake: 0
+};
+
+let cinematicBars = null;
+function ensureCinematicBars() {
+  if (cinematicBars && cinematicBars.isConnected) return cinematicBars;
+  cinematicBars = document.createElement('div');
+  cinematicBars.id = 'cinematic-bars';
+  cinematicBars.innerHTML = '<div class="cinema-bar cinema-bar-top"></div><div class="cinema-bar cinema-bar-bottom"></div>';
+  document.body.appendChild(cinematicBars);
+  return cinematicBars;
+}
+
+/* Play a camera move. shot = { from:{x,y,z,lookX,lookY,lookZ}, to:{...}, duration, shake } */
+function playCinematicShot(shot) {
+  cinematic.active = true;
+  cinematic.shot = shot;
+  cinematic.time = 0;
+  cinematic.duration = Math.max(0.2, shot.duration || 3);
+  cinematic.target = 1;
+  cinematic.onDone = shot.onDone || null;
+  cinematic.savedMode = G.mode;
+  cinematic.shake = shot.shake || 0;
+  ensureCinematicBars();
+  $('hud').classList.add('hidden');
+  $('pointer-hint').classList.add('hidden');
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (G.mode !== 'playing' && G.mode !== 'deploying') G.mode = 'playing';
+}
+
+function stopCinematic() {
+  cinematic.active = false;
+  cinematic.shot = null;
+  cinematic.target = 0;
+  if (cinematicBars) cinematicBars.classList.remove('on');
+  $('hud').classList.remove('hidden');
+}
+
+function updateCinematic(dt) {
+  /* Letterbox bars ease in and out with the shot. */
+  cinematic.bar = lerp(cinematic.bar, cinematic.target, 1 - Math.exp(-dt * 8));
+  if (cinematicBars) {
+    cinematicBars.classList.toggle('on', cinematic.bar > 0.01);
+    cinematicBars.style.setProperty('--bar', cinematic.bar.toFixed(3));
+  }
+  const shot = cinematic.shot;
+  if (!cinematic.active || !shot) return false;
+  /* Authoritative while a shot plays: nothing else may reveal the HUD. */
+  const hud = $('hud');
+  if (hud && !hud.classList.contains('hidden')) hud.classList.add('hidden');
+
+  cinematic.time += dt;
+  const t = clamp(cinematic.time / cinematic.duration, 0, 1);
+  /* Smoothstep so moves feel authored rather than linear. */
+  const e = t * t * (3 - 2 * t);
+  const a = shot.from, b = shot.to || shot.from;
+  const px = lerp(a.x, b.x, e) + (cinematic.shake ? rand(-cinematic.shake, cinematic.shake) : 0);
+  const py = lerp(a.y, b.y, e) + (cinematic.shake ? rand(-cinematic.shake, cinematic.shake) : 0);
+  const pz = lerp(a.z, b.z, e);
+  camera.position.set(px, py, pz);
+  camera.lookAt(lerp(a.lookX, b.lookX, e), lerp(a.lookY, b.lookY, e), lerp(a.lookZ, b.lookZ, e));
+  camera.rotation.order = 'YXZ';
+  if (shot.fov && camera.fov !== shot.fov) {
+    camera.fov = shot.fov;
+    camera.updateProjectionMatrix();
+  }
+  carLight.intensity = 0;
+
+  if (t >= 1) {
+    cinematic.active = false;
+    cinematic.shot = null;
+    const done = cinematic.onDone;
+    cinematic.onDone = null;
+    if (done) done();
+    else stopCinematic();
+  }
+  return true;
+}
+
 const POLY_CITY_HUB = { x: 0, z: -30 };
 
 function updateMenuCamera(dt) {
@@ -14769,9 +14688,6 @@ function drawMinimap() {
 
   if (state.contract.stage === 'travel' && state.contract.marker) {
     blip(state.contract.marker.x, state.contract.marker.z, '#ffb13b', 4, 'diamond');
-  }
-  if (randomEvent.active) {
-    blip(randomEvent.x, randomEvent.z, '#ff5f8f', 4.6, 'diamond');
   }
   for (const c of cops) {
     if (!c.alive) continue;
@@ -15186,6 +15102,8 @@ function resetPlayer(spawn) {
   player.lean = 0;
   player.leanAmount = 0;
   player.aiming = false;
+  player.holstered = true;
+  state.weaponLowered = true;
   player.adsBlend = 0;
 }
 
@@ -15203,7 +15121,6 @@ function clearThugs() {
 }
 
 function resetActors() {
-  clearRandomEvent(true);
   for (const arr of [peds, cops, thugs]) {
     for (const a of arr) {
       if (a.model) removeCharacterTargets(a);
@@ -15336,7 +15253,6 @@ function startGame() {
     state.ammo = WEAPONS.map((weapon, index) => getMagazineCapacity(index));
     G.mode = 'playing';
     startTravel('Kauffman Center');
-    randomEvent.cooldown = 4.5;
     updateWantedUI();
     updateClock();
     updateArea();
@@ -15422,8 +15338,22 @@ function die() {
   const dtEl = document.querySelector('.death-title');
   if (dtEl) dtEl.textContent = G.gameMode === 'bf' ? 'KIA' : 'WASTED';
 
+  /* Campaign: show which beat the player rewinds to instead of a free-roam
+     money penalty, and never charge for a scripted story death. */
+  const campaignDeath = G.missionActive && KC.campaign && KC.campaign.active;
+  if (campaignDeath) {
+    const cp = latestCampaignCheckpoint();
+    const note = document.querySelector('.death-note');
+    if (note && cp) {
+      note.textContent = 'REWIND TO CHECKPOINT // ' + cp.label;
+      note.classList.remove('hidden');
+    }
+    const respawnLabel = document.querySelector('#respawn-btn .btn-label') || $('respawn-btn');
+    if (respawnLabel) respawnLabel.textContent = 'REWIND TO CHECKPOINT';
+  }
+
   const oldBest = state.bestCash || 0;
-  const fee = Math.min(100, state.cash);
+  const fee = campaignDeath ? 0 : Math.min(100, state.cash);
   state.cash = Math.max(0, state.cash - fee);
   const isBest = state.cash > oldBest;
   state.bestCash = Math.max(oldBest, state.cash);
@@ -15446,6 +15376,11 @@ function respawn() {
   if (!city || G.mode !== 'dead') return;
   G.sound.init();
   G.sound.setMuted(G.muted);
+  /* Campaign acts rewind to their own checkpoint; the free-roam and
+     multiplayer spawn paths below are not used mid-story. */
+  if (G.missionActive && KC.campaign && KC.campaign.active) {
+    if (respawnAtCampaignCheckpoint()) return;
+  }
   clearWanted(true);
   if (G.gameMode !== 'bf') clearThugs();
   removeCorpses();
@@ -15508,6 +15443,8 @@ function respawn() {
 
 function pauseGame() {
   if (G.mode !== 'playing') return;
+  /* Pausing mid-cutscene would break the shot; ignore it until the act resumes. */
+  if (cinematic.active) return;
   G.mode = 'paused';
   pointer.firing = false;
   pointer.aiming = false;
@@ -15767,6 +15704,8 @@ function applyRPRole(roleId, resetCash = false) {
 }
 
 function toggleRPMenu() {
+  /* The roleplay menu is free-roam only; a scripted act owns the screen. */
+  if (G.missionActive) return;
   if (G.gameMode === 'bf') {
     if (G.mode === 'playing') showSpawnSelect((base) => spawnAtBase(base));
     return;
@@ -15850,6 +15789,8 @@ function toMenu() {
     if (typeof endMission === 'function') endMission();
     if (typeof clearMissionProps === 'function') clearMissionProps();
     if (typeof despawnGunship === 'function') despawnGunship();
+    if (typeof clearInsertionFlights === 'function') clearInsertionFlights();
+    if (typeof stopCinematic === 'function') stopCinematic();
     G.missionHasRocket = false;
     G.missionRpg = null;
     G.missionAircraft = null;
@@ -15882,7 +15823,6 @@ function toMenu() {
   activeBullets.length = 0;
   state.stoppingPowerAmmo = 0;
   state.stoppingPowerCooldown = 0;
-  clearRandomEvent(true);
   removeContractMarker();
   removeCorpses();
   removePoliceCars();
@@ -16998,14 +16938,6 @@ function wireUI() {
   $('pause-quit-btn').addEventListener('click', () => {
     if (G.mode === 'paused') toMenu();
   });
-  if ($('pause-event-btn')) {
-    $('pause-event-btn').addEventListener('click', () => {
-      if (G.mode === 'paused') {
-        resumeGame();
-        triggerRandomEvent();
-      }
-    });
-  }
   /* Aim assist preset, response curve & deadzone controls */
   const aimOrder = ['standard', 'precision', 'focusing', 'off'];
   const savedLegacyAim = readStore('poly_aimAssist', '1') === '1';
@@ -17183,7 +17115,6 @@ function wireUI() {
     else if (hasControlKey(e.code, 'thermal')) toggleVisionMode('thermal');
     else if (hasControlKey(e.code, 'weather')) cycleWeather();
     else if (hasControlKey(e.code, 'timeOfDay')) cycleTimeOfDay();
-    else if (hasControlKey(e.code, 'liveEvent')) triggerRandomEvent();
     else if (hasControlKey(e.code, 'voiceMode') && KC.multiplayer) {
       const m = KC.multiplayer.toggleVoiceMode();
       notify('VOICE', m === 'open' ? 'OPEN MIC ENABLED (45m)' : 'PUSH-TO-TALK [T] (45m)');
@@ -17348,7 +17279,6 @@ function tickHUD(dt) {
     hudTimer = 0;
     updateHUD();
     updateObjectiveDistance();
-    updateRandomEventHUD();
   }
   if (activeVehicle) updateSpeedHUD();
   minimapTimer += dt;
@@ -17432,7 +17362,10 @@ function loop() {
 
   if (G.mode === 'playing') {
     gameTime += dt;
+    /* A cutscene drives the camera itself; player movement still simulates. */
+    const inCutscene = cinematic.active;
     updatePlayer(dt);
+    if (inCutscene) updateCinematic(dt);
     updateWeaponState(dt);
     updateWeaponView(dt);
     updateFlashlight();
@@ -17452,6 +17385,7 @@ function loop() {
     updatePlayerRockets(dt);
     updateMissionAircraft(dt);
     updateMissionMarkers(dt);
+    updateInsertionFlights(dt);
     /* Campaign weapon pickups are proximity based. */
     if (G.missionActive) playerHasRocket();
     if (KC.campaignUpdate) KC.campaignUpdate(dt);
@@ -17462,7 +17396,6 @@ function loop() {
     updateWanted(dt);
     updateContract(dt);
     updateBattlefield(dt);
-    updateRandomEvent(dt);
     updateWorldPickups(dt);
     updateCorpses(dt);
     if (KC.multiplayer) {
@@ -17486,7 +17419,7 @@ function loop() {
         reloadProgress: state.reloading ? 1 - clamp(state.reloadTimer / getWeaponSpec().reload, 0, 1) : 0,
         gameMode: G.gameMode,
         climbing: !!player.climbing,
-        weaponLowered: state.weaponLowered,
+        weaponLowered: state.weaponLowered || !!player.holstered,
         meleeSwing: state.meleeTimer > 0 ? Math.sin((1 - state.meleeTimer / 0.6) * Math.PI) : 0,
         weaponIndex: state.weapon,
         defaultAttachments: player.attachments,
@@ -17641,7 +17574,6 @@ function teardownWorld() {
     if (inter.group) bodies.push(inter.group);
   }
   clearWorldPickups();
-  clearRandomEvent(true);
   removeContractMarker();
   removePoliceCars();
   removeCops();
@@ -17980,11 +17912,6 @@ window.POLYGONE = {
   get thugs() { return thugs; },
   get pedBubbles() { return pedBubbles; },
   spawnPedBubble,
-  randomEvent,
-  RANDOM_EVENT_DEFS,
-  triggerRandomEvent,
-  completeRandomEvent,
-  clearRandomEvent,
   tryShoot,
   updatePlayer,
   updateDrivenCar,
@@ -17999,6 +17926,15 @@ window.POLYGONE = {
   spawnAlliesNear,
   countHostiles,
   clearHostiles,
+  spawnInsertionFlight,
+  insertionBusy,
+  pushCampaignCheckpoint,
+  clearCampaignCheckpoints,
+  latestCampaignCheckpoint,
+  respawnAtCampaignCheckpoint,
+  clearInsertionFlights,
+  playCinematicShot,
+  stopCinematic,
   spawnRpgPickup,
   playerHasRocket,
   spawnGunship,

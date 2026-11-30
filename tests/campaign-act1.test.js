@@ -12,6 +12,7 @@ const vm = require('node:vm');
 
 const campaignSource = fs.readFileSync(path.join(__dirname, '../js/campaign.js'), 'utf8');
 const gameSource = fs.readFileSync(path.join(__dirname, '../js/game.js'), 'utf8');
+const multiplayerSource = fs.readFileSync(path.join(__dirname, '../js/multiplayer.js'), 'utf8');
 
 function loadCampaign() {
   const elements = new Map();
@@ -91,8 +92,9 @@ test('Act I is reachable from the campaign menu and saves progress', () => {
 });
 
 test('campaign missions suppress free-roam systems that would collide', () => {
-  /* Ambient random events and the pointer-lock pause both fought the act. */
-  assert.match(gameSource, /if \(G\.missionActive\) return;[\s\S]{0,80}randomEvent|missionActive\) return;[\s\S]{0,120}triggerRandomEvent/);
+  /* Random events were removed entirely, so the only systems an act must still
+     gate are the pause-on-pointer-loss path and the contract objective card. */
+  assert.ok(!/triggerRandomEvent|RANDOM_EVENT_DEFS/.test(gameSource), 'random events should be gone');
   assert.match(gameSource, /!G\.missionActive/);
   assert.match(gameSource, /if \(G\.missionActive\) \{[\s\S]{0,400}objective-card/);
 });
@@ -104,4 +106,28 @@ test('the finale support pieces exist: launcher, gunship and relief column', () 
   /* The gunship must actually be hit by rockets and explode. */
   assert.match(gameSource, /activePlayerRockets/);
   assert.match(gameSource, /damageGunship\(1, rp\)/);
+});
+
+test('campaign soldiers use the same articulated rig as multiplayer peers', () => {
+  /* Regression: allies and hostile infiltrators were still the legacy proxy
+     while civilians and multiplayer peers had moved to the articulated rig. */
+  assert.match(multiplayerSource, /KC\.buildMilitaryMesh = function/);
+  assert.match(gameSource, /if \(isMilitary && KC\.buildMilitaryMesh\)/);
+  /* Both branches must be reached from makePerson, in the right order. */
+  const civilianCall = gameSource.indexOf('KC.buildCivilianMesh({ ...opts, type, role })');
+  const militaryCall = gameSource.indexOf('KC.buildMilitaryMesh({ ...opts, type, role');
+  assert.ok(civilianCall > 0 && militaryCall > civilianCall, 'rig selection order is wrong');
+  /* Campaign infiltrators are spawned as military, not as street criminals. */
+  assert.match(gameSource, /const military = opts\.military === true \|\| G\.missionActive === true;/);
+  assert.match(gameSource, /HOSTILE_MILITARY_TAGS/);
+});
+
+test('the military rig exposes the adapter contract NPC code animates', () => {
+  const block = multiplayerSource.slice(multiplayerSource.indexOf('KC.buildMilitaryMesh = function'));
+  for (const field of ['rig.head = rig.headPivot', 'rig.torso = rig.chestGroup', 'rig.hitMeshes',
+                       'rig.heldProp', 'rig.mats']) {
+    assert.ok(block.indexOf(field) >= 0, 'military rig missing ' + field);
+  }
+  /* Soldiers carry a rifle, not the street pistol. */
+  assert.match(block, /rig\.rifleMesh\.visible = true/);
 });

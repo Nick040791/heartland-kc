@@ -1029,3 +1029,26 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 @media (max-width: 620px) {
   .campaign-subtitle { bottom: 120px; font-size: 13px; padding: 8px 14px; }
 }
+
+/* ---------------- Cutscene letterbox ---------------- */
+#cinematic-bars { --bar: 0; position: fixed; inset: 0; z-index: 30; pointer-events: none; opacity: 0; transition: opacity 0.25s linear; }
+#cinematic-bars.on { opacity: 1; }
+.cinema-bar { position: absolute; left: 0; right: 0; background: #000; height: calc(var(--bar) * 11vh); }
+.cinema-bar-top { top: 0; }
+.cinema-bar-bottom { bottom: 0; }
+
+/* Drop insertion ropes */
+.rappel-rope {
+  position: absolute; width: 3px; background: linear-gradient(180deg, rgba(30,32,36,0.95), rgba(18,19,22,0.7));
+  box-shadow: 0 0 4px rgba(0,0,0,0.8);
+}
+
+/* Campaign checkpoint notice on the death screen */
+.death-note {
+  margin: 6px 0 0; padding: 7px 12px;
+  border-left: 2px solid var(--amber);
+  background: rgba(255, 177, 59, 0.08);
+  color: var(--amber);
+  font-size: 11px; letter-spacing: 0.14em; font-weight: 700;
+}
+.death-note.hidden { display: none; }
