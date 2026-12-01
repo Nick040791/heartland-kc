@@ -381,6 +381,15 @@ func _any_joy_button(btn: int) -> bool:
 	return false
 
 
+func _gamepad_left_stick() -> Vector2:
+	var raw := Vector2.ZERO
+	for pid in Input.get_connected_joypads():
+		var v := Vector2(Input.get_joy_axis(pid, JOY_AXIS_LEFT_X), Input.get_joy_axis(pid, JOY_AXIS_LEFT_Y))
+		if v.length_squared() > raw.length_squared():
+			raw = v
+	return raw if raw.length() > 0.15 else Vector2.ZERO
+
+
 func toggle_camera_mode() -> void:
 	_third_person_cam = not _third_person_cam
 	_sync_cameras()
@@ -463,7 +472,11 @@ func _step_driven(delta: float) -> void:
 
 func _step_plane(delta: float) -> void:
 	var trigs := _gamepad_triggers()
-	var th_in := clampf((Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")) + (trigs.y - trigs.x), -1.0, 1.0)
+	var lstick := _gamepad_left_stick()
+	var kb_th := Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
+	if absf(lstick.y) > 0.15 and not (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_S)):
+		kb_th = 0.0
+	var th_in := clampf(kb_th + (trigs.y - trigs.x), -1.0, 1.0)
 	if absf(th_in) > 0.05:
 		_plane_throttle = clampf(_plane_throttle + th_in * 0.45 * delta, 0.0, 1.0)
 	elif th_in < -0.5 and _speed <= 1.0:
@@ -484,8 +497,11 @@ func _step_plane(delta: float) -> void:
 		_afterburner_r.scale = Vector3(1.0, ab_s, 1.0)
 
 	var roll_in := (Input.get_action_strength("move_left") - Input.get_action_strength("move_right")) * 2.1 + _mouse_roll
-	var pitch_in := ((1.0 if Input.is_action_pressed("jump") else 0.0) - (1.0 if Input.is_action_pressed("stance_crouch") else 0.0)) * 1.45 + _mouse_pitch
-	var rudder_in := (Input.get_action_strength("lean_left") - Input.get_action_strength("lean_right")) * 1.15
+	var stick_pitch := lstick.y if (lstick != Vector2.ZERO and not (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_S))) else 0.0
+	var pitch_in := ((1.0 if Input.is_action_pressed("jump") else 0.0) - (1.0 if Input.is_action_pressed("stance_crouch") else 0.0) + stick_pitch) * 1.45 + _mouse_pitch
+	var rudder_l := 0.0 if (_any_joy_button(JOY_BUTTON_LEFT_SHOULDER) and not Input.is_key_pressed(KEY_Q)) else Input.get_action_strength("lean_left")
+	var rudder_r := 0.0 if (_any_joy_button(JOY_BUTTON_RIGHT_SHOULDER) and not Input.is_key_pressed(KEY_E)) else Input.get_action_strength("lean_right")
+	var rudder_in := (rudder_l - rudder_r) * 1.15
 	_mouse_roll = lerpf(_mouse_roll, 0.0, 1.0 - exp(-delta * 6.0))
 	_mouse_pitch = lerpf(_mouse_pitch, 0.0, 1.0 - exp(-delta * 6.0))
 
@@ -536,7 +552,9 @@ func _step_heli(delta: float) -> void:
 	var trigs := _gamepad_triggers()
 	var lift_kb := (1.0 if Input.is_action_pressed("jump") else 0.0) - (1.0 if Input.is_action_pressed("stance_crouch") else 0.0)
 	var lift_in := clampf(lift_kb + (trigs.y - trigs.x), -1.0, 1.0)
-	var yaw_keys := Input.get_action_strength("lean_left") - Input.get_action_strength("lean_right")
+	var yaw_l := 0.0 if (_any_joy_button(JOY_BUTTON_LEFT_SHOULDER) and not Input.is_key_pressed(KEY_Q)) else Input.get_action_strength("lean_left")
+	var yaw_r := 0.0 if (_any_joy_button(JOY_BUTTON_RIGHT_SHOULDER) and not Input.is_key_pressed(KEY_E)) else Input.get_action_strength("lean_right")
+	var yaw_keys := yaw_l - yaw_r
 
 	rotation.y = wrapf(rotation.y + (_mouse_yaw + yaw_keys * 1.55) * delta, -PI, PI)
 	_mouse_yaw = lerpf(_mouse_yaw, 0.0, 1.0 - exp(-delta * 10.0))
@@ -561,7 +579,9 @@ func _step_heli(delta: float) -> void:
 
 func _step_tank(delta: float) -> void:
 	var trigs := _gamepad_triggers()
-	var throttle := clampf((Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")) + (trigs.y - trigs.x), -1.0, 1.0)
+	var trigs_active := trigs.x > 0.10 or trigs.y > 0.10
+	var kb_th := 0.0 if (trigs_active and not (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_S))) else (Input.get_action_strength("move_forward") - Input.get_action_strength("move_back"))
+	var throttle := clampf(kb_th + (trigs.y - trigs.x), -1.0, 1.0)
 	var steer := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
 	var max_spd := 15.5 * (0.40 if tracks_damaged else 1.0)
 	if absf(throttle) > 0.05:
@@ -594,7 +614,9 @@ func _step_tank(delta: float) -> void:
 
 func _step_ground(delta: float) -> void:
 	var trigs := _gamepad_triggers()
-	var throttle := clampf((Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")) + (trigs.y - trigs.x), -1.0, 1.0)
+	var trigs_active := trigs.x > 0.10 or trigs.y > 0.10
+	var kb_th := 0.0 if (trigs_active and not (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_S))) else (Input.get_action_strength("move_forward") - Input.get_action_strength("move_back"))
+	var throttle := clampf(kb_th + (trigs.y - trigs.x), -1.0, 1.0)
 	var steer := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
 	var braking := Input.is_action_pressed("jump")
 	var max_spd := 28.0 * (0.40 if tracks_damaged else 1.0)

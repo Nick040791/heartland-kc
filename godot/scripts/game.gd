@@ -314,6 +314,36 @@ func _place_player() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		var jb := event as InputEventJoypadButton
+		var back_held := false
+		for pid in Input.get_connected_joypads():
+			if Input.is_joy_button_pressed(pid, JOY_BUTTON_BACK):
+				back_held = true
+				break
+		if back_held and day_weather:
+			if jb.button_index == JOY_BUTTON_DPAD_UP:
+				day_weather.toggle_vision_mode("nvg")
+				if player: player._back_chord_used = true
+				get_viewport().set_input_as_handled()
+				return
+			elif jb.button_index == JOY_BUTTON_DPAD_DOWN:
+				day_weather.toggle_vision_mode("thermal")
+				if player: player._back_chord_used = true
+				get_viewport().set_input_as_handled()
+				return
+			elif jb.button_index == JOY_BUTTON_DPAD_LEFT:
+				var w := day_weather.cycle_weather()
+				_on_banner("WEATHER", w)
+				if player: player._back_chord_used = true
+				get_viewport().set_input_as_handled()
+				return
+			elif jb.button_index == JOY_BUTTON_DPAD_RIGHT:
+				var t := day_weather.cycle_time_of_day()
+				_on_banner("TIME OF DAY", t)
+				if player: player._back_chord_used = true
+				get_viewport().set_input_as_handled()
+				return
 	if event.is_action_pressed("cycle_weather") and day_weather:
 		var w := day_weather.cycle_weather()
 		_on_banner("WEATHER", w)

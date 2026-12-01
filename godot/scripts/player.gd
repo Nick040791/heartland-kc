@@ -104,6 +104,8 @@ var _slide_dir := Vector3.ZERO
 var _aim_world_pt := Vector3.ZERO
 var _damage_cooldown := 0.0
 var _elapsed := 0.0
+var _sprint_toggled := false
+var _back_chord_used := false
 
 @onready var head: Node3D = $Head
 @onready var camera: Camera3D = $Head/Camera3D
@@ -322,6 +324,13 @@ func _read_right_stick() -> Vector2:
 	return (raw / mag) * scaled
 
 
+func _any_joy_button(btn: int) -> bool:
+	for pid in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(pid, btn):
+			return true
+	return false
+
+
 func _menu_open() -> bool:
 	for m in get_tree().get_nodes_in_group("menu_ui"):
 		if bool(m.get("visible")):
@@ -344,6 +353,26 @@ func _unhandled_input(event: InputEvent) -> void:
 		if DisplayServer.get_name() != "headless" and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			if not _menu_open():
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+	if event is InputEventJoypadButton:
+		var jb := event as InputEventJoypadButton
+		if jb.button_index == JOY_BUTTON_BACK:
+			if jb.pressed:
+				_back_chord_used = false
+			elif not _back_chord_used and active_vehicle == null:
+				zoom_index = (zoom_index + 1) % ZOOM_LEVELS.size()
+			return
+		if jb.pressed and _any_joy_button(JOY_BUTTON_BACK):
+			if jb.button_index == JOY_BUTTON_RIGHT_STICK and active_vehicle == null:
+				_back_chord_used = true
+				_set_armed(not armed)
+				get_viewport().set_input_as_handled()
+				return
+			if jb.button_index in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+				_back_chord_used = true
+				return
+		if jb.pressed and jb.button_index == JOY_BUTTON_LEFT_STICK and active_vehicle == null:
+			_sprint_toggled = not _sprint_toggled
 
 	if event.is_action_pressed("interact"):
 		if active_vehicle != null:
@@ -439,7 +468,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var cur := pool.find(optic_id)
 		optic_id = pool[(cur + 1) % pool.size()]
 		_sync_weapon_visuals()
-	elif event.is_action_pressed("cycle_zoom"):
+	elif event.is_action_pressed("cycle_zoom") and not (event is InputEventJoypadButton):
 		zoom_index = (zoom_index + 1) % ZOOM_LEVELS.size()
 	else:
 		for i in range(9):
@@ -525,7 +554,14 @@ func _process(delta: float) -> void:
 	aiming = armed and not reloading and melee_timer <= 0.0 and Input.is_action_pressed("aim")
 	ads_blend = lerpf(ads_blend, 1.0 if aiming else 0.0, 1.0 - exp(-delta * 14.0))
 
-	var target_lean := Input.get_action_strength("lean_right") - Input.get_action_strength("lean_left")
+	var lean_l := Input.get_action_strength("lean_left")
+	var lean_r := Input.get_action_strength("lean_right")
+	if not aiming:
+		if _any_joy_button(JOY_BUTTON_LEFT_SHOULDER) and not Input.is_key_pressed(KEY_Q):
+			lean_l = 0.0
+		if _any_joy_button(JOY_BUTTON_RIGHT_SHOULDER) and not Input.is_key_pressed(KEY_E):
+			lean_r = 0.0
+	var target_lean := lean_r - lean_l
 	lean_dir = target_lean
 	var allowed_lean := compute_allowed_lean(target_lean)
 	lean_amount = lerpf(lean_amount, allowed_lean, 1.0 - exp(-delta * 14.0))
@@ -610,7 +646,9 @@ func _physics_process(delta: float) -> void:
 		Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
 	)
 	var moving := input_dir.length() > 0.05
-	sprinting = Input.is_action_pressed("sprint") and moving and not crouching and not prone and not aiming and not sliding
+	if not moving or crouching or prone or aiming or sliding or reloading or Input.is_action_pressed("fire"):
+		_sprint_toggled = false
+	sprinting = (Input.is_action_pressed("sprint") or _sprint_toggled) and moving and not crouching and not prone and not aiming and not sliding
 
 	var speed := WALK_SPEED
 	if sliding:

@@ -247,13 +247,42 @@ func _init() -> void:
 	player.ads_blend = 0.0
 	hud.scope_root.visible = false
 
-	for act in ["menu_toggle", "camera_toggle", "weapon_next", "weapon_prev", "cycle_optic", "cycle_zoom", "melee"]:
+	var expected_axes := {
+		"move_left": [0, -1.0], "move_right": [0, 1.0],
+		"move_forward": [1, -1.0], "move_back": [1, 1.0],
+		"aim": [4, 1.0], "fire": [5, 1.0],
+	}
+	for act in expected_axes.keys():
+		var spec: Array = expected_axes[act]
+		var ok_axis := false
+		for ev in InputMap.action_get_events(act):
+			if ev is InputEventJoypadMotion and ev.axis == int(spec[0]) and absf(ev.axis_value - float(spec[1])) < 0.1:
+				ok_axis = true
+				break
+		_ok(ok_axis, "XInput axis mismatch for '%s'" % act)
+
+	var expected_btns := {
+		"jump": 0, "stance_crouch": 1, "reload": 2, "interact": 3,
+		"cycle_zoom": 4, "menu_toggle": 6, "sprint": 7, "melee": 8,
+		"lean_left": 9, "lean_right": 10, "cycle_optic": 11,
+		"camera_toggle": 12, "weapon_prev": 13, "weapon_next": 14,
+	}
+	for act in expected_btns.keys():
+		var want_btn := int(expected_btns[act])
 		var has_pad := false
 		for ev in InputMap.action_get_events(act):
-			if ev is InputEventJoypadButton:
+			if ev is InputEventJoypadButton and ev.button_index == want_btn:
 				has_pad = true
 				break
-		_ok(has_pad, "Input action '%s' missing gamepad button binding" % act)
+		_ok(has_pad, "XInput button %d missing for '%s'" % [want_btn, act])
+
+	menu.open_menu("campaign")
+	_ok(menu.visible, "MenuUI failed to open")
+	var cancel_ev := InputEventAction.new()
+	cancel_ev.action = "ui_cancel"
+	cancel_ev.pressed = true
+	menu._unhandled_input(cancel_ev)
+	_ok(not menu.visible, "MenuUI failed to close on ui_cancel (Xbox B)")
 
 	var gp_tank := Vehicle.new()
 	root.add_child(gp_tank)
