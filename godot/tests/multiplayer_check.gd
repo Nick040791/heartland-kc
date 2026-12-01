@@ -9,6 +9,7 @@ extends SceneTree
 
 const MultiplayerManager = preload("res://scripts/multiplayer_manager.gd")
 const CharacterRig = preload("res://scripts/character_rig.gd")
+const CustomMapLoader = preload("res://scripts/custom_map_loader.gd")
 
 class DummyMPPlayer extends CharacterBody3D:
 	var head: Node3D
@@ -19,6 +20,9 @@ class DummyMPPlayer extends CharacterBody3D:
 	var armed := true
 	var bf_mode := true
 	var weapon_index := 0
+	var drone: Node3D = null
+	var armor_loadout := "standard"
+	var slot_loadouts := [{"weaponFinish": "default", "attachments": []}, {"weaponFinish": "default", "attachments": []}, {"weaponFinish": "default", "attachments": []}]
 	var lean_amount := 0.0
 	var sliding := false
 	var in_cover := false
@@ -221,6 +225,33 @@ func _init() -> void:
 	assert(remote_entry["rig"].weapon_index == CharacterRig.SLOT_RPG, "BF Special should render as RPG on remote rig")
 	assert(remote_entry["rig"].weapon_anchor.visible, "Remote peer rig weapon must be visible")
 
+	# The client advertises its selected special and a disposable craft position.
+	client_player.slot_loadouts[2]["weapon"] = "drone"
+	client_player.drone = Node3D.new()
+	client_player.add_child(client_player.drone)
+	client_player.drone.global_position = client_player.global_position + Vector3(3, 5, -4)
+	var drone_synced := false
+	for _s in range(90):
+		host_mp.multiplayer.poll()
+		client_mp.multiplayer.poll()
+		await physics_frame
+		if is_instance_valid(remote_entry["drone"]) and remote_entry["rig"].weapon_index == CharacterRig.SLOT_DRONE:
+			drone_synced = true
+			break
+	assert(drone_synced, "Drone special and remote craft must replicate")
+	assert(remote_entry["drone"].global_position.distance_to(client_player.drone.global_position) < 0.1)
+	client_player.drone.queue_free()
+	client_player.drone = null
+	client_player.slot_loadouts[2]["weapon"] = "rpg"
+	for _s in range(90):
+		host_mp.multiplayer.poll()
+		client_mp.multiplayer.poll()
+		await physics_frame
+		if not is_instance_valid(remote_entry["drone"]) and remote_entry["special"] == "rpg":
+			break
+	assert(not is_instance_valid(remote_entry["drone"]) and remote_entry["special"] == "rpg")
+	print("MP_CHECK drone_replica=OK")
+
 	client_mp.send_player_hit(1, 25.0, host_player.position, "torso")
 	for _s in range(10):
 		host_mp.multiplayer.poll()
@@ -228,9 +259,71 @@ func _init() -> void:
 		await physics_frame
 	assert(host_player.last_dmg >= 25.0, "Remote player hit RPC must deliver damage")
 
+	# Verify changed cosmetics reach the other peer and affect the correct rig model.
+	client_player.armor_loadout = "heavy"
+	client_player.slot_loadouts[0] = {"weaponFinish": "tan", "attachments": ["silencer", "grip"], "optic": "holo"}
+	var replicated := false
+	for _s in range(90):
+		host_mp.multiplayer.poll()
+		client_mp.multiplayer.poll()
+		await physics_frame
+		var appearance: Array = remote_entry["loadout"]
+		if appearance.size() == 10 and appearance[0] == 2 and appearance[1] == 2 and (int(appearance[2]) & 6) == 6 and appearance[3] == 2:
+			replicated = true
+			break
+	assert(replicated, "Cosmetic changes must replicate")
+	assert(remote_entry["rig"].weapon_attachments[CharacterRig.SLOT_RIFLE]["silencer"].visible, "Remote silencer must be visible")
+	assert(remote_entry["rig"].weapon_attachments[CharacterRig.SLOT_RIFLE]["scope"].visible, "Remote optic overlay must be visible")
+	assert(not host_mp._valid_loadout([2, 0, 99999, 0, 0, 0, 0, 0, 0, 0]), "Out-of-range masks must be rejected")
+
+	# Live transfer must span multiple chunks and never prefer a local map of the same name.
+	var loader = CustomMapLoader.new()
+	var objects := []
+	for i in range(200):
+		objects.append({"type": "crate", "position": [i, 0, 0], "rotation": 0, "scale": [1, 1, 1]})
+	var test_name := "enet_transfer_check_%d" % Time.get_ticks_usec()
+	assert(loader.save_map(test_name, objects))
+	host_mp.broadcast_match_config("tdm", "custom:" + test_name, "hardcore")
+	var map_received := false
+	for _s in range(180):
+		host_mp.multiplayer.poll()
+		client_mp.multiplayer.poll()
+		await physics_frame
+		if client_mp.received_custom_map_id == "custom:" + test_name:
+			map_received = true
+			break
+	assert(map_received, "Client must receive custom map over ENet")
+	assert(host_mp._map_payload.size() > host_mp.MAP_CHUNK_BYTES, "Fixture must exercise chunking")
+	assert(client_mp.received_custom_map["objects"].size() == 200 and synced[-1] == ["tdm", "custom:" + test_name, "hardcore"])
+	var digest := host_mp._map_payload.get_string_from_utf8().sha256_text()
+	assert(FileAccess.file_exists("user://maps_cache/" + digest + ".json"), "Validated map must be cached")
+	var cached := FileAccess.open("user://maps_cache/" + digest + ".json", FileAccess.READ)
+	assert(cached != null and cached.get_as_text().sha256_text() == digest, "Cached bytes must match host payload")
+	assert(loader.parse_map("{broken").is_empty(), "Invalid JSON must be rejected")
+	assert(loader.parse_map(" ".repeat(CustomMapLoader.MAX_MAP_BYTES + 1)).is_empty(), "Oversized JSON must be rejected")
+	print("MP_CHECK chunked_map_and_loadout=OK")
+
 	client_mp.disconnect_session()
 	host_mp.disconnect_session()
 	await process_frame
 	assert(host_mp.remote_peers.is_empty() and client_mp.remote_peers.is_empty(), "Disconnect must clear remote peers")
+	assert(host_mp.host_server(17777, "ALPHA-1", "blue", "tdm", "custom:" + test_name, "hardcore") == OK)
+	# Change the local file after hosting; the joining client must receive the host snapshot.
+	assert(loader.save_map(test_name, [objects[0]]))
+	assert(client_mp.join_server("127.0.0.1", 17777, "BRAVO-2", "red") == OK)
+	var joined_map := false
+	for _s in range(180):
+		host_mp.multiplayer.poll()
+		client_mp.multiplayer.poll()
+		await physics_frame
+		if client_mp.received_custom_map_id == "custom:" + test_name:
+			joined_map = true
+			break
+	assert(joined_map and client_mp.received_custom_map["objects"].size() == 200, "Join must use transmitted host snapshot, not local file")
+	client_mp.disconnect_session()
+	host_mp.disconnect_session()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://maps/" + test_name + ".json"))
+	print("MP_CHECK custom_map_join_snapshot=OK")
+
 	print("MP_CHECK enet_host_client=OK synced=%s remote_dmg=%.0f" % [str(synced[0]), host_player.last_dmg])
 	quit()

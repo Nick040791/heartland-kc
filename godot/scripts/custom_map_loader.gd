@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Props = preload("res://scripts/props_builder.gd")
+const MAX_MAP_BYTES := 1048576
 const TYPES := ["wall", "crate", "sandbags", "building", "hydrant", "bench", "dumpster", "spawn", "sector"]
 const SIZES := {"wall": Vector3(3, 1, 0.35), "crate": Vector3(1, 1, 1), "sandbags": Vector3(2, 0.8, 0.6), "building": Vector3(6, 4, 6), "hydrant": Vector3(0.5, 0.9, 0.5), "bench": Vector3(2, 0.9, 0.8), "dumpster": Vector3(2.1, 1.4, 1.4)}
 var error := ""
@@ -21,6 +22,10 @@ func save_map(map_name: String, objects: Array) -> bool:
 	var data := {"version": 1, "base_map": "kc_downtown", "objects": objects}
 	if not validate(data):
 		return false
+	var text := JSON.stringify(data, "  ")
+	if text.to_utf8_buffer().size() > MAX_MAP_BYTES:
+		error = "Map exceeds size limit."
+		return false
 	var err := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://maps"))
 	if err != OK:
 		error = "Cannot create maps directory: %s" % err
@@ -29,7 +34,7 @@ func save_map(map_name: String, objects: Array) -> bool:
 	if file == null:
 		error = "Cannot write map: %s" % FileAccess.get_open_error()
 		return false
-	file.store_string(JSON.stringify(data, "  "))
+	file.store_string(text)
 	file.close()
 	return true
 
@@ -42,8 +47,18 @@ func load_map(map_name: String) -> Dictionary:
 	if file == null:
 		error = "Cannot open map: %s" % FileAccess.get_open_error()
 		return {}
+	if file.get_length() > MAX_MAP_BYTES:
+		error = "Map exceeds size limit."
+		return {}
+	return parse_map(file.get_as_text())
+
+func parse_map(text: String) -> Dictionary:
+	error = ""
+	if text.to_utf8_buffer().size() > MAX_MAP_BYTES:
+		error = "Map exceeds size limit."
+		return {}
 	var json := JSON.new()
-	if json.parse(file.get_as_text()) != OK:
+	if json.parse(text) != OK:
 		error = "Invalid JSON: " + json.get_error_message()
 		return {}
 	if not validate(json.data):

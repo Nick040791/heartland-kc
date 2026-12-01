@@ -11,6 +11,7 @@ class MinimapControl extends Control:
 	var zones: Array = []
 	var allies: Array = []
 	var hostiles: Array = []
+	var tagged: Dictionary = {}
 	var landmarks: Dictionary = {}
 	var jammed := false
 
@@ -54,6 +55,12 @@ class MinimapControl extends Control:
 				var p: Vector2 = to_map.call((hs as Node3D).global_position.x, (hs as Node3D).global_position.z)
 				if p.distance_to(r) < radius - 4.0:
 					draw_circle(p, 3.0, Color(1.0, 0.32, 0.28))
+
+		for target in tagged:
+			if is_instance_valid(target):
+				var p: Vector2 = to_map.call(target.global_position.x, target.global_position.z)
+				if p.distance_to(r) < radius - 7.0:
+					draw_arc(p, 6.0, 0.0, TAU, 12, Color(1.0, 0.85, 0.1), 2.0)
 
 		# Player triangle pointing up
 		var pts := PackedVector2Array([r + Vector2(0, -6), r + Vector2(4.5, 5), r + Vector2(-4.5, 5)])
@@ -126,6 +133,8 @@ var scope_root: Control
 var minimap: MinimapControl
 
 var hardcore_mode := false
+var _drone_hud_timer := 0.0
+var _drone_was_active := false
 var _subtitle_timer := 0.0
 var _banner_timer := 0.0
 var _hitmarker_timer := 0.0
@@ -590,7 +599,7 @@ func update_ammo(wname: String, count: int, capacity: int, armed: bool, reloadin
 
 
 func update_tactical(stance_txt: String, grenades: int, flash_on: bool, optic_name: String, clock_txt: String, show_scope: bool, show_crosshair: bool, interact_hint: String = "") -> void:
-	pills_label.text = "%s · GREN %d [G] · %s · %s [P] · [TAB] MENU" % [stance_txt, grenades, "LIGHT ON [L]" if flash_on else "LIGHT OFF [L]", optic_name]
+	pills_label.text = "%s · GREN %d [G] · %s · %s [P] · SHOULDER [MMB] · [TAB] MENU" % [stance_txt, grenades, "LIGHT ON [L]" if flash_on else "LIGHT OFF [L]", optic_name]
 	clock_label.text = clock_txt
 	scope_root.visible = show_scope
 	crosshair_root.visible = (not hardcore_mode) and show_crosshair and not show_scope
@@ -665,3 +674,23 @@ func update_vehicle(v: Node) -> void:
 		var gear := "R" if v._speed < -0.5 else ("N" if absf(v._speed) < 0.5 else str(mini(4, 1 + int(absf(v._speed) / 7.0))))
 		var rpm := 800 + int(absf(v._speed) * 115.0)
 		vehicle_label.text = "%s  HP %d/%d\n%.0f km/h  GEAR %s  RPM ~%d" % [kind.to_upper(), hp, max_hp, speed, gear, rpm]
+
+
+func update_drone(player: Node, delta: float) -> void:
+	minimap.tagged = player.tagged_enemies
+	var active := is_instance_valid(player.drone)
+	if active != _drone_was_active:
+		_drone_hud_timer = 0.0
+	_drone_was_active = active
+	if not active and (player.tagged_enemies.is_empty() or is_instance_valid(player.active_vehicle)):
+		return
+	vehicle_box.visible = true
+	_drone_hud_timer -= delta
+	if _drone_hud_timer > 0.0:
+		return
+	_drone_hud_timer = 0.2
+	if not active:
+		vehicle_label.text = "TAGGED ENEMIES: %d" % player.tagged_enemies.size()
+		return
+	var craft: Node3D = player.drone
+	vehicle_label.text = "DRONE  BAT %d%%  ALT %.0f m  DIST %.0f m\nTAGGED %d  |  AIM: TAG  X: DETONATE  F: EXIT" % [int(100.0 * craft.battery / craft.MAX_BATTERY), craft.global_position.y, craft.global_position.distance_to(player.global_position), player.tagged_enemies.size()]

@@ -32,6 +32,7 @@ const SLOT_SMG := 5
 const SLOT_LMG := 6
 const SLOT_DMR := 7
 const SLOT_AK := 8
+const SLOT_DRONE := 9
 
 const MUZZLE_OFFSETS := {
 	SLOT_PISTOL: -0.25,
@@ -110,7 +111,7 @@ func build(opts: Dictionary = {}) -> void:
 	_weapon_transitions.clear()
 	carried_slots = opts.get("carriedSlots", [int(opts.get("weaponIndex", SLOT_PISTOL))] if bool(opts.get("drawn", false)) else []).duplicate()
 	back_slot = int(opts.get("weaponIndex", SLOT_RIFLE))
-	if back_slot == SLOT_PISTOL or back_slot == SLOT_RPG:
+	if back_slot == SLOT_PISTOL or back_slot == SLOT_RPG or back_slot == SLOT_DRONE:
 		back_slot = SLOT_RIFLE if carried_slots.has(SLOT_RIFLE) else -1
 	var cfg := _config_for(opts)
 	var mats := _materials(cfg)
@@ -442,6 +443,49 @@ func _build_legs(m: Dictionary) -> void:
 	right_knee = made[1]
 
 
+## Raycasts both boot soles down; when a boot is sunk into ground/objects the
+## rig root is lifted (and tilted toward the higher boot) so the soles rest on
+## the surface instead of clipping through it.
+func _ground_feet(on_ground: bool) -> void:
+	if left_knee == null or right_knee == null:
+		return
+	if not on_ground:
+		return
+	var space := get_world_3d().direct_space_state if is_inside_tree() and get_world_3d() else null
+	if space == null:
+		return
+	var q := PhysicsRayQueryParameters3D.new()
+	q.collision_mask = 1
+	var soles: Array = []
+	var grounds: Array = []
+	var hip_y := global_position.y
+	for knee in [left_knee, right_knee]:
+		var sole: Vector3 = (knee as Node3D).to_global(Vector3(0, -LEG_SEG - 0.015, 0))
+		soles.append(sole)
+		q.from = Vector3(sole.x, hip_y + 1.25, sole.z)
+		q.to = Vector3(sole.x, hip_y - 1.2, sole.z)
+		var hit := space.intersect_ray(q)
+		grounds.append(float(hit["position"].y) if not hit.is_empty() else INF)
+	var lift := 0.0
+	var g_l: float = grounds[0]
+	var g_r: float = grounds[1]
+	for i in range(2):
+		var g: float = grounds[i]
+		if g == INF:
+			continue
+		var sole_y: float = (soles[i] as Vector3).y
+		if g > sole_y + 0.02:
+			lift = maxf(lift, g - sole_y)
+	if lift > 0.0:
+		global_position.y = lerpf(global_position.y, global_position.y + clampf(lift, 0.0, 0.5), 0.35)
+	# Tilt the root toward the higher boot so both soles can touch down.
+	if g_l != INF and g_r != INF:
+		var diff := g_r - g_l
+		if absf(diff) < 1.0 and absf(diff) > 0.01:
+			rotation.x = lerpf(rotation.x, clampf(-diff * 0.30, -0.30, 0.30), 0.25)
+			rotation.z = lerpf(rotation.z, clampf(diff * 0.30, -0.30, 0.30), 0.25)
+
+
 func _make_leg(m: Dictionary, x: float) -> Array:
 	var hip := Node3D.new()
 	hip.position = Vector3(x, -0.02, 0)
@@ -473,13 +517,13 @@ func _build_weapons(m: Dictionary, cfg: Dictionary) -> void:
 	chest.add_child(weapon_anchor)
 
 	weapon_models = []
-	weapon_models.resize(9)
+	weapon_models.resize(10)
 	weapon_finish_mats = []
-	weapon_finish_mats.resize(9)
+	weapon_finish_mats.resize(10)
 	weapon_original_cols = []
-	weapon_original_cols.resize(9)
+	weapon_original_cols.resize(10)
 	weapon_attachments = []
-	weapon_attachments.resize(9)
+	weapon_attachments.resize(10)
 
 	# 0 — pistol
 	var pistol := Node3D.new()
@@ -597,6 +641,17 @@ func _build_weapons(m: Dictionary, cfg: Dictionary) -> void:
 	_barrel(ak, 0.013, 0.32, ak_dark, Vector3(0, 0.025, -0.65))
 	_reg_weapon(SLOT_AK, ak, [ak_dark, ak_wood])
 
+	# NPCs do not carry drones, so only build this model for equipped rigs.
+	if carried_slots.has(SLOT_DRONE):
+		var drone := Node3D.new()
+		var drone_mat := (m["dark"] as StandardMaterial3D).duplicate()
+		_box(drone, Vector3(0.20, 0.08, 0.24), drone_mat, Vector3.ZERO)
+		for x in [-1.0, 1.0]:
+			for z in [-1.0, 1.0]:
+				_box(drone, Vector3(0.17, 0.025, 0.035), drone_mat, Vector3(x * 0.14, 0.0, z * 0.11))
+				_box(drone, Vector3(0.13, 0.015, 0.13), drone_mat, Vector3(x * 0.21, 0.025, z * 0.11))
+		_reg_weapon(SLOT_DRONE, drone, [drone_mat])
+
 	# Build attachment overlays per weapon slot.
 	for i in range(weapon_models.size()):
 		var w: Node3D = weapon_models[i]
@@ -606,7 +661,7 @@ func _build_weapons(m: Dictionary, cfg: Dictionary) -> void:
 		weapon_anchor.add_child(w)
 		var muz := float(MUZZLE_OFFSETS.get(i, -0.7))
 		var att_dict := {}
-		if i != SLOT_RPG:
+		if i != SLOT_RPG and i != SLOT_DRONE:
 			var sup := _barrel(w, 0.026, 0.19, m["dark"], Vector3(0, 0.025, muz - 0.08))
 			var brk := _box(w, Vector3(0.044, 0.044, 0.08), m["steel"], Vector3(0, 0.025, muz - 0.03))
 			var hvb := _barrel(w, 0.021, 0.22, m["steel"], Vector3(0, 0.025, muz + 0.09))
@@ -752,7 +807,7 @@ func set_weapon(index: int, drawn: bool = true) -> void:
 	armed = drawn
 	if drawn and not carried_slots.has(next_slot):
 		carried_slots.append(next_slot)
-	if next_slot != SLOT_PISTOL and next_slot != SLOT_RPG and carried_slots.has(next_slot):
+	if next_slot != SLOT_PISTOL and next_slot != SLOT_RPG and next_slot != SLOT_DRONE and carried_slots.has(next_slot):
 		back_slot = next_slot
 	if changed:
 		_weapon_transitions.clear()
@@ -760,8 +815,8 @@ func set_weapon(index: int, drawn: bool = true) -> void:
 		var w: Node3D = weapon_models[i]
 		if w == null:
 			continue
-		var held := drawn and i == weapon_index
-		var holstered := carried_slots.has(i) and not held and (i == SLOT_PISTOL or i == SLOT_RPG or i == back_slot)
+		var held := drawn and i == weapon_index and i != SLOT_DRONE
+		var holstered := carried_slots.has(i) and not held and (i == SLOT_PISTOL or i == SLOT_RPG or i == SLOT_DRONE or i == back_slot)
 		var was_visible := w.visible and w.is_inside_tree() and w.is_visible_in_tree()
 		var old_global := w.global_position if was_visible else Vector3.ZERO
 		var parent := weapon_anchor if held or not holstered else chest
@@ -773,7 +828,7 @@ func set_weapon(index: int, drawn: bool = true) -> void:
 		if holstered:
 			if i == SLOT_PISTOL:
 				target = Vector3(0.20, 0.06, 0.02)
-			elif i == SLOT_RPG:
+			elif i == SLOT_RPG or i == SLOT_DRONE:
 				target = Vector3(0.13, 0.33, 0.31)
 			else:
 				target = Vector3(-0.09, 0.42, 0.27)
@@ -837,6 +892,7 @@ func set_pose(pose: Dictionary) -> void:
 	var climbing := bool(pose.get("climbing", false))
 	var in_cover_in := bool(pose.get("inCover", false))
 	var sliding_in := bool(pose.get("sliding", false))
+	var shoulder := signf(float(pose.get("shoulderSide", 1.0)))
 
 	if pose.has("weaponIndex"):
 		var wi := int(pose["weaponIndex"])
@@ -901,14 +957,16 @@ func set_pose(pose: Dictionary) -> void:
 	var counter_twist := sin(walk_phase) * 0.07 * minf(1.0, move_amt) * (1.0 - aim_blend * 0.7)
 	chest.rotation.y = lerpf(chest.rotation.y, counter_twist + blade_yaw - (lower_yaw + blade_yaw * 0.55) * 0.35, 0.3)
 
-	# 2. Head.
+	# 2. Head. In third person the head cheeks onto the shoulder so the camera-side
+	# eye is not blocked and the weapon does not cover the face when aiming.
 	var reload_wave := sin(reload_prog * PI) if reloading else 0.0
 	var reload_head_pitch := -0.18 * reload_wave if reloading else 0.0
 	if head_pivot:
 		var target_head_x := clampf(1.05 * p_b + clampf(pitch, -0.6, 0.6) * 0.6, -0.4, 1.45) if p_b > 0.4 else clampf(pitch * 0.72 - target_spine_x * 0.45 + reload_head_pitch, -0.75, 0.75)
 		head_pivot.rotation.x = lerpf(head_pivot.rotation.x, target_head_x, 0.3)
-		head_pivot.rotation.y = lerpf(head_pivot.rotation.y, -blade_yaw * 0.55, 0.28)
-		head_pivot.rotation.z = lerpf(head_pivot.rotation.z, -0.06 * aim_blend, 0.25)
+		var shoulder_cheek := shoulder * 0.34 * maxf(aim_blend, 0.35) * (1.0 - p_b)
+		head_pivot.rotation.y = lerpf(head_pivot.rotation.y, shoulder_cheek, 0.28)
+		head_pivot.rotation.z = lerpf(head_pivot.rotation.z, -0.06 * aim_blend - shoulder * 0.10 * maxf(aim_blend, 0.35) * (1.0 - p_b), 0.25)
 
 	# 3. Legs & knees (note: +X swings leg forward toward -Z).
 	var swing := sin(walk_phase) * (0.72 if is_sprinting else 0.55) * move_amt * (1.0 - p_b * 0.8)
@@ -930,6 +988,10 @@ func set_pose(pose: Dictionary) -> void:
 		left_knee.rotation.x = lerpf(left_knee.rotation.x, l_knee_x, 0.35)
 	if right_knee:
 		right_knee.rotation.x = lerpf(right_knee.rotation.x, r_knee_x, 0.35)
+
+	# 3b. Foot grounding: lift/tilt the rig root so boot soles rest on the
+	# surface instead of clipping through ground or objects.
+	_ground_feet(on_ground)
 
 	# 4. Weapon stance target & arm posing.
 	var arm_swing := sin(walk_phase) * (0.65 if is_sprinting else 0.35) * minf(1.2, move_amt)
@@ -1005,6 +1067,13 @@ func set_pose(pose: Dictionary) -> void:
 		var hunch := -target_spine_x * cover_blend
 		wrx += hunch * 0.9
 		wy += hunch * 0.3
+
+	if has_weapon and p_b <= 0.5:
+		# Shoulder the weapon over the active shoulder in third person so the
+		# stock sits against it and the barrel clears the head when aiming.
+		var shoulder_amt := maxf(aim_blend, 0.25) * (1.0 - c_b)
+		wx = shoulder * maxf(absf(wx), 0.10) + shoulder * 0.06 * shoulder_amt
+		wry += shoulder * 0.22 * shoulder_amt
 
 	if has_weapon and weapon_lowered and not reloading and p_b <= 0.5:
 		wx = 0.14

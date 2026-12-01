@@ -366,6 +366,7 @@ func _build_ui() -> void:
 	var loadout_row := HBoxContainer.new()
 	load_vb.add_child(loadout_row)
 	buttons["loadout_slot"] = _btn(loadout_row, "GUN SLOT: PRIMARY", Callable(self, "_cycle_loadout_slot"))
+	buttons["special_weapon"] = _btn(loadout_row, "SPECIAL: RPG", Callable(self, "_cycle_special_weapon"))
 	buttons["armor_loadout"] = _btn(loadout_row, "ARMOR: STANDARD", Callable(self, "_cycle_armor_loadout"))
 	buttons["save_loadout"] = _btn(loadout_row, "SAVE LOADOUT", Callable(self, "_save_loadout"))
 
@@ -622,6 +623,14 @@ func _cycle_loadout_slot() -> void:
 	_refresh_status()
 
 
+func _cycle_special_weapon() -> void:
+	if not player:
+		return
+	var current := String(player.slot_loadouts[2].get("weapon", "rpg"))
+	player.set_special_weapon("drone" if current == "rpg" else "rpg")
+	_refresh_status()
+
+
 func _cycle_armor_loadout() -> void:
 	if not player:
 		return
@@ -753,6 +762,8 @@ func _line_edit(parent: Control, placeholder: String, initial: String) -> LineEd
 
 
 func _refresh_status() -> void:
+	if player and buttons.has("special_weapon"):
+		(buttons["special_weapon"] as Button).text = "SPECIAL: %s" % String(player.slot_loadouts[2].get("weapon", "rpg")).to_upper()
 	if _status_label == null:
 		return
 	var fin := String(WeaponsData.WEAPON_FINISHES[_finish_idx]["label"])

@@ -60,6 +60,10 @@ var _walk_phase := 0.0
 var _retarget_timer := 0.0
 var _death_timer := 0.0
 var _scare_timer := 0.0
+var melee_timer := 0.0
+var _melee_cooldown := 0.0
+var _melee_target: Node3D = null
+var _melee_struck := false
 
 
 func setup(opts: Dictionary) -> void:
@@ -198,6 +202,15 @@ func _physics_process(delta: float) -> void:
 		return
 
 	fire_timer = maxf(0.0, fire_timer - delta)
+	_melee_cooldown = maxf(0.0, _melee_cooldown - delta)
+	if melee_timer > 0.0:
+		melee_timer = maxf(0.0, melee_timer - delta)
+		if not _melee_struck and melee_timer <= 0.38:
+			_melee_struck = true
+			if is_instance_valid(_melee_target) and _has_los(_melee_target, 1 | 2):
+				var result := WeaponsData.apply_melee(self, _melee_target, global_position + Vector3(0, 1.1, 0))
+				if audio and audio.has_method("melee"):
+					audio.melee(bool(result["hit"]))
 	_retarget_timer -= delta
 	if suppression_timer > 0.0:
 		suppression_timer = maxf(0.0, suppression_timer - delta)
@@ -225,6 +238,15 @@ func _physics_process(delta: float) -> void:
 		d.y = 0.0
 		if d.length() > 1.2:
 			move_dir = d.normalized()
+	elif melee_timer > 0.0 or (enemy != null and global_position.distance_to(enemy.global_position) <= WeaponsData.MELEE_RANGE and _has_los(enemy, 1 | 2)):
+		if enemy != null and is_instance_valid(enemy):
+			var to_melee := enemy.global_position - global_position
+			rotation.y = atan2(-to_melee.x, -to_melee.z)
+			if melee_timer <= 0.0 and _melee_cooldown <= 0.0:
+				melee_timer = 0.6
+				_melee_cooldown = 1.1
+				_melee_target = enemy
+				_melee_struck = false
 	elif suppression_timer > 0.0 and global_position.distance_to(cover_seek_pos) > 1.5:
 		var cd := cover_seek_pos - global_position
 		cd.y = 0.0
@@ -290,6 +312,9 @@ func _physics_process(delta: float) -> void:
 		var gy: float = world_manager.get_terrain_height(global_position.x, global_position.z)
 		if global_position.y < gy - 0.1:
 			global_position.y = gy
+		# Snap the rig root to the ground plane so boots never sink below it.
+		if rig and actor_type != "ped":
+			rig.global_position.y = global_position.y
 
 	if rig:
 		rig.set_pose({
@@ -303,6 +328,9 @@ func _physics_process(delta: float) -> void:
 			"hasWeapon": armed,
 			"weaponLowered": not armed,
 			"onGround": is_on_floor(),
+			"knifeDrawn": melee_timer > 0.0,
+			"meleeProgress": 1.0 - melee_timer / 0.6 if melee_timer > 0.0 else 0.0,
+			"meleeSwing": sin((1.0 - melee_timer / 0.6) * PI) if melee_timer > 0.0 else 0.0,
 		})
 
 
@@ -311,7 +339,7 @@ func _find_nearest_enemy() -> Node3D:
 	var best_d := 110.0
 	if team == "enemy":
 		for p in get_tree().get_nodes_in_group("player_group"):
-			if p is Node3D and is_instance_valid(p) and p.get("health") != null and float(p.get("health")) > 0.0:
+			if p is Node3D and is_instance_valid(p) and p.get("health") != null and float(p.get("health")) > 0.0 and not is_instance_valid(p.get("active_vehicle")):
 				var d := global_position.distance_to((p as Node3D).global_position)
 				if d < best_d:
 					best_d = d
@@ -328,7 +356,7 @@ func _find_nearest_enemy() -> Node3D:
 	return best
 
 
-func _has_los(target: Node3D) -> bool:
+func _has_los(target: Node3D, collision_mask_value: int = 1) -> bool:
 	var space := get_world_3d().direct_space_state
 	var from := global_position + Vector3(0.0, 1.45, 0.0)
 	var tgt_h := 1.25
@@ -337,8 +365,11 @@ func _has_los(target: Node3D) -> bool:
 		tgt_h = float(hh.get("head", 1.25))
 	var to := target.global_position + Vector3(0.0, tgt_h, 0.0)
 	var q := PhysicsRayQueryParameters3D.create(from, to)
-	q.collision_mask = 1
-	q.exclude = [get_rid()]
+	q.collision_mask = collision_mask_value
+	var excluded: Array[RID] = [get_rid()]
+	if target is CollisionObject3D:
+		excluded.append(target.get_rid())
+	q.exclude = excluded
 	var hit := space.intersect_ray(q)
 	return hit.is_empty()
 

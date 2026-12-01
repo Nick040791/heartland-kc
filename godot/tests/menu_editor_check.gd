@@ -68,6 +68,16 @@ func _init() -> void:
 	assert(main.modes.mode == "freeroam")
 	assert(main.world.has_node("CustomMap/Wall/CollisionBody"))
 	assert(absf(main.player.global_position.x - 20.0) < 1.0 and absf(main.player.global_position.z + 420.0) < 1.0)
+	# A connected client must populate the host payload, not a same-name local file.
+	var client_map: Dictionary = map_data.duplicate(true)
+	client_map["objects"][0]["type"] = "crate"
+	main.mp_manager.is_active = true
+	main.mp_manager.is_host = false
+	main.mp_manager.received_custom_map_id = "custom:" + test_name
+	main.mp_manager.received_custom_map = client_map
+	main.start_battlefield("tdm", "custom:" + test_name, "core", "blue")
+	assert(main.world.has_node("CustomMap/Crate/CollisionBody") and not main.world.has_node("CustomMap/Wall"), "Client world must use transmitted data")
+	main.mp_manager.is_active = false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://maps/" + test_name + ".json"))
 	main.start_freeroam()
 	assert(not main.world.has_node("CustomMap"), "Built-in mode must clear custom collisions")

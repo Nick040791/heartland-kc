@@ -33,6 +33,8 @@ var hud: CanvasLayer
 var menu_ui: MenuUI
 var joypad_mapper: Node
 var audio: Node
+var active_custom_map_id := ""
+var active_custom_map_data: Dictionary = {}
 
 
 func _ready() -> void:
@@ -209,6 +211,8 @@ func _ready() -> void:
 
 
 func _clear_custom_map() -> void:
+	active_custom_map_id = ""
+	active_custom_map_data.clear()
 	var custom := world.get_node_or_null("CustomMap") if world else null
 	if custom:
 		world.remove_child(custom)
@@ -270,24 +274,28 @@ func start_freeroam() -> void:
 
 
 func start_battlefield(mode_id: String, map_id: String, ruleset_id: String, team: String = "blue") -> void:
-	_clear_player_bodies()
-	_clear_custom_map()
-	projectiles.clear_all()
 	var custom_name := ""
 	var custom_data: Dictionary = {}
 	var active_map_id := map_id
 	if map_id.begins_with("custom:"):
 		custom_name = map_id.trim_prefix("custom:")
 		var loader = CustomMapLoader.new()
-		custom_data = loader.load_map(custom_name)
+		if mp_manager and mp_manager.is_active and not mp_manager.is_host:
+			if mp_manager.received_custom_map_id == map_id:
+				custom_data = mp_manager.received_custom_map
+		else:
+			custom_data = loader.load_map(custom_name)
 		if custom_data.is_empty():
 			push_error("Custom multiplayer map failed to load: " + loader.error)
-			custom_name = ""
-		else:
-			active_map_id = "custom_" + custom_name
+			return
+		active_map_id = "custom_" + custom_name
+	_clear_player_bodies()
+	projectiles.clear_all()
 	_clear_custom_map()
 	var w := world_manager.switch_map("kc_downtown" if custom_name != "" else active_map_id)
 	if custom_name != "":
+		active_custom_map_id = map_id
+		active_custom_map_data = custom_data.duplicate(true)
 		var custom_loader = CustomMapLoader.new()
 		custom_loader.populate(w, custom_data)
 	player.world = w
@@ -306,6 +314,8 @@ func start_battlefield(mode_id: String, map_id: String, ruleset_id: String, team
 
 
 func _on_host_mp_requested(p_port: int, p_callsign: String, p_team: String, mode_id: String, map_id: String, ruleset_id: String, max_players: int) -> void:
+	if mp_manager and mp_manager.is_active and not mp_manager.is_host:
+		mp_manager.disconnect_session()
 	start_battlefield(mode_id, map_id, ruleset_id, p_team)
 	if mp_manager:
 		mp_manager.host_server(p_port, p_callsign, p_team, mode_id, map_id, ruleset_id, max_players)
@@ -447,6 +457,7 @@ func _process(delta: float) -> void:
 
 	hud.update_vitals(player.health, player.armor)
 	hud.update_vehicle(player.active_vehicle)
+	hud.update_drone(player, delta)
 	_sync_ammo_hud()
 
 	var stance_txt: String = player.get_stance_pill() if player.has_method("get_stance_pill") else ("PRONE" if player.prone else ("CROUCH" if player.crouching else "STAND"))

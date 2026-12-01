@@ -2,6 +2,7 @@ extends CharacterBody3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
 const WeaponViewmodel = preload("res://scripts/weapon_viewmodel.gd")
 const CharacterRig = preload("res://scripts/character_rig.gd")
+const Drone = preload("res://scripts/drone.gd")
 ## First/third-person player controller with 1P viewmodel & 3P IK rig.
 ##
 ## Ported from js/game.js. Player loadout has Primary / Sidearm / Special
@@ -97,6 +98,9 @@ var custom_cfg := {
 	"weaponFinish": "default", "attachments": [],
 }
 
+var drone: CharacterBody3D = null
+var tagged_enemies := {}
+var _tag_clock := 0.0
 var selected_loadout_slot := 0
 var armor_loadout := "standard"
 var slot_loadouts := [
@@ -114,6 +118,8 @@ var _bob_phase := 0.0
 var _blast_shake := 0.0
 var _cam_dist := 3.55
 var _cam_shoulder := 0.68
+## +1 = right shoulder (default over-shoulder view), -1 = left shoulder.
+var shoulder_side := 1
 var _slide_dir := Vector3.ZERO
 var _aim_world_pt := Vector3.ZERO
 var _damage_cooldown := 0.0
@@ -182,7 +188,19 @@ func _init_ammo() -> void:
 
 
 func current_weapons_list() -> Array:
-	return WeaponsData.get_equippable_weapons(bf_mode)
+	return WeaponsData.get_equippable_weapons(bf_mode, String(slot_loadouts[2].get("weapon", "rpg")))
+
+
+func set_special_weapon(choice: String) -> void:
+	if choice not in ["rpg", "drone"]:
+		return
+	if is_instance_valid(drone):
+		end_drone(false)
+	slot_loadouts[2]["weapon"] = choice
+	if ammo.size() == 3:
+		ammo[2] = WeaponsData.get_magazine_capacity(current_weapons_list()[2])
+	_rebuild_rig()
+	_sync_weapon_visuals()
 
 
 func current_weapon_spec() -> Dictionary:
@@ -191,6 +209,8 @@ func current_weapon_spec() -> Dictionary:
 
 
 func set_bf_mode(is_bf: bool, start_armed: bool = true) -> void:
+	if is_instance_valid(drone):
+		end_drone(false)
 	bf_mode = is_bf
 	weapon_index = clampi(weapon_index, 0, current_weapons_list().size() - 1)
 	_init_ammo()
@@ -247,6 +267,10 @@ func load_loadout() -> bool:
 			custom_cfg[key] = data["custom_cfg"][key]
 	if typeof(data.get("slot_loadouts")) == TYPE_ARRAY and data["slot_loadouts"].size() == 3:
 		slot_loadouts = data["slot_loadouts"].duplicate(true)
+	if String(slot_loadouts[2].get("weapon", "rpg")) not in ["rpg", "drone"]:
+		slot_loadouts[2]["weapon"] = "rpg"
+	if ammo.size() == 3:
+		ammo[2] = WeaponsData.get_magazine_capacity(current_weapons_list()[2])
 	armor_loadout = String(data.get("armor_loadout", armor_loadout))
 	if armor_loadout not in ["standard", "light", "heavy"]:
 		armor_loadout = "standard"
@@ -347,17 +371,22 @@ func _sync_weapon_visuals() -> void:
 		viewmodel.set_mode(bf_mode)
 		viewmodel.set_weapon(WeaponsData.get_viewmodel_index(bf_mode, weapon_index))
 		viewmodel.apply_customization(String(slot_cfg.get("weaponFinish", "default")), slot_cfg.get("attachments", []), String(slot_cfg.get("optic", optic_id)))
-		viewmodel.visible = (not third_person) and armed and (not cinematic_active) and (active_vehicle == null)
+		viewmodel.visible = (not third_person) and armed and (not cinematic_active) and (active_vehicle == null) and String(w.get("kind", "")) != "drone"
 	if rig:
 		rig.set_weapon(slot, armed)
+		if String(slot_loadouts[2].get("weapon", "rpg")) == "drone" and ammo.size() == 3 and ammo[2] <= 0:
+			rig.weapon_models[CharacterRig.SLOT_DRONE].visible = false
 		for slot_i in range(3):
 			var spec: Dictionary = current_weapons_list()[slot_i]
 			var cfg: Dictionary = slot_loadouts[slot_i]
-			rig.apply_weapon_customization(String(cfg.get("weaponFinish", "default")), cfg.get("attachments", []), int(spec["rig_slot"]))
+			rig.apply_weapon_customization(String(cfg.get("weaponFinish", "default")), WeaponsData.rig_attachments(cfg.get("attachments", []), String(cfg.get("optic", "default"))), int(spec["rig_slot"]))
 		rig.visible = third_person and active_vehicle == null
 
 
 func unlock_rpg() -> void:
+	# Campaign pickup must actually replace the drone with the launcher.
+	if String(slot_loadouts[2].get("weapon", "rpg")) != "rpg":
+		set_special_weapon("rpg")
 	select_weapon(2, true)
 
 
@@ -396,8 +425,8 @@ func _apply_mouse_look(rel: Vector2) -> void:
 		viewmodel.add_mouse_sway(rel.x, rel.y)
 
 
-func _read_right_stick() -> Vector2:
-	var pads := Input.get_connected_joypads()
+func _read_right_stick(pads_override = null) -> Vector2:
+	var pads: Array = Input.get_connected_joypads() if pads_override == null else pads_override
 	if pads.is_empty():
 		return Vector2.ZERO
 	var raw := Vector2.ZERO
@@ -545,11 +574,22 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if not _menu_open():
-			_apply_mouse_look(event.relative)
+			if is_instance_valid(drone):
+				drone.look(event.relative, mouse_sensitivity)
+			else:
+				_apply_mouse_look(event.relative)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if cinematic_active:
+		return
+	if is_instance_valid(drone):
+		if event.is_action_pressed("interact"):
+			end_drone(false)
+		elif event.is_action_pressed("melee"):
+			end_drone(true)
+		elif event.is_action_pressed("aim"):
+			tag_drone_target()
 		return
 	if event is InputEventMouseButton and event.pressed:
 		if DisplayServer.get_name() != "headless" and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -559,10 +599,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton:
 		var jb := event as InputEventJoypadButton
 		if jb.button_index == JOY_BUTTON_BACK:
+			# BACK doubles as switch_shoulder (see project.godot); chords with
+			# other buttons are still tracked below for holster/DPad gestures.
 			if jb.pressed:
 				_back_chord_used = false
-			elif not _back_chord_used and active_vehicle == null:
-				zoom_index = (zoom_index + 1) % ZOOM_LEVELS.size()
 			return
 		if jb.pressed and _any_joy_button(JOY_BUTTON_BACK):
 			if jb.button_index == JOY_BUTTON_RIGHT_STICK and active_vehicle == null:
@@ -614,6 +654,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_start_reload()
 	elif event.is_action_pressed("camera_toggle"):
 		third_person = not third_person
+	elif event.is_action_pressed("switch_shoulder") and third_person:
+		shoulder_side = -shoulder_side
 	elif event.is_action_pressed("weapon_next"):
 		if _is_scoped_lens():
 			zoom_index = mini(ZOOM_LEVELS.size() - 1, zoom_index + 1)
@@ -684,6 +726,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_elapsed += delta
+	_tag_clock += delta
+	if _tag_clock >= 0.25:
+		_tag_clock = 0.0
+		for target in tagged_enemies.keys():
+			if not is_instance_valid(target) or not bool(target.get("alive")) or float(tagged_enemies[target]) <= _elapsed:
+				tagged_enemies.erase(target)
+	if is_instance_valid(drone) and cinematic_active:
+		end_drone(false)
+	if is_instance_valid(drone):
+		_damage_cooldown = maxf(0.0, _damage_cooldown - delta)
+		return
 	if cinematic_active:
 		if viewmodel:
 			viewmodel.visible = false
@@ -843,10 +896,21 @@ func get_stance_pill() -> String:
 		tag = "PRONE"
 	elif crouching:
 		tag = "CROUCH"
-	return tag + (" · 3P" if third_person else " · 1P")
+	if third_person:
+		tag += " · %s SHOULDER" % ("L" if shoulder_side < 0 else "R")
+		tag += " · 3P"
+	else:
+		tag += " · 1P"
+	return tag
 
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(drone):
+		velocity.x = 0.0
+		velocity.z = 0.0
+		velocity.y -= _gravity * delta
+		move_and_slide()
+		return
 	if active_vehicle != null or cinematic_active:
 		return
 
@@ -1045,8 +1109,12 @@ func _update_camera_and_rig(dt: float) -> void:
 	var is_scoped_lens := _is_scoped_lens(w)
 	if third_person and not is_scoped_lens:
 		camera.rotation.z = -lean_amount * 0.06
-		var shoulder_side := -1.0 if lean_dir < -0.1 else 1.0
-		_cam_shoulder = lerpf(_cam_shoulder, shoulder_side * lerpf(0.68, 0.52, ads_blend), 1.0 - exp(-dt * 12.0))
+		# Leaning flips the camera to the peeking side (lean overrides the
+		# shoulder toggle so the weapon clears the cover edge).
+		var effective_side := shoulder_side
+		if absf(lean_dir) > 0.05:
+			effective_side = -1.0 if lean_dir < 0.0 else 1.0
+		_cam_shoulder = lerpf(_cam_shoulder, effective_side * lerpf(0.68, 0.52, ads_blend), 1.0 - exp(-dt * 12.0))
 		var desired_dist := lerpf(camera_distance, 1.95, ads_blend)
 		var pivot := Vector3(_cam_shoulder + lean_amount * 0.25, 0.28 + ads_blend * 0.04, 0.0)
 		var pivot_world := head.to_global(pivot)
@@ -1081,7 +1149,7 @@ func _update_camera_and_rig(dt: float) -> void:
 
 	if viewmodel:
 		viewmodel.update_viewmodel(dt, {
-			"show": (not third_person) and (armed or melee_timer > 0.0) and (not is_scoped_lens) and (not cinematic_active) and (active_vehicle == null),
+			"show": (not third_person) and (armed or melee_timer > 0.0) and (not is_scoped_lens) and (not cinematic_active) and (active_vehicle == null) and (String(w.get("kind", "")) != "drone" or melee_timer > 0.0),
 			"ads_blend": ads_blend,
 			"speed_ratio": speed_ratio,
 			"bob_phase": _bob_phase,
@@ -1119,6 +1187,7 @@ func _update_camera_and_rig(dt: float) -> void:
 			"weaponIndex": int(w["rig_slot"]),
 			"pitch": _pitch,
 			"lean": lean_amount,
+			"shoulderSide": shoulder_side,
 			"inCover": in_cover and cover_tucked,
 			"sliding": sliding,
 			"onGround": is_on_floor(),
@@ -1157,6 +1226,8 @@ func _cycle_weapon(dir: int) -> void:
 
 
 func _start_reload() -> void:
+	if String(current_weapon_spec().get("kind", "")) == "drone":
+		return
 	if reloading or not armed:
 		return
 	if ammo[weapon_index] >= _magazine_capacity():
@@ -1169,6 +1240,9 @@ func _start_reload() -> void:
 
 
 func _fire() -> void:
+	if String(current_weapon_spec().get("kind", "")) == "drone":
+		deploy_drone()
+		return
 	if ammo[weapon_index] <= 0:
 		_start_reload()
 		return
@@ -1247,6 +1321,61 @@ func _fire() -> void:
 				hit["collider"].take_damage(float(w["damage"]), hit["position"], "torso")
 
 
+
+func deploy_drone() -> bool:
+	if is_instance_valid(drone) or active_vehicle != null or cinematic_active or not armed or String(current_weapon_spec().get("kind", "")) != "drone" or ammo[2] <= 0:
+		return false
+	var craft := Drone.new()
+	craft.name = "ReconDrone"
+	craft.pilot = self
+	get_parent().add_child(craft)
+	craft.global_position = head.global_position - transform.basis.z * 1.5 + Vector3(0, 0.4, 0)
+	craft.rotation.y = _yaw
+	drone = craft
+	ammo[2] -= 1
+	velocity = Vector3.ZERO
+	aiming = false
+	craft.camera.current = true
+	if rig:
+		rig.visible = true
+		rig.weapon_models[CharacterRig.SLOT_DRONE].visible = false
+	if viewmodel:
+		viewmodel.visible = false
+	return true
+
+
+func end_drone(detonate: bool) -> void:
+	if not is_instance_valid(drone):
+		return
+	var craft := drone
+	var at: Vector3 = craft.global_position
+	drone = null
+	craft.queue_free()
+	if not cinematic_active:
+		camera.current = true
+	_sync_weapon_visuals()
+	if detonate and projectiles and projectiles.has_method("_detonate"):
+		projectiles._detonate(at, 6.0, 150.0, self, team)
+
+
+func tag_drone_target() -> void:
+	if not is_instance_valid(drone):
+		return
+	var cam: Camera3D = drone.camera
+	var start := cam.global_position
+	var query := PhysicsRayQueryParameters3D.create(start, start - cam.global_transform.basis.z * 250.0, 1 | 2 | 4 | 8)
+	query.collide_with_areas = true
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var target: Node = hit["collider"]
+	if target.has_meta("owner_actor"):
+		target = target.get_meta("owner_actor")
+	if is_instance_valid(target) and target.is_in_group("npc") and String(target.get("team")) == "enemy" and bool(target.get("alive")):
+		tagged_enemies[target] = _elapsed + 15.0
+
+
 func _throw_grenade() -> void:
 	if grenades <= 0 or active_vehicle != null:
 		return
@@ -1268,18 +1397,16 @@ func _try_melee() -> void:
 		if not (n is Node3D) or not is_instance_valid(n):
 			continue
 		var d := (n as Node3D).global_position.distance_to(global_position)
-		if d > 2.2:
+		if d > WeaponsData.MELEE_RANGE:
 			continue
 		var to_n := ((n as Node3D).global_position - global_position).normalized()
 		if to_n.dot(fwd) < 0.55:
 			continue
-		if n.has_method("take_damage"):
-			var nt := String(n.get("team") if n.get("team") != null else "")
-			if nt != team:
-				var killed := bool(n.take_damage(55.0, origin + fwd * d, "torso"))
-				on_hit_confirmed(killed)
-				hit_any = true
-				break
+		var result := WeaponsData.apply_melee(self, n, origin + fwd * d)
+		if bool(result["hit"]):
+			on_hit_confirmed(bool(result["killed"]))
+			hit_any = true
+			break
 	if audio and audio.has_method("melee"):
 		audio.melee(hit_any)
 
@@ -1370,6 +1497,8 @@ func _leave_body() -> void:
 
 
 func die() -> void:
+	if is_instance_valid(drone):
+		end_drone(false)
 	if active_vehicle != null:
 		exit_vehicle()
 	_leave_body()
