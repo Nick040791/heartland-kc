@@ -19,6 +19,7 @@ func _init() -> void:
 		return
 	var main = packed.instantiate()
 	root.add_child(main)
+	main.menu_ui.close_menu()
 	for i in range(6):
 		await physics_frame
 	var player = main.get_node("Player")
@@ -69,14 +70,13 @@ func _init() -> void:
 			break
 	var smoke_pos0: Vector3 = smoke0.position if smoke0 else Vector3.ZERO
 	for i in range(30):
-		await physics_frame
+		await process_frame
+		projectiles._step_fx(1.0 / 60.0)
 	assert(is_instance_valid(smoke0), "smoke plume must persist early")
 	assert(smoke0.position.y > smoke_pos0.y - 0.001, "smoke must rise")
-	for i in range(150):
-		await physics_frame
-	if not projectiles._fx.is_empty():
-		for f in projectiles._fx:
-			print("REMAIN kind=", f.get("kind"), " life=", f.get("life"), " valid=", is_instance_valid(f.get("node")))
+	for i in range(200):
+		await process_frame
+		projectiles._step_fx(1.0 / 60.0)
 	assert(projectiles._fx.is_empty(), "all FX entries must expire, got %d" % projectiles._fx.size())
 
 	# clear_all must be safe after FX expired and with live FX.

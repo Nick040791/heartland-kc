@@ -1,6 +1,6 @@
 extends SceneTree
 ## Comprehensive verification of the full Godot 4 port:
-## - 1P Viewmodel & 3P Rig + 2-bone IK across street (6) and BF (9) arsenals
+## - 1P Viewmodel & 3P Rig + 2-bone IK across Primary / Sidearm / Special categories
 ## - All 7 Battlefield maps (Missouri Riverfront + 6 arenas)
 ## - Armed NPCs (militia + hostiles) with weapons in hands & damage/death
 ## - All 7 vehicle types (car, police, humvee, tank, heli, plane, boat)
@@ -26,33 +26,35 @@ func _init() -> void:
 
 	# 1. Verify 1P Viewmodel & 3P Rig weapon switching + hand IK alignment
 	player.set_bf_mode(false, true)
-	for i in range(6):
+	for i in range(3):
 		player.select_weapon(i, true)
 		player.third_person = false
 		await process_frame
 		await process_frame
-		assert(player.viewmodel.visible, "1P viewmodel must be visible for street slot %d" % i)
-		assert(player.viewmodel.street_models[i]["root"].visible, "1P street mesh %d must be visible" % i)
+		assert(player.viewmodel.visible, "1P viewmodel must be visible for street category %d" % i)
+		var vm_slot := WeaponsData.get_viewmodel_index(false, i)
+		assert(player.viewmodel.street_models[vm_slot]["root"].visible, "1P street model for slot %d must be visible" % i)
 		player.third_person = true
 		await process_frame
 		await process_frame
-		assert(player.rig.visible and player.rig.weapon_anchor.visible, "3P rig weapon must be visible for street slot %d" % i)
+		assert(player.rig.visible and player.rig.weapon_anchor.visible, "3P rig weapon must be visible for street category %d" % i)
 		var r_grip: Vector3 = player.rig.weapon_anchor.to_global(Vector3(0.0, -0.05, -0.02))
 		var r_err: float = player.rig.right_hand.global_position.distance_to(r_grip)
-		assert(r_err < 0.12, "Player right hand IK err too high (%f) on street slot %d" % [r_err, i])
+		assert(r_err < 0.12, "Player right hand IK err too high (%f) on street category %d" % [r_err, i])
 
 	player.set_bf_mode(true, true)
-	for i in range(9):
+	for i in range(3):
 		player.select_weapon(i, true)
 		player.third_person = false
 		await process_frame
 		await process_frame
-		assert(player.viewmodel.visible and player.viewmodel.bf_models[i]["root"].visible, "1P BF mesh %d must be visible" % i)
+		var bf_vm_slot := WeaponsData.get_viewmodel_index(true, i)
+		assert(player.viewmodel.visible and player.viewmodel.bf_models[bf_vm_slot]["root"].visible, "1P BF model for category %d must be visible" % i)
 		player.third_person = true
 		await process_frame
 		await process_frame
 		assert(player.rig.visible and player.rig.weapon_anchor.visible, "3P BF rig weapon must be visible for slot %d" % i)
-	print("FULL_CHECK weapons_1p_and_3p=OK street=6 bf=9")
+	print("FULL_CHECK weapons_1p_and_3p=OK player_slots=3+3 visual_catalogs=6+9")
 
 	# 2. Verify all 7 Battlefield maps build with terrain, zones, and colliders
 	var bf_maps := ["heartland", "north_sea", "quarry", "crossroads", "kharkiv", "guam", "yellow_sea"]

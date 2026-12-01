@@ -10,7 +10,7 @@ signal start_campaign_requested
 signal continue_campaign_requested
 signal start_freeroam_requested
 signal start_battlefield_requested(mode_id: String, map_id: String, ruleset_id: String, team: String)
-signal host_mp_requested(port: int, callsign: String, team: String, mode_id: String, map_id: String, ruleset_id: String)
+signal host_mp_requested(port: int, callsign: String, team: String, mode_id: String, map_id: String, ruleset_id: String, max_players: int)
 signal join_mp_requested(address: String, port: int, callsign: String, team: String)
 signal disconnect_mp_requested
 signal quit_game_requested
@@ -36,6 +36,7 @@ var audio: Node = null
 var campaign: Node = null
 var joypad_mapper: Node = null
 
+var from_launch := false
 var active_tab := "campaign"
 var tab_containers: Dictionary = {}
 var tab_buttons: Dictionary = {}
@@ -74,6 +75,9 @@ var _save_info_label: Label
 var _callsign_edit: LineEdit
 var _ip_edit: LineEdit
 var _port_edit: LineEdit
+var _custom_map_edit: LineEdit
+var _max_players: SpinBox
+var _new_campaign_confirmation: ConfirmationDialog
 
 
 func _ready() -> void:
@@ -84,16 +88,23 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _new_campaign_confirmation and _new_campaign_confirmation.visible:
+		return
 	if event.is_action_pressed("menu_toggle") or event.is_action_pressed("pause"):
 		toggle()
 		get_viewport().set_input_as_handled()
 	elif visible and event.is_action_pressed("ui_cancel"):
-		close_menu()
+		if from_launch:
+			_back_to_launch()
+		else:
+			close_menu()
 		get_viewport().set_input_as_handled()
 
 
 func open_menu(tab_id: String = "campaign") -> void:
 	visible = true
+	(buttons["resume"] as Button).visible = not from_launch
+	(buttons["back"] as Button).visible = from_launch
 	switch_tab(tab_id)
 	refresh_campaign_save_state()
 	if player:
@@ -112,6 +123,7 @@ func open_menu(tab_id: String = "campaign") -> void:
 
 
 func close_menu() -> void:
+	from_launch = false
 	visible = false
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -119,7 +131,10 @@ func close_menu() -> void:
 
 func toggle() -> void:
 	if visible:
-		close_menu()
+		if from_launch:
+			_back_to_launch()
+		else:
+			close_menu()
 	else:
 		open_menu(active_tab)
 
@@ -224,6 +239,12 @@ func _build_ui() -> void:
 	buttons["continue_campaign"] = _btn(camp_row, "CONTINUE CAMPAIGN", Callable(self, "_on_continue_campaign"))
 	buttons["freeroam"] = _btn(camp_row, "FREE-ROAM DOWNTOWN KC", Callable(self, "_on_freeroam"))
 
+	_new_campaign_confirmation = ConfirmationDialog.new()
+	_new_campaign_confirmation.title = "NEW CAMPAIGN"
+	_new_campaign_confirmation.dialog_text = "Start a new campaign and overwrite the saved checkpoint?"
+	_new_campaign_confirmation.confirmed.connect(_start_new_campaign)
+	add_child(_new_campaign_confirmation)
+
 	_save_info_label = Label.new()
 	_save_info_label.modulate = Color(0.75, 0.88, 0.96)
 	camp_vb.add_child(_save_info_label)
@@ -253,6 +274,11 @@ func _build_ui() -> void:
 	for mp in ["crossroads", "kharkiv", "guam", "yellow_sea"]:
 		buttons["map_%s" % mp] = _btn(bf_maps2, mp.to_upper(), Callable(self, "_pick_map").bind(mp))
 
+	var custom_map_row := HBoxContainer.new()
+	mp_vb.add_child(custom_map_row)
+	_custom_map_edit = _line_edit(custom_map_row, "Saved custom map name", "")
+	buttons["custom_map"] = _btn(custom_map_row, "SELECT CUSTOM MAP", Callable(self, "_pick_custom_map"))
+
 	var rules_row := HBoxContainer.new()
 	mp_vb.add_child(rules_row)
 	buttons["rules_core"] = _btn(rules_row, "CORE (100 HP)", Callable(self, "_pick_ruleset").bind("core"))
@@ -273,12 +299,23 @@ func _build_ui() -> void:
 	_callsign_edit = _line_edit(net_fields, "Callsign", "ROOKIE")
 	_ip_edit = _line_edit(net_fields, "Host IP", "127.0.0.1")
 	_port_edit = _line_edit(net_fields, "Port", "7777")
+	var count_label := Label.new()
+	count_label.text = "PLAYERS"
+	net_fields.add_child(count_label)
+	_max_players = SpinBox.new()
+	_max_players.min_value = 2
+	_max_players.max_value = 17 # ENet supports 16 remote peers plus the host.
+	_max_players.value = 17
+	_max_players.step = 1
+	_max_players.tooltip_text = "Maximum players including the host"
+	net_fields.add_child(_max_players)
 
 	var net_btns := HBoxContainer.new()
 	mp_vb.add_child(net_btns)
 	buttons["host_mp"] = _btn(net_btns, "HOST MATCH", Callable(self, "_on_host_mp"))
 	buttons["join_mp"] = _btn(net_btns, "JOIN MATCH", Callable(self, "_on_join_mp"))
 	buttons["disconnect_mp"] = _btn(net_btns, "DISCONNECT", Callable(self, "_on_disconnect_mp"))
+	buttons["editor"] = _btn(net_btns, "MAP EDITOR", Callable(self, "_open_editor"))
 
 	_net_status_label = Label.new()
 	_net_status_label.text = "OFFLINE // SINGLEPLAYER"
@@ -326,6 +363,12 @@ func _build_ui() -> void:
 	buttons["underbarrel"] = _btn(gun_row2, "UNDERBARREL", Callable(self, "_cycle_underbarrel"))
 	buttons["magazine"] = _btn(gun_row2, "MAG / AMMO", Callable(self, "_cycle_magazine"))
 
+	var loadout_row := HBoxContainer.new()
+	load_vb.add_child(loadout_row)
+	buttons["loadout_slot"] = _btn(loadout_row, "GUN SLOT: PRIMARY", Callable(self, "_cycle_loadout_slot"))
+	buttons["armor_loadout"] = _btn(loadout_row, "ARMOR: STANDARD", Callable(self, "_cycle_armor_loadout"))
+	buttons["save_loadout"] = _btn(loadout_row, "SAVE LOADOUT", Callable(self, "_save_loadout"))
+
 	# --------------------------------------------------------- TAB 4: SETTINGS
 	var set_vb := VBoxContainer.new()
 	set_vb.add_theme_constant_override("separation", 10)
@@ -360,6 +403,7 @@ func _build_ui() -> void:
 	var foot_row := HBoxContainer.new()
 	root_vb.add_child(foot_row)
 	buttons["resume"] = _btn(foot_row, "RESUME [TAB/ESC]", Callable(self, "close_menu"))
+	buttons["back"] = _btn(foot_row, "BACK TO LAUNCH MENU", Callable(self, "_back_to_launch"))
 	buttons["quit"] = _btn(foot_row, "QUIT GAME", Callable(self, "_on_quit"))
 
 	_status_label = Label.new()
@@ -372,11 +416,29 @@ func _build_ui() -> void:
 
 # ----------------------------------------------------------- callbacks -------
 func _on_new_campaign() -> void:
+	if FileAccess.file_exists("user://heartland_campaign.json"):
+		_new_campaign_confirmation.popup_centered()
+	else:
+		_start_new_campaign()
+
+
+func _start_new_campaign() -> void:
 	close_menu()
 	start_campaign_requested.emit()
 
 
+func _back_to_launch() -> void:
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+func _open_editor() -> void:
+	get_tree().change_scene_to_file("res://scenes/map_editor.tscn")
+
+
 func _on_continue_campaign() -> void:
+	if not campaign or not campaign.has_saved_progress():
+		refresh_campaign_save_state()
+		return
 	close_menu()
 	continue_campaign_requested.emit()
 
@@ -394,7 +456,7 @@ func _on_deploy_mp() -> void:
 func _on_host_mp() -> void:
 	var port := clampi(int(_port_edit.text), 1024, 65535)
 	close_menu()
-	host_mp_requested.emit(port, _callsign_edit.text, _selected_team, _selected_mode, _selected_map, _selected_ruleset)
+	host_mp_requested.emit(port, _callsign_edit.text, _selected_team, _selected_mode, _selected_map, _selected_ruleset, int(_max_players.value))
 
 
 func _on_join_mp() -> void:
@@ -418,6 +480,16 @@ func _pick_mode(m: String) -> void:
 
 func _pick_map(mp: String) -> void:
 	_selected_map = mp
+	_refresh_status()
+
+
+func _pick_custom_map() -> void:
+	var name := _custom_map_edit.text.strip_edges() if _custom_map_edit else ""
+	var loader = load("res://scripts/custom_map_loader.gd").new()
+	if not loader.valid_name(name) or loader.load_map(name).is_empty():
+		set_network_status("CUSTOM MAP NOT FOUND — SAVE IT FROM MAP EDITOR FIRST")
+		return
+	_selected_map = "custom:" + name
 	_refresh_status()
 
 
@@ -537,6 +609,33 @@ func _apply_gunsmith_slots() -> void:
 			atts.append(sel)
 	if player:
 		player.apply_customization({"attachments": atts})
+	_refresh_status()
+
+
+func _cycle_loadout_slot() -> void:
+	if not player:
+		return
+	player.selected_loadout_slot = (int(player.selected_loadout_slot) + 1) % 3
+	var label := WeaponsData.get_player_slot_name(int(player.selected_loadout_slot))
+	(buttons["loadout_slot"] as Button).text = "GUN SLOT: %s" % label
+	player._sync_weapon_visuals()
+	_refresh_status()
+
+
+func _cycle_armor_loadout() -> void:
+	if not player:
+		return
+	var choices := ["standard", "light", "heavy"]
+	var index := choices.find(String(player.armor_loadout))
+	player.armor_loadout = choices[(index + 1) % choices.size()]
+	(buttons["armor_loadout"] as Button).text = "ARMOR: %s" % String(player.armor_loadout).to_upper()
+	player.apply_armor_loadout()
+	_refresh_status()
+
+
+func _save_loadout() -> void:
+	if player and player.save_loadout():
+		(buttons["save_loadout"] as Button).text = "LOADOUT SAVED"
 	_refresh_status()
 
 

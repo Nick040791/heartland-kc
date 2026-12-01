@@ -1,6 +1,7 @@
 extends SceneTree
 const CharacterRig = preload("res://scripts/character_rig.gd")
 const WeaponViewmodel = preload("res://scripts/weapon_viewmodel.gd")
+const WeaponsData = preload("res://scripts/weapons_data.gd")
 
 func _init() -> void:
 	var r: CharacterRig = CharacterRig.new()
@@ -38,7 +39,10 @@ func _init() -> void:
 		assert(r_err < 0.12, "Right hand not gripping weapon! err=%f" % r_err)
 		assert(l_err < 0.12, "Left hand not gripping weapon! err=%f" % l_err)
 
-	# Verify 1P WeaponViewmodel builds street (6) and BF (9) sets.
+	# Three player slots map to legacy visual families; the remaining visuals are not equippable slots.
+	assert(WeaponsData.get_equippable_weapons(false).size() == 3 and WeaponsData.get_equippable_weapons(true).size() == 3)
+	assert(String(WeaponsData.get_equippable_weapons(false)[2]["id"]) == "rpg")
+	# Verify 1P model catalog still contains extra visual variants for the weapon families.
 	var vm: WeaponViewmodel = WeaponViewmodel.new()
 	root.add_child(vm)
 	await process_frame

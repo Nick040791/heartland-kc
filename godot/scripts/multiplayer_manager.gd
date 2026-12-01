@@ -19,6 +19,7 @@ var game: Node = null
 var is_active := false
 var is_host := false
 var port := 7777
+var max_players := 17
 var host_address := "127.0.0.1"
 var callsign := "ROOKIE"
 var local_team := "blue"
@@ -47,7 +48,7 @@ func _bind_mp_signals() -> void:
 		mp.server_disconnected.connect(_on_server_disconnected)
 
 
-func host_server(p_port: int = 7777, p_callsign: String = "HOST", p_team: String = "blue", p_mode: String = "conquest", p_map: String = "heartland", p_ruleset: String = "core") -> int:
+func host_server(p_port: int = 7777, p_callsign: String = "HOST", p_team: String = "blue", p_mode: String = "conquest", p_map: String = "heartland", p_ruleset: String = "core", p_max_players: int = 17) -> int:
 	disconnect_session()
 	port = p_port
 	callsign = p_callsign.strip_edges() if p_callsign.strip_edges() != "" else "HOST"
@@ -55,9 +56,10 @@ func host_server(p_port: int = 7777, p_callsign: String = "HOST", p_team: String
 	active_mode = p_mode
 	active_map = p_map
 	active_ruleset = p_ruleset
+	max_players = clampi(p_max_players, 2, 17)
 
 	var enet := ENetMultiplayerPeer.new()
-	var err := enet.create_server(port, 16)
+	var err := enet.create_server(port, max_players - 1)
 	if err != OK:
 		session_changed.emit("HOST FAILED (ERR %d ON PORT %d)" % [err, port], 0)
 		return err
@@ -202,7 +204,8 @@ func _ensure_peer_entry(peer_id: int) -> Dictionary:
 		"third_person": false,
 		"in_vehicle": false,
 		"vehicle_kind": "",
-		"weapon_slot": CharacterRig.SLOT_RIFLE,
+		"weapon_slot": 0,
+		"bf_mode": false,
 		"military": true,
 		"team": "blue",
 		"callsign": "PEER %d" % peer_id,
@@ -231,8 +234,8 @@ func _physics_process(delta: float) -> void:
 	if _sync_timer >= 0.066 and player != null and multiplayer and multiplayer.has_multiplayer_peer():
 		_sync_timer = 0.0
 		if multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED and not remote_peers.is_empty():
-			var w: Dictionary = player.current_weapon_spec()
-			var slot := int(w.get("rig_slot", CharacterRig.SLOT_RIFLE))
+			var player_slot_value = player.get("weapon_index")
+			var slot := clampi(int(player_slot_value) if player_slot_value != null else 0, 0, 2)
 			var pitch: float = float(player.head.rotation.x) if player.get("head") != null else 0.0
 			var p_lean: float = float(player.get("lean_amount")) if player.get("lean_amount") != null else 0.0
 			var p_slide: bool = bool(player.get("sliding")) if player.get("sliding") != null else false
@@ -280,9 +283,10 @@ func _physics_process(delta: float) -> void:
 			rig.visible = not bool(p.get("in_vehicle", false))
 			rig.position = cur_pos
 			rig.rotation.y = float(p["yaw"])
-			var slot := int(p["weapon_slot"])
+			var logical_slot := int(p["weapon_slot"])
+			var rig_slot := int(WeaponsData.get_equippable_weapons(bool(p.get("bf_mode", false)))[clampi(logical_slot, 0, 2)]["rig_slot"])
 			var is_armed := bool(p["armed"])
-			rig.set_weapon(slot, is_armed)
+			rig.set_weapon(rig_slot, is_armed)
 			rig.set_pose({
 				"dt": delta,
 				"walkPhase": float(p["walk_phase"]),
@@ -292,7 +296,7 @@ func _physics_process(delta: float) -> void:
 				"aiming": 1.0 if bool(p["aiming"]) else 0.0,
 				"reloading": bool(p["reloading"]),
 				"firing": float(p["fire_timer"]) > 0.05,
-				"weaponIndex": slot,
+				"weaponIndex": rig_slot,
 				"hasWeapon": is_armed,
 				"weaponLowered": not is_armed,
 				"pitch": float(p["pitch"]),
@@ -334,14 +338,16 @@ func _rpc_peer_state(pos: Vector3, yaw: float, pitch: float, crouching: bool, pr
 	entry["third_person"] = third_person_val
 	entry["in_vehicle"] = in_vehicle_val
 	entry["vehicle_kind"] = vehicle_kind_val
-	entry["weapon_slot"] = weapon_slot
+	entry["weapon_slot"] = clampi(weapon_slot, 0, 2)
+	entry["bf_mode"] = military
 	entry["team"] = peer_team
 	entry["callsign"] = peer_callsign
 
 	var rig: CharacterRig = entry["rig"]
 	if bool(entry["military"]) != military and is_instance_valid(rig):
 		entry["military"] = military
-		rig.build({"military": military, "drawn": armed, "weaponIndex": weapon_slot})
+		var build_slot := int(WeaponsData.get_equippable_weapons(military)[clampi(weapon_slot, 0, 2)]["rig_slot"])
+		rig.build({"military": military, "drawn": armed, "weaponIndex": build_slot})
 		for area in rig.find_children("*", "Area3D", true, false):
 			area.set_meta("remote_peer_id", sender)
 

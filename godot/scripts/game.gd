@@ -10,6 +10,7 @@ const ModesManager = preload("res://scripts/modes_manager.gd")
 const MultiplayerManager = preload("res://scripts/multiplayer_manager.gd")
 const MenuUI = preload("res://scripts/menu_ui.gd")
 const JoypadMapper = preload("res://scripts/joypad_mapper.gd")
+const CustomMapLoader = preload("res://scripts/custom_map_loader.gd")
 ## Entry point for the Godot 4 port of HEARTLAND 26.
 ##
 ## Bootstraps KCWorld, WorldManager, Player (1P Viewmodel + 3P IK Rig),
@@ -163,6 +164,8 @@ func _ready() -> void:
 	# Restore persisted player profile if present.
 	if player.has_method("load_profile"):
 		player.load_profile()
+	if player.has_method("load_loadout"):
+		player.load_loadout()
 	if joypad_mapper and player and player.get("pad_axis_mode") != null:
 		joypad_mapper.set_mode(String(player.get("pad_axis_mode")))
 
@@ -190,7 +193,9 @@ func _ready() -> void:
 			else:
 				push_error("Custom map load failed: " + loader.error)
 			menu_ui.close_menu()
-		elif launch == "multiplayer" or launch == "settings":
+		elif launch == "campaign" or launch == "multiplayer" or launch == "settings":
+			# A menu launch must not start Act I: doing so writes a checkpoint.
+			menu_ui.from_launch = true
 			menu_ui.open_menu(launch)
 		else:
 			campaign.start_act1()
@@ -242,7 +247,9 @@ func continue_campaign() -> void:
 	hud.update_bf_bar({"visible": false})
 	vehicle_manager.spawn_from_world(w)
 	if not campaign.continue_act1():
-		campaign.start_act1()
+		push_warning("Cannot continue: no valid campaign save")
+		menu_ui.open_menu("campaign")
+		return
 	_snap_player_to_ground()
 
 
@@ -258,6 +265,7 @@ func start_freeroam() -> void:
 	player.world = w
 	hud.set_hardcore_mode(false)
 	modes.start_freeroam(w)
+	player.apply_armor_loadout()
 	_snap_player_to_ground()
 
 
@@ -265,19 +273,42 @@ func start_battlefield(mode_id: String, map_id: String, ruleset_id: String, team
 	_clear_player_bodies()
 	_clear_custom_map()
 	projectiles.clear_all()
-	var w := world_manager.switch_map(map_id)
+	var custom_name := ""
+	var custom_data: Dictionary = {}
+	var active_map_id := map_id
+	if map_id.begins_with("custom:"):
+		custom_name = map_id.trim_prefix("custom:")
+		var loader = CustomMapLoader.new()
+		custom_data = loader.load_map(custom_name)
+		if custom_data.is_empty():
+			push_error("Custom multiplayer map failed to load: " + loader.error)
+			custom_name = ""
+		else:
+			active_map_id = "custom_" + custom_name
+	_clear_custom_map()
+	var w := world_manager.switch_map("kc_downtown" if custom_name != "" else active_map_id)
+	if custom_name != "":
+		var custom_loader = CustomMapLoader.new()
+		custom_loader.populate(w, custom_data)
 	player.world = w
 	hud.set_hardcore_mode(ruleset_id == "hardcore")
-	modes.start_battlefield(mode_id, w, ruleset_id, map_id, team)
+	modes.start_battlefield(mode_id, w, ruleset_id, active_map_id, team)
+	if custom_name != "":
+		var custom_spawn: Variant = CustomMapLoader.new().player_spawn(custom_data)
+		if custom_spawn is Vector3:
+			player.global_position = custom_spawn + Vector3(0, 1.2, 0)
+			player.velocity = Vector3.ZERO
+	player.load_loadout()
+	player.apply_armor_loadout()
 	_snap_player_to_ground()
 	if mp_manager and mp_manager.is_active and mp_manager.is_host:
 		mp_manager.broadcast_match_config(mode_id, map_id, ruleset_id)
 
 
-func _on_host_mp_requested(p_port: int, p_callsign: String, p_team: String, mode_id: String, map_id: String, ruleset_id: String) -> void:
+func _on_host_mp_requested(p_port: int, p_callsign: String, p_team: String, mode_id: String, map_id: String, ruleset_id: String, max_players: int) -> void:
 	start_battlefield(mode_id, map_id, ruleset_id, p_team)
 	if mp_manager:
-		mp_manager.host_server(p_port, p_callsign, p_team, mode_id, map_id, ruleset_id)
+		mp_manager.host_server(p_port, p_callsign, p_team, mode_id, map_id, ruleset_id, max_players)
 
 
 func _on_join_mp_requested(address: String, p_port: int, p_callsign: String, p_team: String) -> void:
@@ -437,9 +468,9 @@ func _process(delta: float) -> void:
 
 func _sync_ammo_hud() -> void:
 	var w: Dictionary = player.current_weapon_spec()
-	var cap := WeaponsData.get_magazine_capacity(w, player.custom_cfg["attachments"])
+	var cap: int = player._magazine_capacity()
 	var count := int(player.ammo[player.weapon_index]) if player.weapon_index < player.ammo.size() else 0
-	hud.update_ammo(String(w["name"]), count, cap, player.armed, player.reloading)
+	hud.update_ammo(WeaponsData.get_player_slot_name(player.weapon_index) + " · " + String(w["name"]), count, cap, player.armed, player.reloading)
 
 
 func _on_banner(title: String, sub: String) -> void:

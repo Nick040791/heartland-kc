@@ -21,20 +21,22 @@ The Godot project now owns the primary native implementation of the character, w
 - **Air/vehicle content:** Godot 4 supports 7 drivable/piloted vehicle types (`car`, `police`, `humvee`/`armored`, `tank`, `heli`, `plane`, `boat`) with turret/gun weapons; fixed-wing flight combat remains arcade/partial.
 
 ### Godot startup menu and custom map editor (partial)
-- The Godot launch scene presents Campaign, Multiplayer, Map Editor, Settings and Quit. Existing `main.tscn` direct loads retain the campaign boot; Multiplayer and Settings reuse its menu tabs.
+- The launch scene presents Campaign, Multiplayer, Map Editor, Settings and Quit. Campaign and Multiplayer open their menu flows without starting a campaign. New Campaign confirms before overwriting a save; Continue is disabled without a valid Act I checkpoint. Campaign act/scene/position progress persists in `user://heartland_campaign.json`. Multiplayer offers four modes, built-in maps plus a custom-map name, host/join IP/port/callsign and a 2–17 player host limit. Custom map files remain local and are not transmitted to peers. Back returns to the launch menu.
 - The downtown KC editor places collision-backed cover, boxes/buildings and selected street props, plus spawn and visual sector markers. It provides terrain/grid snapping, transforms, undo/redo, and JSON save/load under `user://maps`. Play loads the saved objects into downtown free-roam and uses the first spawn marker. `godot/tests/menu_editor_check.gd` covers the menu/editor round-trip, collision ray and play route; keyboard entry to the editor was checked under Xvfb.
-- **Partial:** sector markers are not Conquest objectives; no custom-map multiplayer selection, host transmission, client synchronization, or network collision agreement exists. Editor controls, cover gameplay and controller use have not received full interactive verification. See `godot/README.md` for controls and limitations.
+- **Partial:** sector markers are not Conquest objectives. Custom maps can be selected and loaded locally by name; each peer must already have the same file, and custom objectives/collision agreement are not networked. Menu buttons use standard Godot keyboard/mouse/focus navigation; full interactive controller usability has not been verified. See `godot/README.md` for limitations.
 
 ### 1.2 Supported platforms and multiplayer
 
 - Godot 4 supports keyboard and mouse plus gamepad bindings (movement, jump, sprint, fire/aim triggers, crouch, reload, interact, shoulder-button lean, and right-stick look).
 - Godot 4 native multiplayer uses `ENetMultiplayerPeer` for LAN / Direct IP hosting and joining (`MenuUI` + CLI `--host` / `--join`), alongside the legacy Three.js Node/WebSocket/WebRTC transport.
 - Legacy proximity voice chat exists in the browser build only (not yet ported to Godot `MultiplayerManager`).
-- Godot ENet multiplayer synchronizes match configuration, player position, yaw/pitch, crouch/prone/slide, cover state, lean, aiming/firing/reloading, weapon slots, hit damage, and 3P 2-bone IK rigs (vehicle occupancy sync in ENet remains pending).
+- Godot ENet multiplayer synchronizes match configuration, player position, yaw/pitch, crouch/prone/slide, cover state, lean, aiming/firing/reloading, logical weapon category (Primary/Sidearm/Special), hit damage and 3P IK rigs. Loadout attachments/armor, objectives, AI authority and vehicle state are not replicated.
 
 ### 1.3 Current weapons and equipment
 
-Godot 4 implements both separate weapon pools (`STREET_WEAPONS` 6 slots, `BF_WEAPONS` 9 slots): pistols, carbines/assault rifles, SMGs, shotguns, sniper rifles, LMGs, DMRs, and RPG-7 rocket launchers, with dedicated 1P viewmodels and 3P IK rigs. The player can draw/holster (`U`), switch slots (`1`–`9`), reload (`R`), aim down sights, cycle optics (`P`), cycle zoom (`B`), throw grenades (`G`), melee (`X`), toggle flashlight (`L`), and bandage in cover (`H`).
+The Godot player has exactly three equippable categories: Primary, Sidearm and Special. They currently map to a carbine/M4A1, pistol and RPG-7; additional rifle families remain source/NPC/visual catalogs rather than separate player slots. A drone special is planned, not implemented. Both 1P and 3P use the selected category; switching is `1`–`3` (plus existing next/previous gamepad or mouse-wheel input), holster/draw is `U`, reload `R`, melee `X`, grenade `G`, optics `P`, zoom `B`, flashlight `L`, and cover bandage `H`. The RPG and primary weapon stow on the back, pistol on the hip, and a simple knife model is chest-sheathed and drawn for the existing melee hit logic. Knife animation is procedural, not motion-captured. Slot attachments/finishes/optics and standard/light/heavy armor presets are saved in `user://loadouts.json` and applied in free-roam and Battlefield spawns; those loadouts are local and are not replicated to ENet peers.
+
+Explosions in Godot are a layered low-poly blast (port of the JS `spawnExplosion`): three faceted fireball shells, six rising dark smoke plumes, a ground shockwave ring, a starburst flash, ember/debris particles, a brief point-light flash, and distance-scaled camera shake; vehicle wrecks add a crash sound. All FX stays low-poly (≤5-segment meshes, one shared procedural 64×64 flash texture, no new texture assets).
 
 ## 2. Cover and Lean System
 

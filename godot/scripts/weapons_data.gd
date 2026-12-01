@@ -205,6 +205,27 @@ static func get_weapon(bf_mode: bool, index: int) -> Dictionary:
 	return list[clampi(index, 0, list.size() - 1)]
 
 
+## Player carries exactly one weapon in each tactical category.
+static func get_equippable_weapons(bf_mode: bool) -> Array:
+	var list: Array = BF_WEAPONS if bf_mode else STREET_WEAPONS
+	# Primary, Sidearm, Special (RPG-7). A drone is not yet implemented.
+	return [list[1], list[0], list[4 if bf_mode else 5]]
+
+
+static func get_weapon_for_rig_slot(bf_mode: bool, rig_slot: int) -> Dictionary:
+	var rig_to_index: Dictionary = ({RIG_PISTOL: 0, RIG_RIFLE: 1, RIG_AK: 2, RIG_SNIPER: 3, RIG_RPG: 4, RIG_SMG: 5, RIG_SHOTGUN: 6, RIG_LMG: 7, RIG_DMR: 8} if bf_mode else {RIG_PISTOL: 0, RIG_RIFLE: 1, RIG_SHOTGUN: 2, RIG_SNIPER: 3, RIG_SMG: 4, RIG_RPG: 5, RIG_LMG: 1, RIG_DMR: 3, RIG_AK: 1})
+	return get_weapon(bf_mode, int(rig_to_index.get(rig_slot, 1)))
+
+
+static func get_viewmodel_index(bf_mode: bool, player_slot: int) -> int:
+	var indices: Array = [1, 0, 4] if bf_mode else [1, 0, 5]
+	return int(indices[clampi(player_slot, 0, 2)])
+
+
+static func get_player_slot_name(index: int) -> String:
+	return ["PRIMARY", "SIDEARM", "SPECIAL"][clampi(index, 0, 2)]
+
+
 static func get_magazine_capacity(weapon: Dictionary, attachments: Array = []) -> int:
 	var base := int(weapon.get("mag", 12))
 	if attachments.has("extmag"):

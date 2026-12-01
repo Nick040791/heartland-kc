@@ -8,6 +8,7 @@ extends SceneTree
 ## 6. Live 2-peer ENet host/client state, weapon IK & match sync on 127.0.0.1
 
 const MultiplayerManager = preload("res://scripts/multiplayer_manager.gd")
+const CharacterRig = preload("res://scripts/character_rig.gd")
 
 class DummyMPPlayer extends CharacterBody3D:
 	var head: Node3D
@@ -17,6 +18,7 @@ class DummyMPPlayer extends CharacterBody3D:
 	var reloading := false
 	var armed := true
 	var bf_mode := true
+	var weapon_index := 0
 	var lean_amount := 0.0
 	var sliding := false
 	var in_cover := false
@@ -174,6 +176,7 @@ func _init() -> void:
 
 	var client_player := DummyMPPlayer.new()
 	client_player.position = Vector3(18.0, 2.0, -4.0)
+	client_player.weapon_index = 2
 	client_branch.add_child(client_player)
 
 	var host_mp := MultiplayerManager.new()
@@ -208,6 +211,14 @@ func _init() -> void:
 	assert(connected, "ENet peers failed to connect & sync state/match on 127.0.0.1")
 	assert(synced[0] == ["ctf", "quarry", "core"], "Client did not receive synced match config")
 	var remote_entry: Dictionary = host_mp.remote_peers.values()[0]
+	for _slot_wait in range(30):
+		host_mp.multiplayer.poll()
+		client_mp.multiplayer.poll()
+		if int(remote_entry["weapon_slot"]) == 2 and remote_entry["rig"].weapon_index == CharacterRig.SLOT_RPG:
+			break
+		await physics_frame
+	assert(int(remote_entry["weapon_slot"]) == 2, "ENet must preserve logical Special category")
+	assert(remote_entry["rig"].weapon_index == CharacterRig.SLOT_RPG, "BF Special should render as RPG on remote rig")
 	assert(remote_entry["rig"].weapon_anchor.visible, "Remote peer rig weapon must be visible")
 
 	client_mp.send_player_hit(1, 25.0, host_player.position, "torso")

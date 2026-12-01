@@ -4,8 +4,8 @@ const WeaponViewmodel = preload("res://scripts/weapon_viewmodel.gd")
 const CharacterRig = preload("res://scripts/character_rig.gd")
 ## First/third-person player controller with 1P viewmodel & 3P IK rig.
 ##
-## Ported from js/game.js. Supports 6 street/campaign weapons + 9 Battlefield
-## weapons, holstering (U) & instant-draw on slot keys (1-9), ADS & 3D optics,
+## Ported from js/game.js. Player loadout has Primary / Sidearm / Special
+## slots, holstering (U) & instant-draw on slot keys (1-3), ADS & 3D optics,
 ## sprint/crouch/prone/slide/vault/lean, grenades (G), melee (X), flashlight (L),
 ## vehicle enter/exit (F), and 1P/3P camera toggle (V).
 
@@ -23,6 +23,7 @@ const SLIDE_SPEED := 10.5
 const JUMP_VELOCITY := 5.4
 const MOUSE_SENSITIVITY := 0.0022
 const PROFILE_PATH := "user://heartland_profile.json"
+const LOADOUT_PATH := "user://loadouts.json"
 const WEAPONS := WeaponsData.STREET_WEAPONS
 const ZOOM_LEVELS := [1.0, 1.3, 1.8]
 const LEAN_MAX_OFFSET := 0.42
@@ -56,7 +57,7 @@ var reloading := false
 var melee_timer := 0.0
 var footstep_timer := 0.0
 
-## Weapons start stowed in Act I; pressing U or 1-9 draws them into hands.
+## Weapons start stowed in Act I; pressing U or 1-3 draws them into hands.
 var armed := false
 var aiming := false
 var ads_blend := 0.0
@@ -95,6 +96,14 @@ var custom_cfg := {
 	"outfit": "jacket", "militaryPattern": "woodland",
 	"weaponFinish": "default", "attachments": [],
 }
+
+var selected_loadout_slot := 0
+var armor_loadout := "standard"
+var slot_loadouts := [
+	{"weaponFinish": "default", "attachments": [], "optic": "default"},
+	{"weaponFinish": "default", "attachments": [], "optic": "default"},
+	{"weaponFinish": "default", "attachments": [], "optic": "default"},
+]
 
 var _yaw := 0.0
 var _prev_yaw := 0.0
@@ -160,22 +169,25 @@ func _ready() -> void:
 	camera.add_child(flashlight)
 
 	_set_armed(false, true)
+	load_loadout()
 	_sync_weapon_visuals()
 
 
 func _init_ammo() -> void:
 	ammo = []
 	var list := current_weapons_list()
-	for w in list:
-		ammo.append(WeaponsData.get_magazine_capacity(w, custom_cfg["attachments"]))
+	for i in range(list.size()):
+		var slot_cfg: Dictionary = slot_loadouts[i]
+		ammo.append(WeaponsData.get_magazine_capacity(list[i], slot_cfg.get("attachments", [])))
 
 
 func current_weapons_list() -> Array:
-	return WeaponsData.BF_WEAPONS if bf_mode else WeaponsData.STREET_WEAPONS
+	return WeaponsData.get_equippable_weapons(bf_mode)
 
 
 func current_weapon_spec() -> Dictionary:
-	return WeaponsData.get_weapon(bf_mode, weapon_index)
+	var list := current_weapons_list()
+	return list[clampi(weapon_index, 0, list.size() - 1)]
 
 
 func set_bf_mode(is_bf: bool, start_armed: bool = true) -> void:
@@ -200,10 +212,56 @@ func apply_ruleset(id: String) -> void:
 func apply_customization(patch: Dictionary) -> void:
 	for k in patch.keys():
 		custom_cfg[k] = patch[k]
+	var slot_cfg: Dictionary = slot_loadouts[clampi(selected_loadout_slot, 0, 2)]
+	for key in ["weaponFinish", "attachments", "optic"]:
+		if patch.has(key):
+			slot_cfg[key] = patch[key].duplicate(true) if typeof(patch[key]) == TYPE_ARRAY else patch[key]
 	if patch.has("optic"):
 		optic_id = String(patch["optic"])
 	_rebuild_rig()
 	_sync_weapon_visuals()
+
+
+func save_loadout() -> bool:
+	var file := FileAccess.open(LOADOUT_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify({"custom_cfg": custom_cfg, "slot_loadouts": slot_loadouts, "armor_loadout": armor_loadout, "optic_id": optic_id}))
+	file.close()
+	return true
+
+
+func load_loadout() -> bool:
+	if not FileAccess.file_exists(LOADOUT_PATH):
+		return false
+	var file := FileAccess.open(LOADOUT_PATH, FileAccess.READ)
+	if file == null:
+		return false
+	var parsed = JSON.parse_string(file.get_as_text())
+	file.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return false
+	var data: Dictionary = parsed
+	if typeof(data.get("custom_cfg")) == TYPE_DICTIONARY:
+		for key in data["custom_cfg"].keys():
+			custom_cfg[key] = data["custom_cfg"][key]
+	if typeof(data.get("slot_loadouts")) == TYPE_ARRAY and data["slot_loadouts"].size() == 3:
+		slot_loadouts = data["slot_loadouts"].duplicate(true)
+	armor_loadout = String(data.get("armor_loadout", armor_loadout))
+	if armor_loadout not in ["standard", "light", "heavy"]:
+		armor_loadout = "standard"
+	optic_id = String(data.get("optic_id", optic_id))
+	_rebuild_rig()
+	_sync_weapon_visuals()
+	return true
+
+
+func apply_armor_loadout() -> void:
+	var base_armor := 50.0 if not bf_mode else float(WeaponsData.MP_RULESETS.get(ruleset, WeaponsData.MP_RULESETS["core"])["start_armor"])
+	var bonus := 0.0 if armor_loadout == "standard" else (15.0 if armor_loadout == "light" else 30.0)
+	custom_cfg["armorLoadout"] = armor_loadout
+	armor = minf(100.0, base_armor + bonus)
+	_rebuild_rig()
 
 
 func save_profile() -> void:
@@ -284,20 +342,23 @@ func _set_rig_hitboxes_enabled(enabled: bool) -> void:
 func _sync_weapon_visuals() -> void:
 	var w := current_weapon_spec()
 	var slot := int(w["rig_slot"])
+	var slot_cfg: Dictionary = slot_loadouts[clampi(weapon_index, 0, 2)]
 	if viewmodel:
 		viewmodel.set_mode(bf_mode)
-		viewmodel.set_weapon(weapon_index)
-		viewmodel.apply_customization(String(custom_cfg["weaponFinish"]), custom_cfg["attachments"], optic_id)
+		viewmodel.set_weapon(WeaponsData.get_viewmodel_index(bf_mode, weapon_index))
+		viewmodel.apply_customization(String(slot_cfg.get("weaponFinish", "default")), slot_cfg.get("attachments", []), String(slot_cfg.get("optic", optic_id)))
 		viewmodel.visible = (not third_person) and armed and (not cinematic_active) and (active_vehicle == null)
 	if rig:
 		rig.set_weapon(slot, armed)
-		rig.apply_weapon_customization(String(custom_cfg["weaponFinish"]), custom_cfg["attachments"])
+		for slot_i in range(3):
+			var spec: Dictionary = current_weapons_list()[slot_i]
+			var cfg: Dictionary = slot_loadouts[slot_i]
+			rig.apply_weapon_customization(String(cfg.get("weaponFinish", "default")), cfg.get("attachments", []), int(spec["rig_slot"]))
 		rig.visible = third_person and active_vehicle == null
 
 
 func unlock_rpg() -> void:
-	var target_idx := 4 if bf_mode else 5
-	select_weapon(target_idx, true)
+	select_weapon(2, true)
 
 
 func select_weapon(idx: int, draw_now: bool = true) -> void:
@@ -310,9 +371,13 @@ func select_weapon(idx: int, draw_now: bool = true) -> void:
 	weapon_changed.emit(String(current_weapon_spec()["name"]))
 
 
+func _current_optic_id() -> String:
+	return String(slot_loadouts[clampi(weapon_index, 0, 2)].get("optic", optic_id))
+
+
 func _is_scoped_lens(w: Dictionary = {}) -> bool:
 	var spec := w if not w.is_empty() else current_weapon_spec()
-	var optic := WeaponsData.optic_spec(optic_id, spec)
+	var optic := WeaponsData.optic_spec(_current_optic_id(), spec)
 	return aiming and ads_blend > 0.82 and String(optic.get("overlay", "")) == "lens"
 
 
@@ -321,7 +386,7 @@ func _apply_mouse_look(rel: Vector2) -> void:
 		if active_vehicle.has_method("handle_mouse_look"):
 			active_vehicle.handle_mouse_look(rel, mouse_sensitivity)
 		return
-	var optic := WeaponsData.optic_spec(optic_id, current_weapon_spec())
+	var optic := WeaponsData.optic_spec(_current_optic_id(), current_weapon_spec())
 	var total_zoom := maxf(1.0, float(optic.get("zoom", 1.0)) * ZOOM_LEVELS[zoom_index]) if aiming else 1.0
 	var sens_scale := 1.0 / clampf(sqrt(total_zoom), 1.0, 4.0)
 	_yaw -= rel.x * mouse_sensitivity * sens_scale
@@ -602,13 +667,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			flashlight.visible = flashlight_on
 	elif event.is_action_pressed("cycle_optic"):
 		var pool := WeaponsData.OPTIC_POOL
-		var cur := pool.find(optic_id)
+		var slot_cfg: Dictionary = slot_loadouts[clampi(weapon_index, 0, 2)]
+		var cur := pool.find(String(slot_cfg.get("optic", optic_id)))
 		optic_id = pool[(cur + 1) % pool.size()]
+		slot_cfg["optic"] = optic_id
 		_sync_weapon_visuals()
 	elif event.is_action_pressed("cycle_zoom") and not (event is InputEventJoypadButton):
 		zoom_index = (zoom_index + 1) % ZOOM_LEVELS.size()
 	else:
-		for i in range(9):
+		for i in range(3):
 			if event.is_action_pressed("weapon_%d" % (i + 1)):
 				if i < current_weapons_list().size():
 					select_weapon(i, true)
@@ -662,7 +729,7 @@ func _process(delta: float) -> void:
 	var stick := _read_right_stick()
 	var left_mag := _read_left_stick_mag()
 	if stick != Vector2.ZERO:
-		var optic := WeaponsData.optic_spec(optic_id, current_weapon_spec())
+		var optic := WeaponsData.optic_spec(_current_optic_id(), current_weapon_spec())
 		var total_zoom := maxf(1.0, float(optic.get("zoom", 1.0)) * ZOOM_LEVELS[zoom_index]) if aiming else 1.0
 		var sens_scale := 1.0 / clampf(sqrt(total_zoom), 1.0, 4.0)
 		var aa := evaluate_aim_assist()
@@ -974,7 +1041,7 @@ func _update_camera_and_rig(dt: float) -> void:
 	var kick := clampf(recoil_pitch / maxf(0.001, float(w.get("recoil", 0.01))), 0.0, 2.0)
 	var melee_sw := sin((1.0 - melee_timer / 0.6) * PI) if melee_timer > 0.0 else 0.0
 
-	var optic := WeaponsData.optic_spec(optic_id, w)
+	var optic := WeaponsData.optic_spec(_current_optic_id(), w)
 	var is_scoped_lens := _is_scoped_lens(w)
 	if third_person and not is_scoped_lens:
 		camera.rotation.z = -lean_amount * 0.06
@@ -1014,7 +1081,7 @@ func _update_camera_and_rig(dt: float) -> void:
 
 	if viewmodel:
 		viewmodel.update_viewmodel(dt, {
-			"show": (not third_person) and armed and (not is_scoped_lens) and (not cinematic_active) and (active_vehicle == null),
+			"show": (not third_person) and (armed or melee_timer > 0.0) and (not is_scoped_lens) and (not cinematic_active) and (active_vehicle == null),
 			"ads_blend": ads_blend,
 			"speed_ratio": speed_ratio,
 			"bob_phase": _bob_phase,
@@ -1025,6 +1092,7 @@ func _update_camera_and_rig(dt: float) -> void:
 			"lean": lean_amount,
 			"ammo": ammo[weapon_index] if weapon_index < ammo.size() else 0,
 			"melee_swing": melee_sw,
+			"knife_drawn": melee_timer > 0.0,
 		})
 
 	if rig:
@@ -1058,6 +1126,8 @@ func _update_camera_and_rig(dt: float) -> void:
 			"hasWeapon": armed,
 			"weaponLowered": not armed,
 			"meleeSwing": melee_sw,
+			"knifeDrawn": melee_timer > 0.0,
+			"meleeProgress": 1.0 - melee_timer / 0.6 if melee_timer > 0.0 else 0.0,
 		})
 
 
@@ -1073,7 +1143,12 @@ func _set_armed(next: bool, silent: bool = false) -> void:
 
 
 func _magazine_capacity() -> int:
-	return WeaponsData.get_magazine_capacity(current_weapon_spec(), custom_cfg["attachments"])
+	var slot_cfg: Dictionary = slot_loadouts[clampi(weapon_index, 0, 2)]
+	return WeaponsData.get_magazine_capacity(current_weapon_spec(), slot_cfg.get("attachments", []))
+
+
+func _current_attachments() -> Array:
+	return slot_loadouts[clampi(weapon_index, 0, 2)].get("attachments", [])
 
 
 func _cycle_weapon(dir: int) -> void:
@@ -1105,9 +1180,9 @@ func _fire() -> void:
 
 	var rec := float(w.get("recoil", 0.01))
 	var rech := float(w.get("recoil_h", 0.004))
-	if custom_cfg["attachments"].has("grip"):
+	if _current_attachments().has("grip"):
 		rec *= 0.78
-	if custom_cfg["attachments"].has("muzzle_brake"):
+	if _current_attachments().has("muzzle_brake"):
 		rec *= 0.82
 		rech *= 0.75
 	if prone:
@@ -1125,7 +1200,7 @@ func _fire() -> void:
 		rig.kick(1.0)
 		rig.trigger_muzzle_flash()
 	if audio and audio.has_method("shoot"):
-		audio.shoot(String(w["sound"]), global_position, custom_cfg["attachments"].has("silencer"))
+		audio.shoot(String(w["sound"]), global_position, _current_attachments().has("silencer"))
 
 	var origin := camera.global_position
 	var fwd := -camera.global_transform.basis.z
@@ -1157,7 +1232,7 @@ func _fire() -> void:
 				"origin": origin + dir * 0.4,
 				"dir": dir,
 				"weapon": w,
-				"attachments": custom_cfg["attachments"],
+				"attachments": _current_attachments(),
 				"shooter": self,
 				"team": team,
 				"exclude": [get_rid()],

@@ -15,7 +15,7 @@ func _init() -> void:
 	assert(not r.weapon_anchor.visible and r.weapon_models[Rig.SLOT_PISTOL].get_parent() == r.chest)
 	r.set_weapon(Rig.SLOT_RPG, true)
 	r.set_weapon(Rig.SLOT_RPG, false)
-	assert(r.weapon_models[Rig.SLOT_RPG].get_parent() == r.chest_holster and r.weapon_models[Rig.SLOT_RPG].visible)
+	assert(r.weapon_models[Rig.SLOT_RPG].get_parent() == r.chest and r.weapon_models[Rig.SLOT_RPG].visible)
 	var npc := Rig.new()
 	root.add_child(npc)
 	npc.build({"drawn": true, "weaponIndex": Rig.SLOT_RIFLE})

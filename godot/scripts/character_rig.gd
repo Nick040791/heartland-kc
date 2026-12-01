@@ -74,6 +74,7 @@ var back_slot := SLOT_RIFLE
 var chest_holster: Node3D
 var chest_grenade: Node3D
 var chest_utility: Node3D
+var chest_knife: Node3D
 var _weapon_transitions: Array = []
 var _draw_blend := 1.0
 var muzzle: Node3D
@@ -170,6 +171,7 @@ func _config_for(opts: Dictionary) -> Dictionary:
 		"accessory": String(opts.get("accessory", "shades" if military else "none")),
 		"weaponFinish": String(opts.get("weaponFinish", "default")),
 		"attachments": opts.get("attachments", []),
+		"armorLoadout": String(opts.get("armorLoadout", "standard")),
 	}
 
 
@@ -307,6 +309,12 @@ func _build_body(m: Dictionary, cfg: Dictionary) -> void:
 		for px in [-0.10, 0.10]:
 			_box(chest, Vector3(0.10, 0.10, 0.04), m["accent"], Vector3(px, 0.28, -0.185))
 
+	var armor_loadout := String(cfg.get("armorLoadout", "standard"))
+	if armor_loadout in ["light", "heavy"] and not military:
+		_box(chest, Vector3(0.30, 0.39, 0.09), m["armor"], Vector3(0, 0.42, -0.18))
+		for px in [-0.11, 0.11]:
+			_box(chest, Vector3(0.10, 0.13, 0.07), m["dark"], Vector3(px, 0.28, -0.22))
+
 	# Smooth sculpted Head (eliminating boxy pink gap + huge ears).
 	head_pivot = Node3D.new()
 	head_pivot.name = "Head"
@@ -322,6 +330,9 @@ func _build_body(m: Dictionary, cfg: Dictionary) -> void:
 			_box(head_pivot, Vector3(0.028, 0.018, 0.015), m["dark"], Vector3(ox, 0.20, -0.128))
 		_box(head_pivot, Vector3(0.022, 0.035, 0.024), m["skin"], Vector3(0, 0.175, -0.135))
 
+	if armor_loadout == "heavy" and not military:
+		_sphere(head_pivot, 0.153, m["armor"], Vector3(0, 0.30, 0.006), Vector3(1.02, 0.78, 1.10))
+		_box(head_pivot, Vector3(0.22, 0.045, 0.04), m["dark"], Vector3(0, 0.23, -0.13))
 	var hair_style: String = String(cfg["hairStyle"])
 	if military:
 		# Sleek PASGT/OPS-CORE helmet seated low over the brow (covers scalp cleanly)
@@ -625,10 +636,10 @@ func _reg_weapon(slot: int, node: Node3D, mats: Array) -> void:
 	weapon_original_cols[slot] = orig
 
 
-func apply_weapon_customization(finish_id: String, attachments: Array) -> void:
+func apply_weapon_customization(finish_id: String, attachments: Array, only_slot: int = -1) -> void:
 	var f_col := WeaponsData.finish_color(finish_id)
 	for i in range(weapon_models.size()):
-		if weapon_models[i] == null:
+		if weapon_models[i] == null or (only_slot >= 0 and i != only_slot):
 			continue
 		var mats: Array = weapon_finish_mats[i]
 		var origs: Array = weapon_original_cols[i]
@@ -678,6 +689,13 @@ func _build_chest_holster(m: Dictionary, grenade_count: int) -> void:
 	chest_holster.add_child(chest_grenade)
 	_cyl(chest_grenade, 0.035, 0.045, 0.12, m["dark"], Vector3.ZERO, 6)
 	_box(chest_grenade, Vector3(0.025, 0.025, 0.025), m["metal"] if m.has("metal") else m["dark"], Vector3(0, 0.07, 0))
+	chest_knife = Node3D.new()
+	chest_knife.name = "ChestSheathedKnife"
+	chest_knife.position = Vector3(-0.15, 0.24, -0.23)
+	chest_holster.add_child(chest_knife)
+	_box(chest_knife, Vector3(0.035, 0.025, 0.22), m["steel"], Vector3(0, 0, -0.055))
+	_box(chest_knife, Vector3(0.12, 0.035, 0.035), m["dark"], Vector3(0, 0, 0.04))
+	_box(chest_knife, Vector3(0.04, 0.035, 0.10), m["dark"], Vector3(0, 0, 0.105))
 	set_grenade_count(grenade_count)
 
 
@@ -746,7 +764,7 @@ func set_weapon(index: int, drawn: bool = true) -> void:
 		var holstered := carried_slots.has(i) and not held and (i == SLOT_PISTOL or i == SLOT_RPG or i == back_slot)
 		var was_visible := w.visible and w.is_inside_tree() and w.is_visible_in_tree()
 		var old_global := w.global_position if was_visible else Vector3.ZERO
-		var parent := weapon_anchor if held or not holstered else (chest_holster if i == SLOT_RPG else chest)
+		var parent := weapon_anchor if held or not holstered else chest
 		if w.get_parent() != parent:
 			w.get_parent().remove_child(w)
 			parent.add_child(w)
@@ -756,11 +774,11 @@ func set_weapon(index: int, drawn: bool = true) -> void:
 			if i == SLOT_PISTOL:
 				target = Vector3(0.20, 0.06, 0.02)
 			elif i == SLOT_RPG:
-				target = Vector3(-0.15, 0.38, -0.24)
+				target = Vector3(0.13, 0.33, 0.31)
 			else:
 				target = Vector3(-0.09, 0.42, 0.27)
 		w.position = target
-		w.rotation = Vector3(PI * 0.5, 0.0, -0.15 if i != SLOT_PISTOL else 0.0) if holstered else Vector3.ZERO
+		w.rotation = Vector3(PI * 0.5, 0.0, (0.32 if i == SLOT_RPG else (-0.15 if i != SLOT_PISTOL else 0.0))) if holstered else Vector3.ZERO
 		w.scale = Vector3.ONE
 		if changed and was_visible and w.visible and parent.is_inside_tree():
 			var start := parent.to_local(old_global)
@@ -814,6 +832,8 @@ func set_pose(pose: Dictionary) -> void:
 	var weapon_lowered := bool(pose.get("weaponLowered", not armed))
 	var has_weapon := bool(pose.get("hasWeapon", armed))
 	var melee_swing := float(pose.get("meleeSwing", 0.0))
+	var knife_drawn := bool(pose.get("knifeDrawn", false))
+	var melee_progress := clampf(float(pose.get("meleeProgress", 0.0)), 0.0, 1.0)
 	var climbing := bool(pose.get("climbing", false))
 	var in_cover_in := bool(pose.get("inCover", false))
 	var sliding_in := bool(pose.get("sliding", false))
@@ -1007,9 +1027,18 @@ func set_pose(pose: Dictionary) -> void:
 			lerpf(weapon_anchor.rotation.y, wry, 0.42),
 			lerpf(weapon_anchor.rotation.z, wrz, 0.42)
 		)
-		weapon_anchor.visible = has_weapon
+		weapon_anchor.visible = has_weapon and not knife_drawn
 
-	if has_weapon and weapon_anchor and chest:
+	var draw_blend := 0.0
+	if chest_knife:
+		var stow := Vector3(-0.15, 0.24, -0.23)
+		var draw_pos := Vector3(0.27, 0.10, -0.38)
+		draw_blend = clampf(melee_progress / 0.22, 0.0, 1.0) if melee_progress < 0.22 else clampf((1.0 - melee_progress) / 0.28, 0.0, 1.0)
+		chest_knife.position = stow.lerp(draw_pos, draw_blend) if knife_drawn else stow
+		chest_knife.rotation = Vector3(-0.25, 0.0, -0.7 + melee_swing * 1.25) if knife_drawn else Vector3.ZERO
+		chest_knife.visible = true
+
+	if has_weapon and weapon_anchor and chest and not knife_drawn:
 		_solve_arms_to_weapon(is_long_gun, reloading, reload_wave)
 	else:
 		# Unarmed natural arm swing (+X swings -Y forward toward -Z).
@@ -1019,6 +1048,9 @@ func set_pose(pose: Dictionary) -> void:
 		var l_el_x := 0.5 if climbing else 0.22 + maxf(0.0, -arm_swing) * 0.55
 		var l_sh_z := -0.28 if (not on_ground and not climbing) else 0.0
 		var r_sh_z := 0.22 if (not on_ground and not climbing) else 0.0
+		if knife_drawn:
+			r_sh_x = lerpf(1.35, -0.25, draw_blend) + melee_swing * 0.7
+			r_el_x = 0.55 + melee_swing * 0.7
 		if right_arm:
 			right_arm.rotation = Vector3(lerpf(right_arm.rotation.x, r_sh_x, 0.35), lerpf(right_arm.rotation.y, 0.0, 0.3), lerpf(right_arm.rotation.z, r_sh_z, 0.3))
 		if left_arm:

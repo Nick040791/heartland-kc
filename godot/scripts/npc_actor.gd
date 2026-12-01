@@ -366,7 +366,7 @@ func _shoot_at(target: Node3D) -> void:
 	var dir := (aim_pt - origin).normalized()
 	dir = (dir + Vector3(randf_range(-spread, spread), randf_range(-spread * 0.6, spread * 0.6), randf_range(-spread, spread))).normalized()
 
-	var spec := WeaponsData.get_weapon(false, 0 if weapon_slot == CharacterRig.SLOT_PISTOL else 1)
+	var spec := WeaponsData.get_weapon_for_rig_slot(military, weapon_slot)
 	var npc_spec := spec.duplicate()
 	npc_spec["damage"] = (14.0 if team == "enemy" else 22.0) * damage_mult
 	npc_spec["damage_tiers"] = [[1e9, float(npc_spec["damage"])]]
@@ -375,8 +375,10 @@ func _shoot_at(target: Node3D) -> void:
 		rig.kick(0.75)
 		rig.trigger_muzzle_flash()
 	if audio and audio.has_method("shoot"):
-		audio.shoot("pistol" if weapon_slot == CharacterRig.SLOT_PISTOL else "rifle", origin, false)
-	if projectiles and projectiles.has_method("spawn_bullet"):
+		audio.shoot(String(spec.get("sound", "rifle")), origin, false)
+	if String(spec.get("kind", "bullet")) == "rocket" and projectiles and projectiles.has_method("spawn_rocket"):
+		projectiles.spawn_rocket(origin, dir, npc_spec, self, team)
+	elif projectiles and projectiles.has_method("spawn_bullet"):
 		projectiles.spawn_bullet({
 			"origin": origin,
 			"dir": dir,

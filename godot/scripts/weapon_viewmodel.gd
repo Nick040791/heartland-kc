@@ -11,7 +11,8 @@ const VIEWMODEL_DEPTH_SCALE := 0.16
 var bf_mode := false
 var weapon_index := 0
 var street_models: Array = []   # 6 entries (Dictionary)
-var bf_models: Array = []       # 9 entries (Dictionary)
+var bf_models: Array = []       # 9 legacy weapon visuals (Dictionary)
+var knife_model: Node3D
 
 var _elapsed := 0.0
 var _sprint_blend := 0.0
@@ -212,6 +213,19 @@ func _build_all_models() -> void:
 		_attach_common_parts(bf_models[i], i, true)
 
 	_apply_customization_all()
+	_build_knife_model()
+
+
+func _build_knife_model() -> void:
+	knife_model = Node3D.new()
+	knife_model.name = "ViewmodelKnife"
+	knife_model.visible = false
+	add_child(knife_model)
+	var blade := _mat(0xb9c3c4, 0.32, 0.72)
+	var grip := _mat(0x252a2d, 0.72, 0.12)
+	_box(knife_model, 0.035, 0.025, 0.24, blade, 0.0, 0.0, -0.07)
+	_box(knife_model, 0.12, 0.035, 0.035, grip, 0.0, -0.005, 0.035)
+	_box(knife_model, 0.04, 0.035, 0.11, grip, 0.0, 0.0, 0.105)
 
 
 func _attach_common_parts(entry: Dictionary, index: int, is_bf: bool) -> void:
@@ -678,15 +692,21 @@ func update_viewmodel(dt: float, st: Dictionary) -> void:
 		rotation = Vector3.ZERO
 		return
 
+	var melee_swing := float(st.get("melee_swing", 0.0))
+	var knife_drawn := bool(st.get("knife_drawn", false))
+	knife_model.visible = knife_drawn
 	var list := bf_models if bf_mode else street_models
 	for i in range(list.size()):
-		list[i]["root"].visible = (i == weapon_index)
+		list[i]["root"].visible = (i == weapon_index) and not knife_drawn
 	var other := street_models if bf_mode else bf_models
 	for e in other:
 		e["root"].visible = false
 
 	var e := get_active_entry()
 	var g: Node3D = e["root"]
+	if knife_drawn:
+		knife_model.position = Vector3(0.29, -0.22, -0.72) + Vector3(0.07, melee_swing * 0.06, -melee_swing * 0.12)
+		knife_model.rotation = Vector3(-0.2 - melee_swing * 0.35, 0.0, -0.45 + melee_swing * 0.8)
 	var ads := clampf(float(st.get("ads_blend", 0.0)), 0.0, 1.0)
 	var speed_ratio := clampf(float(st.get("speed_ratio", 0.0)), 0.0, 1.35)
 	var bob_phase := float(st.get("bob_phase", 0.0))
@@ -696,7 +716,6 @@ func update_viewmodel(dt: float, st: Dictionary) -> void:
 	var recoil_kick := clampf(float(st.get("recoil_kick", 0.0)), 0.0, 2.0)
 	var lean := clampf(float(st.get("lean", 0.0)), -1.0, 1.0)
 	var ammo_count := int(st.get("ammo", 1))
-	var melee_swing := float(st.get("melee_swing", 0.0))
 
 	_sprint_blend = lerpf(_sprint_blend, 1.0 if (sprinting and ads < 0.2 and not reloading) else 0.0, 1.0 - exp(-dt * 11.0))
 	_equip_blend = maxf(0.0, _equip_blend - dt * 3.8)

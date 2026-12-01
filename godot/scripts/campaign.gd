@@ -107,6 +107,7 @@ func save_progress() -> void:
 		return
 	var p: Vector3 = cp.get("position", Vector3.ZERO)
 	var payload := {
+		"act": "act1",
 		"scene_index": scene_index,
 		"id": String(cp.get("id", "")),
 		"label": String(cp.get("label", "")),
@@ -126,7 +127,16 @@ func load_saved_info() -> Dictionary:
 		return {}
 	var parsed = JSON.parse_string(f.get_as_text())
 	f.close()
-	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	var data: Dictionary = parsed
+	# Older saves did not include an act ID. Reject malformed or future saves.
+	if String(data.get("act", "act1")) != "act1":
+		return {}
+	var index: Variant = data.get("scene_index")
+	if (typeof(index) != TYPE_INT and typeof(index) != TYPE_FLOAT) or float(index) != floorf(float(index)) or int(index) < 0 or int(index) >= _scenes.size():
+		return {}
+	return data
 
 
 func has_saved_progress() -> bool:

@@ -582,7 +582,7 @@ func update_vitals(health: float, armor: float) -> void:
 
 func update_ammo(wname: String, count: int, capacity: int, armed: bool, reloading: bool = false) -> void:
 	if not armed:
-		ammo_label.text = "%s  %d/%d  [HOLSTERED - U or 1-6]" % [wname, count, capacity]
+		ammo_label.text = "%s  %d/%d  [HOLSTERED - U or 1-3]" % [wname, count, capacity]
 	elif reloading:
 		ammo_label.text = "%s  RELOADING..." % wname
 	else:
