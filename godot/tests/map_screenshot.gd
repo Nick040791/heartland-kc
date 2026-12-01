@@ -20,7 +20,7 @@ func _init() -> void:
 	root.add_child(camera)
 	camera.current = true
 	await process_frame
-	var views := {"intersection": Vector2(138, -664), "river_market": Vector2(44, -1735), "riverbank": Vector2(-200, -2120), "union_station": Vector2(-268, 1045), "washington_square": Vector2(16, 968), "crown_center": Vector2(90, 1235), "highway": Vector2(-134, -262)}
+	var views := {"intersection": Vector2(138, -664), "river_market": Vector2(44, -1735), "riverbank": Vector2(-200, -2120), "union_station": Vector2(-268, 1045), "washington_square": Vector2(16, 968), "crown_center": Vector2(90, 1235), "highway": Vector2(-134, -262), "west_pennway_bridge": Vector2(-714, 999)}
 	for name in views:
 		var p: Vector2 = views[name]
 		var ground: float = world.get_terrain_height(p.x, p.y)

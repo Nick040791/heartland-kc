@@ -7,6 +7,7 @@ func _init() -> void:
 	world.build()
 	await process_frame
 	await physics_frame
+	await physics_frame
 	var surfaces = world.get_node("Surfaces")
 	var roads: MeshInstance3D = surfaces.get_node("Roads")
 	assert(roads.mesh.get_surface_count() == 5, "Road classes must remain batched into five surfaces")
@@ -27,6 +28,9 @@ func _init() -> void:
 		if road.get("bridge", false): bridge_roads.append(road)
 	var bridges: Node3D = surfaces.get_node("Bridges")
 	assert(bridges.get_child_count() == bridge_roads.size() and not bridge_roads.is_empty(), "Tagged bridges must build collision-backed decks")
+	for bridge in bridges.get_children():
+		var body: StaticBody3D = bridge.get_node("DeckBody")
+		assert(not body.get_children().is_empty(), "Every tagged bridge deck needs collision sections")
 	var selected_road: Dictionary = {}
 	var selected_bridge: Node3D = null
 	for road in bridge_roads:
@@ -36,8 +40,8 @@ func _init() -> void:
 		if bridge.get_meta("osm", "") == "way/505206833": selected_bridge = bridge
 	assert(not selected_road.is_empty() and selected_bridge != null, "Missing mapped West Pennway bridge deck")
 	var bridge_body: StaticBody3D = selected_bridge.get_node("DeckBody")
-	var bridge_shape: CollisionShape3D = bridge_body.get_node("DeckShape")
-	assert(bridge_shape.shape != null and selected_bridge.get_node("Deck").mesh != null, "Bridge deck must include geometry and collision")
+	var bridge_shapes := bridge_body.get_children()
+	assert(not bridge_shapes.is_empty() and bridge_shapes[0] is CollisionShape3D and (bridge_shapes[0] as CollisionShape3D).shape is BoxShape3D and selected_bridge.get_node("Deck").mesh != null, "Bridge deck must include geometry and collision")
 	var sample: Array = selected_road.get("p", [])
 	var sample_point: Array = sample[int(sample.size() / 2)]
 	var test_x := float(sample_point[0])
@@ -46,13 +50,17 @@ func _init() -> void:
 	var ray_from := Vector3(test_x, ground_y + 20.0, test_z)
 	var ray_to := Vector3(test_x, ground_y - 2.0, test_z)
 	var query := PhysicsRayQueryParameters3D.create(ray_from, ray_to, 1)
-	var excluded: Array[RID] = []
-	_collect_other_static_bodies(world, bridge_body, excluded)
-	query.exclude = excluded
 	var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(query)
-	print("BRIDGE_RAY hit=", hit, " expected=", bridge_body.name, " at=", ray_from, " -> ", ray_to)
-	assert(hit.get("collider") == bridge_body, "Bridge deck collision should be queryable above the terrain")
-	assert(float(hit.get("position", Vector3.ZERO).y) > ground_y + 3.0, "Bridge collision should remain elevated above the heightfield")
+	if hit.get("collider") != bridge_body:
+		printerr("Bridge deck ray hit a different collider")
+		world.queue_free()
+		quit(1)
+		return
+	if float(hit.get("position", Vector3.ZERO).y) <= ground_y + 3.0:
+		printerr("Bridge deck collision is not elevated above the heightfield")
+		world.queue_free()
+		quit(1)
+		return
 	var station_roads: Array = world.data.get("station_roads", [])
 	assert(station_roads.size() > 100, "Missing southern street extract")
 	var station_names: Array = []
@@ -108,10 +116,3 @@ func _init() -> void:
 	world.queue_free()
 	await process_frame
 	quit(0)
-
-
-func _collect_other_static_bodies(node: Node, keep: StaticBody3D, result: Array[RID]) -> void:
-	for child in node.get_children():
-		if child is StaticBody3D and child != keep:
-			result.append(child.get_rid())
-		_collect_other_static_bodies(child, keep, result)

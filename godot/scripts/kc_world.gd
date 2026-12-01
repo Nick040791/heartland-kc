@@ -565,6 +565,7 @@ func _build_bridges(parent: Node3D) -> void:
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var distance := 0.0
+		var collision_sections: Array = []
 		for i in range(sections.size() - 1):
 			var a: Vector2 = sections[i]["p"]
 			var b: Vector2 = sections[i + 1]["p"]
@@ -589,6 +590,15 @@ func _build_bridges(parent: Node3D) -> void:
 				var v1 := Vector3(r0.x, _terrain_mesh_height(r0.x, r0.y) + lift0 + 0.12, r0.y)
 				var v2 := Vector3(l1.x, _terrain_mesh_height(l1.x, l1.y) + lift1 + 0.12, l1.y)
 				var v3 := Vector3(r1.x, _terrain_mesh_height(r1.x, r1.y) + lift1 + 0.12, r1.y)
+				var center0 := Vector3(p.x, _terrain_mesh_height(p.x, p.y) + lift0 + 0.12, p.y)
+				var center1 := Vector3(q.x, _terrain_mesh_height(q.x, q.y) + lift1 + 0.12, q.y)
+				var forward := (center1 - center0).normalized()
+				var across := Vector3.UP.cross(forward).normalized()
+				if across.length_squared() < 0.001:
+					across = Vector3.RIGHT
+				var normal := forward.cross(across).normalized()
+				var collider_transform := Transform3D(Basis(across, normal, forward), (center0 + center1) * 0.5 - normal * 0.15)
+				collision_sections.append({"size": Vector3(width, 0.30, center0.distance_to(center1) + 0.15), "transform": collider_transform})
 				var u0 := (distance + length * t0) / 12.0
 				var u1 := (distance + length * t1) / 12.0
 				_strip_tri(st, v0, v1, v2, Vector2(0, u0), Vector2(1, u0), Vector2(0, u1))
@@ -611,10 +621,14 @@ func _build_bridges(parent: Node3D) -> void:
 		body.name = "DeckBody"
 		body.collision_layer = 1
 		body.collision_mask = 1
-		var collider := CollisionShape3D.new()
-		collider.name = "DeckShape"
-		collider.shape = mesh.create_trimesh_shape()
-		body.add_child(collider)
+		for section_index in range(collision_sections.size()):
+			var collider := CollisionShape3D.new()
+			collider.name = "DeckShape_%03d" % section_index
+			var box := BoxShape3D.new()
+			box.size = collision_sections[section_index]["size"]
+			collider.shape = box
+			collider.transform = collision_sections[section_index]["transform"]
+			body.add_child(collider)
 		bridge.add_child(body)
 		root.add_child(bridge)
 		bridge_index += 1

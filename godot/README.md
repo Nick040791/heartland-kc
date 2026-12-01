@@ -83,4 +83,4 @@ done
 | `tests/tactical_infantry_check.gd` | Contextual crouch cover & tucked hit heights (`0.95/0.65`), crouch-bandage (`+35 HP`), lean `0.42` & wall collision block (`0.000`), stances (`0.55/0.35` prone & `SLIDING`), thin-wall penetration, Hardcore HUD stripping, compass, directional damage, and ENet lean/cover/slide sync |
 | `tests/menu_and_launch_check.gd` | 4-tab Main Menu (`Campaign`, `Multiplayer`, `Loadout`, `Settings`), Campaign `user://` checkpoint save/continue, Free-Roam + all 4 MP mode UI launches, 5-slot Gunsmith & profile save/reload, AI doctrines & suppression, Vehicle `1000/500/250` HP/directional armor/tracks/repair, and ENet health/camera/vehicle sync |
 
-For graphical inspection with a display or Xvfb, run `godot --rendering-method gl_compatibility --path godot --script res://tests/map_screenshot.gd`; seven PNGs are written to `/tmp/kc_map_*.png`.
+For graphical inspection with a display or Xvfb, run `godot --rendering-method gl_compatibility --path godot --script res://tests/map_screenshot.gd`; eight PNGs are written to `/tmp/kc_map_*.png`, including the West Pennway bridge approaches.
