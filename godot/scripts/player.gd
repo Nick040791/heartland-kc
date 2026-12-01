@@ -80,6 +80,10 @@ var _crouch_hold_consumed := false
 var flashlight_on := false
 var base_fov := 70.0
 var mouse_sensitivity := MOUSE_SENSITIVITY
+var aim_assist_preset := "standard"
+var aim_response_curve := "standard"
+var stick_deadzone := 0.10
+var pad_axis_mode := "auto"
 var zoom_index := 0
 var optic_id := "default"
 var recoil_pitch := 0.0
@@ -208,6 +212,10 @@ func save_profile() -> void:
 		"base_fov": base_fov,
 		"mouse_sensitivity": mouse_sensitivity,
 		"third_person": third_person,
+		"aim_assist_preset": aim_assist_preset,
+		"aim_response_curve": aim_response_curve,
+		"stick_deadzone": stick_deadzone,
+		"pad_axis_mode": pad_axis_mode,
 	}
 	var f := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
 	if f:
@@ -233,6 +241,10 @@ func load_profile() -> bool:
 	base_fov = float(d.get("base_fov", base_fov))
 	mouse_sensitivity = float(d.get("mouse_sensitivity", mouse_sensitivity))
 	third_person = bool(d.get("third_person", third_person))
+	aim_assist_preset = String(d.get("aim_assist_preset", aim_assist_preset))
+	aim_response_curve = String(d.get("aim_response_curve", aim_response_curve))
+	stick_deadzone = clampf(float(d.get("stick_deadzone", stick_deadzone)), 0.02, 0.25)
+	pad_axis_mode = String(d.get("pad_axis_mode", pad_axis_mode))
 	_rebuild_rig()
 	_sync_weapon_visuals()
 	return true
@@ -317,11 +329,122 @@ func _read_right_stick() -> Vector2:
 		if v.length_squared() > raw.length_squared():
 			raw = v
 	var mag := raw.length()
-	if mag <= 0.15:
+	var dz := clampf(stick_deadzone, 0.02, 0.25)
+	if mag <= dz:
 		return Vector2.ZERO
-	var scaled := clampf((mag - 0.15) / 0.85, 0.0, 1.0)
-	scaled = scaled * scaled
-	return (raw / mag) * scaled
+	var lin := clampf((mag - dz) / maxf(0.05, 1.0 - dz), 0.0, 1.0)
+	var curved := WeaponsData.apply_aim_response_curve(lin, aim_response_curve)
+	return (raw / mag) * curved
+
+
+func _read_left_stick_mag() -> float:
+	var raw := Vector2.ZERO
+	for pid in Input.get_connected_joypads():
+		var v := Vector2(Input.get_joy_axis(pid, JOY_AXIS_LEFT_X), Input.get_joy_axis(pid, JOY_AXIS_LEFT_Y))
+		if v.length_squared() > raw.length_squared():
+			raw = v
+	var dz := clampf(stick_deadzone, 0.02, 0.25)
+	var mag := raw.length()
+	return clampf((mag - dz) / maxf(0.05, 1.0 - dz), 0.0, 1.0) if mag > dz else 0.0
+
+
+func evaluate_aim_assist(targets_override: Array = []) -> Dictionary:
+	var empty := {"target": null, "weight": 0.0, "slowdown_mult": 1.0, "dist": 0.0, "perp_dist": 1e9, "target_yaw": 0.0, "target_pitch": 0.0}
+	var preset := WeaponsData.get_aim_assist_preset(aim_assist_preset)
+	var bubble := float(preset.get("bubble_radius", 0.0))
+	if String(preset.get("id", "off")) == "off" or bubble <= 0.0 or camera == null:
+		return empty
+	var list: Array = targets_override
+	if list.is_empty() and get_tree():
+		list = get_tree().get_nodes_in_group("npc")
+	if list.is_empty():
+		return empty
+
+	var origin := camera.global_position
+	var fwd := -camera.global_transform.basis.z
+	var inner := float(preset.get("inner_radius", 0.42))
+	var max_range := float(preset.get("max_range", 200.0))
+	var max_slow := float(preset.get("max_slowdown", 0.52))
+	var space := get_world_3d().direct_space_state if get_world_3d() else null
+
+	var best = null
+	var best_weight := -1.0
+	var best_perp := 1e9
+	var best_dist := 0.0
+	var best_yaw := 0.0
+	var best_pitch := 0.0
+
+	for t in list:
+		if not (t is Node3D) or not is_instance_valid(t):
+			continue
+		if t.get("alive") != null and not bool(t.get("alive")):
+			continue
+		var tgt_team := String(t.get("team") if t.get("team") != null else "")
+		if tgt_team != "" and tgt_team == team:
+			continue
+		var cr := bool(t.get("crouching")) if t.get("crouching") != null else false
+		var tp := (t as Node3D).global_position + Vector3(0.0, 0.85 if cr else 1.22, 0.0)
+		var delta_v := tp - origin
+		var d := delta_v.length()
+		if d < 1.0 or d > max_range:
+			continue
+		var ndir := delta_v / d
+		var dot := clampf(fwd.dot(ndir), -1.0, 1.0)
+		if dot <= 0.25:
+			continue
+		var perp := d * sin(acos(dot))
+		if perp > bubble:
+			continue
+		if space:
+			var q := PhysicsRayQueryParameters3D.create(origin, tp)
+			q.collision_mask = 1
+			q.exclude = [get_rid()]
+			if not space.intersect_ray(q).is_empty():
+				continue
+		var edge_t := clampf((perp - inner) / maxf(0.01, bubble - inner), 0.0, 1.0)
+		var weight := 1.0 - edge_t * edge_t * (3.0 - 2.0 * edge_t)
+		if weight > best_weight or (absf(weight - best_weight) < 1e-4 and perp < best_perp):
+			best = t
+			best_weight = weight
+			best_perp = perp
+			best_dist = d
+			best_yaw = atan2(-ndir.x, -ndir.z)
+			best_pitch = asin(clampf(ndir.y, -1.0, 1.0))
+
+	if best == null:
+		return empty
+	return {
+		"target": best,
+		"weight": best_weight,
+		"slowdown_mult": clampf(1.0 - max_slow * best_weight, 0.15, 1.0),
+		"dist": best_dist,
+		"perp_dist": best_perp,
+		"target_yaw": best_yaw,
+		"target_pitch": best_pitch,
+	}
+
+
+func apply_rotational_aim_assist(delta: float, right_stick: Vector2, left_mag: float, targets_override: Array = []) -> void:
+	if left_mag <= 0.01 or active_vehicle != null:
+		return
+	var preset := WeaponsData.get_aim_assist_preset(aim_assist_preset)
+	var raa := float(preset.get("raa_strength", 0.0))
+	if String(preset.get("id", "off")) == "off" or raa <= 0.0:
+		return
+	var ev := evaluate_aim_assist(targets_override)
+	if ev["target"] == null:
+		return
+	var d := float(ev["dist"])
+	var w := float(ev["weight"])
+	var range_scale := 1.0 if d <= 80.0 else clampf(1.0 - (d - 80.0) / 150.0, 0.25, 1.0)
+	var max_step := deg_to_rad(float(preset.get("max_raa_deg", 18.0))) * range_scale * raa * w
+	var yaw_diff := wrapf(float(ev["target_yaw"]) - _yaw, -PI, PI)
+	var pitch_diff := float(ev["target_pitch"]) - _pitch
+	var pushing_away := (-right_stick.x * yaw_diff < -0.02) or (-right_stick.y * pitch_diff < -0.02)
+	var alpha := clampf(1.0 - exp(-delta * 9.5 * raa * w * left_mag), 0.0, 0.28) * (0.15 if pushing_away else 1.0)
+	_yaw += clampf(yaw_diff * alpha, -max_step * delta * 6.0, max_step * delta * 6.0)
+	rotation.y = _yaw
+	_pitch = clampf(_pitch + clampf(pitch_diff * alpha, -max_step * delta * 4.5, max_step * delta * 4.5), -1.45, 1.45)
 
 
 func _any_joy_button(btn: int) -> bool:
@@ -520,15 +643,20 @@ func _process(delta: float) -> void:
 				in_cover = false
 			cover_tucked = false
 
-	# Gamepad right-stick look across connected controllers with radial deadzone + curve
+	# Gamepad right-stick look across connected controllers with aim assist slowdown + RAA
 	var stick := _read_right_stick()
+	var left_mag := _read_left_stick_mag()
 	if stick != Vector2.ZERO:
 		var optic := WeaponsData.optic_spec(optic_id, current_weapon_spec())
 		var total_zoom := maxf(1.0, float(optic.get("zoom", 1.0)) * ZOOM_LEVELS[zoom_index]) if aiming else 1.0
 		var sens_scale := 1.0 / clampf(sqrt(total_zoom), 1.0, 4.0)
-		_yaw -= stick.x * 2.4 * sens_scale * delta
+		var aa := evaluate_aim_assist()
+		var slow := float(aa.get("slowdown_mult", 1.0))
+		_yaw -= stick.x * 2.4 * sens_scale * slow * delta
 		rotation.y = _yaw
-		_pitch = clampf(_pitch - stick.y * 1.8 * sens_scale * delta, -1.45, 1.45)
+		_pitch = clampf(_pitch - stick.y * 1.8 * sens_scale * slow * delta, -1.45, 1.45)
+	if left_mag > 0.01:
+		apply_rotational_aim_assist(delta, stick, left_mag)
 
 	# Bandaging in cover
 	if bandaging:

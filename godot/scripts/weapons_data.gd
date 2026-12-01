@@ -279,6 +279,36 @@ static func finish_color(finish_id: String) -> int:
 	return -1
 
 
+const AIM_ASSIST_PRESETS := {
+	"standard": {"id": "standard", "name": "STANDARD", "bubble_radius": 1.45, "inner_radius": 0.42, "max_slowdown": 0.52, "raa_strength": 1.0, "max_raa_deg": 18.0, "max_range": 200.0},
+	"precision": {"id": "precision", "name": "PRECISION", "bubble_radius": 0.72, "inner_radius": 0.34, "max_slowdown": 0.70, "raa_strength": 0.12, "max_raa_deg": 4.0, "max_range": 200.0},
+	"focusing": {"id": "focusing", "name": "FOCUSING", "bubble_radius": 1.08, "inner_radius": 0.38, "max_slowdown": 0.80, "raa_strength": 0.15, "max_raa_deg": 5.0, "max_range": 200.0},
+	"off": {"id": "off", "name": "OFF", "bubble_radius": 0.0, "inner_radius": 0.0, "max_slowdown": 0.0, "raa_strength": 0.0, "max_raa_deg": 0.0, "max_range": 0.0},
+}
+
+const AIM_RESPONSE_CURVES := {
+	"standard": {"id": "standard", "name": "STANDARD"},
+	"linear": {"id": "linear", "name": "LINEAR"},
+	"dynamic": {"id": "dynamic", "name": "DYNAMIC"},
+}
+
+
+static func get_aim_assist_preset(id: String) -> Dictionary:
+	return AIM_ASSIST_PRESETS.get(id, AIM_ASSIST_PRESETS["standard"])
+
+
+static func apply_aim_response_curve(val: float, curve_id: String = "standard") -> float:
+	var m := clampf(absf(val), 0.0, 1.0)
+	if m <= 0.0:
+		return 0.0
+	var curved := m
+	if curve_id == "standard":
+		curved = pow(m, 2.15)
+	elif curve_id == "dynamic":
+		curved = clampf(m + 0.13 * sin(TAU * m), 0.0, 1.0)
+	return signf(val) * curved
+
+
 static func optic_spec(optic_id: String, weapon: Dictionary = {}) -> Dictionary:
 	if optic_id == "default" or not OPTICS.has(optic_id):
 		if bool(weapon.get("scoped", false)):

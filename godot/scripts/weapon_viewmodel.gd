@@ -90,39 +90,45 @@ func _add_muzzle_flash(parent: Node3D, pos: Vector3) -> Node3D:
 func _build_optic_sight(radius: float = 0.078, tube: float = 0.011, mount_h: float = 0.018, color_hex: int = 0xff3326, dot_size: float = 0.02) -> Dictionary:
 	var g := Node3D.new()
 	var frame := _mat(0x14171b, 0.5, 0.55)
+	var rim_r := minf(tube, 0.0042)
 	var ring := MeshInstance3D.new()
 	var tor := TorusMesh.new()
-	tor.inner_radius = maxf(0.01, radius - tube)
-	tor.outer_radius = radius + tube
-	tor.rings = 10
-	tor.ring_segments = 4
+	tor.inner_radius = maxf(0.01, radius - rim_r)
+	tor.outer_radius = radius + rim_r
+	tor.rings = 24
+	tor.ring_segments = 8
 	ring.mesh = tor
 	ring.material_override = frame
 	ring.rotation.x = PI * 0.5
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	g.add_child(ring)
 
-	_box(g, radius * 1.3, 0.012, radius * 1.6, frame, 0.0, radius + tube * 0.7, -radius * 0.25)
-	_box(g, radius * 0.6, mount_h, radius * 1.2, frame, 0.0, -(radius + tube) - mount_h * 0.5 + 0.004, -radius * 0.15)
+	_box(g, radius * 0.55, mount_h, radius * 1.15, frame, 0.0, -(radius + rim_r) - mount_h * 0.5 + 0.003, -radius * 0.12)
 
 	var glass := MeshInstance3D.new()
 	var disk := CylinderMesh.new()
-	disk.top_radius = maxf(0.01, radius - tube * 0.5)
+	disk.top_radius = maxf(0.01, radius - rim_r * 0.5)
 	disk.bottom_radius = disk.top_radius
-	disk.height = 0.002
-	disk.radial_segments = 12
+	disk.height = 0.001
+	disk.radial_segments = 20
+	disk.cap_bottom = false
 	glass.mesh = disk
-	var glass_mat := _mat(0xa9dcf3, 0.2, 0.0, 0.14, true, false)
+	var glass_mat := _mat(0xa9dcf3, 0.15, 0.0, 0.04, true, false)
 	glass.material_override = glass_mat
 	glass.rotation.x = PI * 0.5
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	g.add_child(glass)
 
 	var dot := MeshInstance3D.new()
-	var dq := QuadMesh.new()
-	dq.size = Vector2(dot_size, dot_size)
-	dot.mesh = dq
+	var sp := SphereMesh.new()
+	var d_rad := minf(dot_size * 0.18, 0.0038)
+	sp.radius = d_rad
+	sp.height = d_rad * 2.0
+	sp.radial_segments = 10
+	sp.rings = 6
+	dot.mesh = sp
 	var dot_mat := _mat(color_hex, 1.0, 0.0, 0.96, true, true, color_hex)
+	dot_mat.emission_energy_multiplier = 2.8
 	dot.material_override = dot_mat
 	dot.position.z = 0.003
 	dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -137,14 +143,14 @@ func _build_optic_scope(radius: float = 0.062, length: float = 0.30) -> Dictiona
 	for side in [-1.0, 1.0]:
 		var collar := MeshInstance3D.new()
 		var tor := TorusMesh.new()
-		tor.inner_radius = maxf(0.01, radius - radius * 0.16)
-		tor.outer_radius = radius + radius * 0.16
-		tor.rings = 10
-		tor.ring_segments = 4
+		tor.inner_radius = maxf(0.01, radius - radius * 0.08)
+		tor.outer_radius = radius + radius * 0.08
+		tor.rings = 24
+		tor.ring_segments = 8
 		collar.mesh = tor
 		collar.material_override = frame
 		collar.rotation.x = PI * 0.5
-		collar.position.z = side * (length * 0.5 - radius * 0.1)
+		collar.position.z = side * (length * 0.5 - radius * 0.08)
 		collar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		g.add_child(collar)
 
@@ -153,19 +159,26 @@ func _build_optic_scope(radius: float = 0.062, length: float = 0.30) -> Dictiona
 	cyl.top_radius = radius
 	cyl.bottom_radius = radius
 	cyl.height = length
-	cyl.radial_segments = 10
+	cyl.radial_segments = 20
+	cyl.cap_top = false
+	cyl.cap_bottom = false
 	tube.mesh = cyl
 	var tube_mat := _mat(0x14171b, 0.48, 0.60, 0.42)
+	tube_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	tube.material_override = tube_mat
 	tube.rotation.x = PI * 0.5
 	tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	g.add_child(tube)
 
 	var dot := MeshInstance3D.new()
-	var dq := QuadMesh.new()
-	dq.size = Vector2(0.02, 0.02)
-	dot.mesh = dq
+	var sp := SphereMesh.new()
+	sp.radius = 0.0034
+	sp.height = 0.0068
+	sp.radial_segments = 10
+	sp.rings = 6
+	dot.mesh = sp
 	var dot_mat := _mat(0xff3326, 1.0, 0.0, 0.96, true, true, 0xff3326)
+	dot_mat.emission_energy_multiplier = 2.8
 	dot.material_override = dot_mat
 	dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	g.add_child(dot)

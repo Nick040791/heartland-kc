@@ -1,4 +1,6 @@
 extends SceneTree
+const WeaponsData = preload("res://scripts/weapons_data.gd")
+const JoypadMapper = preload("res://scripts/joypad_mapper.gd")
 const BFWorld = preload("res://scripts/bf_world.gd")
 const ArenaWorld = preload("res://scripts/arena_world.gd")
 const CharacterRig = preload("res://scripts/character_rig.gd")
@@ -309,6 +311,82 @@ func _init() -> void:
 	gp_jet.on_driver_exited()
 	gp_jet.queue_free()
 	print("CHECK 7 PASS: Long-scope mouse look, HUD MOUSE_FILTER_IGNORE, Gamepad bindings & vehicle stick look")
+
+	# 8. Clear hollow 1P sights (dot SphereMesh, open CylinderMesh) + Aim Assist presets/curves/RAA
+	var rifle_sight_root: Node3D = player.viewmodel.street_models[1]["sight"]["root"]
+	var quad_dots := 0
+	var round_dots := 0
+	for mi in rifle_sight_root.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh is QuadMesh:
+			quad_dots += 1
+		elif m.mesh is SphereMesh and (m.mesh as SphereMesh).radius <= 0.005:
+			round_dots += 1
+	_ok(quad_dots == 0 and round_dots >= 1, "Reflex sight must use round dot SphereMesh, not QuadMesh square")
+
+	var sniper_scope_root: Node3D = player.viewmodel.street_models[3]["sight"]["root"]
+	var open_tubes := 0
+	for mi in sniper_scope_root.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh is CylinderMesh:
+			var cyl := m.mesh as CylinderMesh
+			if not cyl.cap_top and not cyl.cap_bottom:
+				open_tubes += 1
+	_ok(open_tubes >= 1, "Scope tube CylinderMesh must have cap_top=false & cap_bottom=false")
+
+	_ok(absf(WeaponsData.apply_aim_response_curve(0.5, "linear") - 0.5) < 0.01, "Linear curve mismatch")
+	_ok(WeaponsData.apply_aim_response_curve(0.5, "standard") < 0.35, "Standard curve mismatch")
+	_ok(WeaponsData.apply_aim_response_curve(0.5, "dynamic") > 0.45, "Dynamic curve mismatch")
+
+	player.global_position = Vector3(0.0, 120.0, 0.0)
+	player._yaw = 0.0
+	player._pitch = 0.0
+	player.rotation.y = 0.0
+	player.head.rotation = Vector3.ZERO
+	player.camera.rotation = Vector3.ZERO
+	player.third_person = false
+	player.camera.position = Vector3.ZERO
+	await physics_frame
+	var tgt := Node3D.new()
+	tgt.position = player.camera.global_position + Vector3(0.0, -1.22, -15.0)
+	root.add_child(tgt)
+	await process_frame
+	player.aim_assist_preset = "standard"
+	var ev_center: Dictionary = player.evaluate_aim_assist([tgt])
+	_ok(ev_center["target"] == tgt and float(ev_center["weight"]) > 0.8 and float(ev_center["slowdown_mult"]) < 0.6, "Aim assist failed on centered target")
+
+	tgt.position = player.camera.global_position + Vector3(0.9, -1.22, -15.0)
+	var yaw_before: float = player._yaw
+	player.apply_rotational_aim_assist(0.05, Vector2.ZERO, 0.8, [tgt])
+	_ok(player._yaw < yaw_before - 0.001, "Rotational aim assist failed to pull toward right target")
+
+	player.aim_assist_preset = "off"
+	_ok(player.evaluate_aim_assist([tgt])["target"] == null, "Aim assist off preset failed")
+	tgt.queue_free()
+
+	_ok(menu.buttons.has("aim_assist") and menu.buttons.has("aim_curve") and menu.buttons.has("deadzone") and menu.buttons.has("pad_axes"), "MenuUI missing aim assist / pad_axes controls")
+	var xm := JoypadMapper.build_mapping("030000005e0400008e02000014010000", "Test,Pad", "xpad")
+	_ok(xm.find("lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5") >= 0 and xm.find("Test Pad") >= 0, "JoypadMapper xpad mapping invalid: %s" % xm)
+	Input.add_joy_mapping(xm, true)
+	var am := JoypadMapper.build_mapping("030000005e0400008e02000014010000", "Test,Pad", "alt")
+	_ok(am.find("rightx:a2,righty:a3,righttrigger:a4,lefttrigger:a5") >= 0, "JoypadMapper alt mapping invalid: %s" % am)
+	menu._cycle_aim_assist()
+	menu._cycle_aim_curve()
+	menu._cycle_deadzone()
+	menu._cycle_pad_axes()
+	var saved_aa: String = player.aim_assist_preset
+	var saved_crv: String = player.aim_response_curve
+	var saved_dz: float = player.stick_deadzone
+	var saved_pm: String = player.pad_axis_mode
+	player.save_profile()
+	player.aim_assist_preset = "standard"
+	player.aim_response_curve = "standard"
+	player.stick_deadzone = 0.10
+	player.pad_axis_mode = "auto"
+	_ok(player.load_profile(), "load_profile failed")
+	_ok(player.aim_assist_preset == saved_aa and player.aim_response_curve == saved_crv and absf(player.stick_deadzone - saved_dz) < 0.001 and player.pad_axis_mode == saved_pm, "Profile failed to persist aim assist / pad settings")
+	player.clear_profile()
+	print("CHECK 8 PASS: Hollow dot sights, response curves, aim assist slowdown/RAA, JoypadMapper & profile settings")
 
 	main.queue_free()
 	await process_frame
