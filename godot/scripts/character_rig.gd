@@ -1,6 +1,9 @@
 extends Node3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
 const MuzzleFlashFX = preload("res://scripts/muzzle_flash_fx.gd")
+const LEG_SEG := 0.38
+const SOLE_DROP := 0.0
+const TOE_LEN := 0.13
 ## Articulated low-poly character rig with 2-bone analytical arm IK.
 ##
 ## Port of KC.buildCustomPersonMesh + KC.applyCharacterPose (js/multiplayer.js).
@@ -81,6 +84,7 @@ var owner_actor: Node = null
 var walk_phase := 0.0
 var speed_ratio := 0.0
 var crouch_blend := 0.0
+var cover_blend := 0.0
 var prone_blend := 0.0
 var aim_blend := 0.0
 var blade_yaw := 0.0
@@ -750,6 +754,7 @@ func set_pose(pose: Dictionary) -> void:
 	aim_blend = lerpf(aim_blend, aim_target, minf(1.0, dt * 14.0 + 0.15))
 	crouch_blend = lerpf(crouch_blend, crouching_in, 0.25)
 	prone_blend = lerpf(prone_blend, prone_in, 0.22)
+	cover_blend = lerpf(cover_blend, 1.0 if in_cover_in else 0.0, 0.2)
 
 	var move_amt := minf(speed_ratio, 1.25)
 	var is_sprinting := speed_ratio > 1.08 and aim_blend < 0.15 and crouch_blend < 0.2 and prone_blend < 0.2
@@ -760,13 +765,24 @@ func set_pose(pose: Dictionary) -> void:
 	# 1. Pelvis / spine Y & lean.
 	var c_b := crouch_blend * (1.0 - prone_blend)
 	var p_b := prone_blend
-	var crouch_drop := c_b * (0.34 if in_cover_in else 0.26)
+	# Deeper squat behind cover; hip height follows leg geometry so boots stay on the ground.
+	var crouch_hip_l := 1.2 + cover_blend * 0.3
+	var crouch_hip_r := 1.14 + cover_blend * 0.3
+	var crouch_knee_l := 1.95 + cover_blend * 0.55
+	var crouch_knee_r := 1.85 + cover_blend * 0.55
+	var drop_l := LEG_SEG * cos(crouch_hip_l) + (LEG_SEG + SOLE_DROP) * cos(crouch_hip_l - crouch_knee_l)
+	var drop_r := LEG_SEG * cos(crouch_hip_r) + (LEG_SEG + SOLE_DROP) * cos(crouch_hip_r - crouch_knee_r)
+	# The boot toe dips below the sole line when the shin leans back.
+	drop_l += TOE_LEN * maxf(0.0, -sin(crouch_hip_l - crouch_knee_l))
+	drop_r += TOE_LEN * maxf(0.0, -sin(crouch_hip_r - crouch_knee_r))
+	var crouch_hip_y := minf(drop_l, drop_r) + 0.06
 	var stride_bounce := absf(sin(walk_phase)) * 0.032 * minf(1.0, move_amt) * (1.0 - p_b)
 	var breathe := sin(_breathe_t * 2.1) * 0.008
 	var prone_crawl := absf(sin(walk_phase)) * 0.025 * minf(1.0, move_amt) * p_b
 
-	var target_hip_y := lerpf(0.75 - crouch_drop + stride_bounce, 0.20 + prone_crawl, p_b)
-	var target_spine_y := lerpf(0.78 - crouch_drop + stride_bounce + breathe, 0.22 + prone_crawl + breathe, p_b)
+	var upright_hip_y := lerpf(0.75, crouch_hip_y, c_b) + stride_bounce
+	var target_hip_y := lerpf(upright_hip_y, 0.20 + prone_crawl, p_b)
+	var target_spine_y := lerpf(upright_hip_y + 0.03 + breathe, 0.22 + prone_crawl + breathe, p_b)
 	lower_body.position.y = lerpf(lower_body.position.y, target_hip_y, 0.35)
 	upper_body.position.y = lerpf(upper_body.position.y, target_spine_y, 0.35)
 
@@ -775,7 +791,7 @@ func set_pose(pose: Dictionary) -> void:
 	lower_body.rotation.z = lerpf(lower_body.rotation.z, cos(walk_phase) * 0.045 * minf(1.0, move_amt), 0.25)
 	lower_body.rotation.x = lerpf(lower_body.rotation.x, -1.5 * p_b + (0.45 if sliding_in else 0.0), 0.3)
 
-	var forward_run_lean := (0.14 * minf(1.2, move_amt) if is_sprinting else 0.04 * minf(1.0, move_amt)) + c_b * (0.32 if in_cover_in else 0.18)
+	var forward_run_lean := (0.14 * minf(1.2, move_amt) if is_sprinting else 0.04 * minf(1.0, move_amt)) + c_b * (0.18 + cover_blend * 0.85)
 	var target_spine_x := lerpf(-forward_run_lean + recoil_kick * 0.14 + (0.35 if sliding_in else 0.0), -1.42 + recoil_kick * 0.05, p_b)
 	var target_spine_z := -lean * 0.32 - clampf(turn_rate * 0.08, -0.14, 0.14)
 	upper_body.rotation.x = lerpf(upper_body.rotation.x, target_spine_x, 0.3)
@@ -795,10 +811,10 @@ func set_pose(pose: Dictionary) -> void:
 
 	# 3. Legs & knees (note: +X swings leg forward toward -Z).
 	var swing := sin(walk_phase) * (0.72 if is_sprinting else 0.55) * move_amt * (1.0 - p_b * 0.8)
-	var l_hip_x := swing + c_b * 0.85 - p_b * 0.15
-	var r_hip_x := -swing + c_b * 0.78 - p_b * 0.15
-	var l_knee_x := -maxf(0.0, cos(walk_phase - 0.35)) * 0.92 * move_amt - c_b * 1.32
-	var r_knee_x := -maxf(0.0, cos(walk_phase + PI - 0.35)) * 0.92 * move_amt - c_b * 1.25
+	var l_hip_x := swing + c_b * crouch_hip_l - p_b * 0.15
+	var r_hip_x := -swing + c_b * crouch_hip_r - p_b * 0.15
+	var l_knee_x := -maxf(0.0, cos(walk_phase - 0.35)) * 0.92 * move_amt - c_b * crouch_knee_l
+	var r_knee_x := -maxf(0.0, cos(walk_phase + PI - 0.35)) * 0.92 * move_amt - c_b * crouch_knee_r
 	if not on_ground and not climbing:
 		var air_lift := clampf(vy * 0.08, -0.3, 0.35)
 		l_hip_x = 0.45 + air_lift
@@ -882,6 +898,12 @@ func set_pose(pose: Dictionary) -> void:
 			wrx = -0.16 + pitch * 0.40
 			wry = 0.06
 			wrz = -0.04
+
+	if p_b <= 0.5 and cover_blend > 0.02:
+		# Keep the weapon at high-ready instead of pitching into the dirt while hunched.
+		var hunch := -target_spine_x * cover_blend
+		wrx += hunch * 0.9
+		wy += hunch * 0.3
 
 	if has_weapon and weapon_lowered and not reloading and p_b <= 0.5:
 		wx = 0.14
