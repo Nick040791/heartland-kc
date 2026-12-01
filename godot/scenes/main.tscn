@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3 uid="uid://gy5j2ab42bgr"]
 
 [ext_resource type="Script" path="res://scripts/kc_world.gd" id="1_world"]
 [ext_resource type="Script" path="res://scripts/player.gd" id="2_player"]
@@ -6,10 +6,6 @@
 [ext_resource type="Script" path="res://scripts/hud.gd" id="4_hud"]
 [ext_resource type="Script" path="res://scripts/audio_manager.gd" id="5_audio"]
 [ext_resource type="Script" path="res://scripts/game.gd" id="6_game"]
-
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_1"]
-radius = 0.35
-height = 1.75
 
 [sub_resource type="ProceduralSkyMaterial" id="Sky_1"]
 
@@ -20,9 +16,13 @@ sky_material = SubResource("Sky_1")
 background_mode = 2
 sky = SubResource("Sky_2")
 ambient_light_source = 3
-ambient_light_color = Color(0.62, 0.70, 0.86, 1)
+ambient_light_color = Color(0.62, 0.7, 0.86, 1)
 ambient_light_energy = 0.9
 tonemap_mode = 2
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_1"]
+radius = 0.35
+height = 1.75
 
 [node name="Main" type="Node3D"]
 script = ExtResource("6_game")
