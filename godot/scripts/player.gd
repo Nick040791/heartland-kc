@@ -830,7 +830,7 @@ func _process(delta: float) -> void:
 	lean_amount = lerpf(lean_amount, allowed_lean, 1.0 - exp(-delta * 14.0))
 	cover_tucked = in_cover and (not aiming) and (not Input.is_action_pressed("fire")) and (muzzle_timer <= 0.0) and (absf(lean_amount) < 0.25)
 
-	if Input.is_action_pressed("fire") and armed and not reloading and melee_timer <= 0.0 and fire_cooldown <= 0.0:
+	if Input.is_action_pressed("fire") and armed and not sprinting and not reloading and melee_timer <= 0.0 and fire_cooldown <= 0.0:
 		_fire()
 
 	_update_camera_and_rig(delta)
@@ -924,7 +924,7 @@ func _physics_process(delta: float) -> void:
 		Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
 	)
 	var moving := input_dir.length() > 0.05
-	if not moving or crouching or prone or aiming or sliding or reloading or Input.is_action_pressed("fire"):
+	if not moving or crouching or prone or aiming or sliding or reloading:
 		_sprint_toggled = false
 	sprinting = (Input.is_action_pressed("sprint") or _sprint_toggled) and moving and not crouching and not prone and not aiming and not sliding
 
