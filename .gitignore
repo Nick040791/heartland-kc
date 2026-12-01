@@ -1,0 +1,4 @@
+# Godot 4 import cache / generated files
+godot/.godot/
+godot/.import/
+*.import
