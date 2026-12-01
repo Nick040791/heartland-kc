@@ -1,0 +1,723 @@
+extends CharacterBody3D
+const WeaponsData = preload("res://scripts/weapons_data.gd")
+const MuzzleFlashFX = preload("res://scripts/muzzle_flash_fx.gd")
+## Procedural low-poly land, sea, and air vehicles with 3-axis flight,
+## cyclic helicopter control, neutral-steer tank with elevating turret, and 1P/3P cams.
+
+var kind := "car"      # "car", "suv", "police", "humvee", "armored", "tank", "heli", "plane", "boat"
+var color_hex := 0x3b4d38
+var health := 250.0
+var max_health := 250.0
+var track_hp := 250.0
+var track_max_hp := 250.0
+var tracks_damaged := false
+var alive := true
+var driver: Node = null
+var team := ""
+
+var world_manager: Node = null
+var projectiles: Node = null
+var audio: Node = null
+
+var _visual: Node3D = null
+var _turret: Node3D = null
+var _barrel_pivot: Node3D = null
+var _muzzle_node: Node3D = null
+var _muzzle_flash: Node3D = null
+var _rotor_hub: Node3D = null
+var _tail_rotor: Node3D = null
+var _afterburner_l: MeshInstance3D = null
+var _afterburner_r: MeshInstance3D = null
+var _lightbar_red: MeshInstance3D = null
+var _lightbar_blue: MeshInstance3D = null
+var _cam_pivot: Node3D = null
+var _cam: Camera3D = null
+var _cam_cockpit: Camera3D = null
+
+var _speed := 0.0
+var _plane_throttle := 0.0
+var _fire_cd := 0.0
+var _alt_fire_cd := 0.0
+var _muzzle_timer := 0.0
+var _phase := 0.0
+var _weapon_idx := 0
+
+var _look_yaw := 0.0
+var _look_pitch := 0.0
+var _mouse_pitch := 0.0
+var _mouse_roll := 0.0
+var _mouse_yaw := 0.0
+var _cam_idle_t := 0.0
+var _third_person_cam := true
+
+
+func setup(opts: Dictionary) -> void:
+	add_to_group("vehicle")
+	add_to_group("damageable")
+	collision_layer = 2
+	collision_mask = 1 | 2 | 4
+	rotation_order = EULER_ORDER_YXZ
+	floor_snap_length = 0.45
+	floor_max_angle = deg_to_rad(45.0)
+
+	kind = String(opts.get("style", opts.get("type", "car")))
+	if String(opts.get("type", "")) == "heli":
+		kind = "heli"
+	elif String(opts.get("type", "")) == "plane":
+		kind = "plane"
+	elif String(opts.get("type", "")) == "boat":
+		kind = "boat"
+	color_hex = int(opts.get("color", 0x3b4d38))
+	world_manager = opts.get("world_manager", world_manager)
+	projectiles = opts.get("projectiles", projectiles)
+	audio = opts.get("audio", audio)
+
+	max_health = 1000.0 if kind == "tank" else (500.0 if kind == "armored" else (420.0 if kind == "heli" or kind == "plane" else 250.0))
+	health = max_health
+	track_max_hp = 250.0
+	track_hp = track_max_hp
+	tracks_damaged = false
+
+	_visual = Node3D.new()
+	_visual.name = "Mesh"
+	add_child(_visual)
+
+	var col := CollisionShape3D.new()
+	var bsh := BoxShape3D.new()
+	bsh.size = _bounds_for_kind()
+	col.shape = bsh
+	col.position.y = bsh.size.y * 0.5
+	add_child(col)
+
+	_cam_pivot = Node3D.new()
+	_cam_pivot.name = "CamPivot"
+	_cam_pivot.position = Vector3(0, 2.5 if kind == "tank" else 2.2, 0)
+	add_child(_cam_pivot)
+	_cam = Camera3D.new()
+	_cam.far = 2500.0
+	_cam.fov = 76.0 if kind == "plane" else 70.0
+	var cam_dist := 11.5 if kind == "plane" else (9.5 if kind == "heli" else (7.8 if kind == "tank" else 6.2))
+	var cam_h := 2.2 if (kind == "plane" or kind == "heli") else 1.5
+	_cam.position = Vector3(0, cam_h, cam_dist)
+	_cam.rotation.x = -0.10
+	_cam_pivot.add_child(_cam)
+
+	_build_model()
+	_build_cockpit_cam()
+	_look_yaw = rotation.y
+
+
+func _bounds_for_kind() -> Vector3:
+	match kind:
+		"tank":
+			return Vector3(3.3, 2.1, 6.4)
+		"heli":
+			return Vector3(2.4, 2.6, 5.6)
+		"plane":
+			return Vector3(6.8, 2.0, 7.2)
+		"boat":
+			return Vector3(2.4, 1.4, 5.6)
+		_:
+			return Vector3(2.1, 1.6, 4.4)
+
+
+func _mat(col_h: int, rough: float = 0.65, metal: float = 0.3, alpha: float = 1.0, emit_h: int = -1) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = WeaponsData.hex(col_h, alpha)
+	m.roughness = rough
+	m.metallic = metal
+	if alpha < 0.99:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if emit_h >= 0:
+		m.emission_enabled = true
+		m.emission = WeaponsData.hex(emit_h)
+		m.emission_energy_multiplier = 2.2
+	return m
+
+
+func _box(parent: Node3D, sz: Vector3, mat: Material, pos: Vector3, rx: float = 0.0, ry: float = 0.0, rz: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = sz
+	mi.mesh = b
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = Vector3(rx, ry, rz)
+	parent.add_child(mi)
+	return mi
+
+
+func _cyl(parent: Node3D, rt: float, rb: float, h: float, segs: int, mat: Material, pos: Vector3, rx: float = 0.0, ry: float = 0.0, rz: float = 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = rt
+	c.bottom_radius = rb
+	c.height = h
+	c.radial_segments = segs
+	mi.mesh = c
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = Vector3(rx, ry, rz)
+	parent.add_child(mi)
+	return mi
+
+
+func _attach_muzzle(parent: Node3D, pos: Vector3, scale_mult: float) -> void:
+	_muzzle_node = Node3D.new()
+	_muzzle_node.name = "Muzzle"
+	_muzzle_node.position = pos
+	parent.add_child(_muzzle_node)
+	_muzzle_flash = MuzzleFlashFX.create_3d_flash(_muzzle_node, Vector3.ZERO, scale_mult, false)
+
+
+func _build_model() -> void:
+	var paint := _mat(color_hex, 0.62, 0.28)
+	var dark := _mat(0x181b20, 0.85, 0.2)
+	var steel := _mat(0x464d56, 0.42, 0.7)
+	var glass := _mat(0x162b3b, 0.14, 0.82, 0.72)
+	var head_l := _mat(0xfff1c9, 0.3, 0.0, 1.0, 0xfff1c9)
+	var ab_mat := _mat(0x4fd5ff, 0.2, 0.0, 0.85, 0x55d8ff)
+
+	match kind:
+		"tank":
+			# Sloped Abrams-style chassis + tracks + roadwheels
+			_box(_visual, Vector3(3.15, 0.86, 6.2), paint, Vector3(0, 0.84, 0))
+			_box(_visual, Vector3(3.10, 0.44, 1.65), paint, Vector3(0, 0.88, -3.28), 0.46)
+			_box(_visual, Vector3(2.95, 0.38, 1.25), dark, Vector3(0, 1.15, 2.35))
+			for sx in [-1.54, 1.54]:
+				_box(_visual, Vector3(0.64, 0.72, 6.45), dark, Vector3(sx, 0.44, 0))
+				_box(_visual, Vector3(0.14, 0.56, 6.50), paint, Vector3(sx + signf(sx) * 0.28, 0.72, 0))
+				for wz in [-2.6, -1.55, -0.5, 0.55, 1.6, 2.65]:
+					_cyl(_visual, 0.34, 0.34, 0.55, 10, steel, Vector3(sx, 0.36, wz), 0.0, 0.0, PI * 0.5)
+			# Rotating turret + bustle
+			_turret = Node3D.new()
+			_turret.name = "Turret"
+			_turret.position = Vector3(0, 1.32, -0.15)
+			_visual.add_child(_turret)
+			_box(_turret, Vector3(2.68, 0.72, 3.45), paint, Vector3(0, 0.40, 0.20))
+			_box(_turret, Vector3(2.35, 0.58, 1.25), paint, Vector3(0, 0.38, -1.65), 0.34)
+			_box(_turret, Vector3(2.50, 0.45, 0.95), dark, Vector3(0, 0.52, 2.05))
+			_cyl(_turret, 0.42, 0.46, 0.24, 10, steel, Vector3(0.65, 0.86, 0.35))
+			# Elevating 120mm main gun + bore evacuator + coax MG
+			_barrel_pivot = Node3D.new()
+			_barrel_pivot.name = "BarrelPivot"
+			_barrel_pivot.position = Vector3(0, 0.44, -1.45)
+			_turret.add_child(_barrel_pivot)
+			_box(_barrel_pivot, Vector3(0.62, 0.40, 0.55), steel, Vector3(0, 0.0, -0.15))
+			_cyl(_barrel_pivot, 0.13, 0.15, 4.4, 10, steel, Vector3(0, 0.0, -2.35), PI * 0.5)
+			_cyl(_barrel_pivot, 0.19, 0.19, 0.72, 10, paint, Vector3(0, 0.0, -1.85), PI * 0.5)
+			_cyl(_barrel_pivot, 0.035, 0.04, 0.9, 6, dark, Vector3(0.32, 0.02, -0.75), PI * 0.5)
+			_attach_muzzle(_barrel_pivot, Vector3(0, 0.0, -4.65), 2.1)
+		"heli":
+			_box(_visual, Vector3(1.85, 1.38, 4.2), paint, Vector3(0, 1.22, 0))
+			_box(_visual, Vector3(1.25, 0.56, 2.6), dark, Vector3(0, 2.08, 0.35))
+			_cyl(_visual, 0.0, 1.05, 2.2, 6, glass, Vector3(0, 1.12, -2.9), -PI * 0.5)
+			_box(_visual, Vector3(4.6, 0.16, 0.88), paint, Vector3(0, 1.26, -0.2))
+			for sx in [-1.9, 1.9]:
+				_cyl(_visual, 0.24, 0.24, 1.35, 8, dark, Vector3(sx, 1.02, -0.35), PI * 0.5)
+			_cyl(_visual, 0.22, 0.48, 3.9, 8, paint, Vector3(0, 1.22, 3.7), PI * 0.5)
+			_box(_visual, Vector3(0.16, 1.55, 0.88), paint, Vector3(0, 1.78, 5.4), -0.22)
+			_cyl(_visual, 0.14, 0.18, 0.42, 8, dark, Vector3(0, 2.48, 0))
+			_rotor_hub = Node3D.new()
+			_rotor_hub.position = Vector3(0, 2.66, 0)
+			_visual.add_child(_rotor_hub)
+			_box(_rotor_hub, Vector3(9.4, 0.055, 0.28), dark, Vector3.ZERO)
+			_box(_rotor_hub, Vector3(0.28, 0.055, 9.4), dark, Vector3.ZERO)
+			_tail_rotor = _box(_visual, Vector3(0.08, 1.55, 0.18), dark, Vector3(0.28, 1.85, 5.45))
+			for sx in [-1.05, 1.05]:
+				_box(_visual, Vector3(0.12, 0.12, 4.4), dark, Vector3(sx, 0.30, 0.15))
+			_cyl(_visual, 0.04, 0.04, 1.1, 6, dark, Vector3(0, 0.55, -2.65), PI * 0.5)
+			_attach_muzzle(_visual, Vector3(0, 0.55, -3.25), 1.25)
+		"plane":
+			# Sleek twin-engine fighter jet with swept wings & afterburners
+			_cyl(_visual, 0.44, 0.62, 8.2, 10, paint, Vector3(0, 1.15, 0.2), PI * 0.5)
+			_cyl(_visual, 0.0, 0.44, 2.2, 10, dark, Vector3(0, 1.15, -4.9), PI * 0.5)
+			# Swept delta wings (port & starboard)
+			_box(_visual, Vector3(4.6, 0.12, 1.75), paint, Vector3(-2.35, 1.08, 0.65), 0.0, 0.38, 0.0)
+			_box(_visual, Vector3(4.6, 0.12, 1.75), paint, Vector3(2.35, 1.08, 0.65), 0.0, -0.38, 0.0)
+			for sx in [-4.35, 4.35]:
+				_cyl(_visual, 0.06, 0.06, 2.1, 6, steel, Vector3(sx, 1.06, 1.15), PI * 0.5)
+			# Horizontal stabilizers & canted twin vertical tails
+			_box(_visual, Vector3(3.8, 0.10, 0.95), paint, Vector3(0, 1.16, 3.65))
+			_box(_visual, Vector3(0.12, 1.65, 1.15), paint, Vector3(-0.78, 1.88, 3.55), -0.18, 0.0, 0.24)
+			_box(_visual, Vector3(0.12, 1.65, 1.15), paint, Vector3(0.78, 1.88, 3.55), -0.18, 0.0, -0.24)
+			# Bubble canopy
+			_box(_visual, Vector3(0.76, 0.54, 2.25), glass, Vector3(0, 1.62, -1.45), 0.08)
+			# Engine nacelles & glowing afterburner cones
+			for sx in [-0.42, 0.42]:
+				_cyl(_visual, 0.26, 0.28, 1.0, 8, steel, Vector3(sx, 1.12, 4.2), PI * 0.5)
+			_afterburner_l = _cyl(_visual, 0.02, 0.22, 1.4, 8, ab_mat, Vector3(-0.42, 1.12, 5.25), PI * 0.5)
+			_afterburner_r = _cyl(_visual, 0.02, 0.22, 1.4, 8, ab_mat, Vector3(0.42, 1.12, 5.25), PI * 0.5)
+			_afterburner_l.visible = false
+			_afterburner_r.visible = false
+			_attach_muzzle(_visual, Vector3(0, 0.95, -5.2), 1.3)
+		"boat":
+			_box(_visual, Vector3(2.2, 0.85, 5.6), paint, Vector3(0, 0.45, 0))
+			_box(_visual, Vector3(1.5, 0.9, 1.8), dark, Vector3(0, 1.25, 0.2))
+			_box(_visual, Vector3(1.4, 0.45, 0.1), glass, Vector3(0, 1.35, -0.7))
+		_:
+			var is_tall := kind == "suv" or kind == "humvee" or kind == "armored"
+			_box(_visual, Vector3(2.05, 0.72, 4.3), paint, Vector3(0, 0.65, 0))
+			_box(_visual, Vector3(1.82, 0.72 if is_tall else 0.58, 2.2), paint, Vector3(0, 1.28, 0.15))
+			_box(_visual, Vector3(1.72, 0.48, 0.12), glass, Vector3(0, 1.28, -0.95), -0.25)
+			for hx in [-0.72, 0.72]:
+				_box(_visual, Vector3(0.28, 0.16, 0.08), head_l, Vector3(hx, 0.72, -2.16))
+			for wx in [-0.95, 0.95]:
+				for wz in [-1.35, 1.35]:
+					_cyl(_visual, 0.36, 0.36, 0.26, 10, dark, Vector3(wx, 0.36, wz), 0.0, 0.0, PI * 0.5)
+			if kind == "police":
+				_lightbar_red = _box(_visual, Vector3(0.55, 0.14, 0.24), _mat(0xff3b3b, 0.3, 0.0, 1.0, 0xff3b3b), Vector3(-0.32, 1.72, 0.1))
+				_lightbar_blue = _box(_visual, Vector3(0.55, 0.14, 0.24), _mat(0x3b88ff, 0.3, 0.0, 1.0, 0x3b88ff), Vector3(0.32, 1.72, 0.1))
+			elif kind == "humvee" or kind == "armored":
+				_turret = Node3D.new()
+				_turret.position = Vector3(0, 1.66, 0.1)
+				_visual.add_child(_turret)
+				_cyl(_turret, 0.42, 0.45, 0.25, 10, steel, Vector3.ZERO)
+				_barrel_pivot = Node3D.new()
+				_barrel_pivot.position = Vector3(0, 0.22, -0.25)
+				_turret.add_child(_barrel_pivot)
+				_cyl(_barrel_pivot, 0.045, 0.055, 1.4, 8, dark, Vector3(0, 0.0, -0.65), PI * 0.5)
+				_attach_muzzle(_barrel_pivot, Vector3(0, 0.0, -1.42), 1.1)
+
+
+func _build_cockpit_cam() -> void:
+	_cam_cockpit = Camera3D.new()
+	_cam_cockpit.far = 2500.0
+	if kind == "tank" and _barrel_pivot:
+		_cam_cockpit.fov = 52.0
+		_cam_cockpit.position = Vector3(0.45, 0.38, -0.8)
+		_barrel_pivot.add_child(_cam_cockpit)
+	elif kind == "plane":
+		_cam_cockpit.fov = 80.0
+		_cam_cockpit.position = Vector3(0.0, 1.78, -1.45)
+		_visual.add_child(_cam_cockpit)
+	elif kind == "heli":
+		_cam_cockpit.fov = 76.0
+		_cam_cockpit.position = Vector3(0.0, 1.48, -1.75)
+		_visual.add_child(_cam_cockpit)
+	else:
+		_cam_cockpit.fov = 72.0
+		_cam_cockpit.position = Vector3(-0.35, 1.38, -0.25)
+		_visual.add_child(_cam_cockpit)
+
+
+func _sync_cameras() -> void:
+	if _cam == null:
+		return
+	var use_3p := _third_person_cam or _cam_cockpit == null
+	_cam.current = use_3p
+	if _cam_cockpit:
+		_cam_cockpit.current = not use_3p
+
+
+func on_driver_entered(p: Node) -> void:
+	driver = p
+	team = String(p.get("team") if p.get("team") != null else "player")
+	_look_yaw = rotation.y
+	_look_pitch = 0.04 if kind == "tank" else -0.06
+	_mouse_pitch = 0.0
+	_mouse_roll = 0.0
+	_mouse_yaw = 0.0
+	_third_person_cam = true
+	_sync_cameras()
+
+
+func on_driver_exited() -> void:
+	driver = null
+	_speed = 0.0
+	if kind == "plane":
+		_plane_throttle = 0.0
+	if _muzzle_flash:
+		_muzzle_flash.visible = false
+	if _cam:
+		_cam.current = false
+	if _cam_cockpit:
+		_cam_cockpit.current = false
+	if audio and audio.has_method("set_engine"):
+		audio.set_engine(false)
+
+
+func handle_mouse_look(rel: Vector2, sens: float) -> void:
+	_cam_idle_t = 0.0
+	if kind == "plane":
+		_mouse_roll = clampf(_mouse_roll - rel.x * sens * 2.2, -1.6, 1.6)
+		_mouse_pitch = clampf(_mouse_pitch - rel.y * sens * 1.8, -1.4, 1.4)
+	elif kind == "heli":
+		_mouse_yaw = clampf(_mouse_yaw - rel.x * sens * 2.4, -2.5, 2.5)
+		_look_pitch = clampf(_look_pitch - rel.y * sens * 0.8, -0.45, 0.35)
+	else:
+		_look_yaw -= rel.x * sens
+		_look_pitch = clampf(_look_pitch - rel.y * sens, -0.22, 0.45)
+
+
+func handle_gamepad_look(stick: Vector2, delta: float) -> void:
+	if stick == Vector2.ZERO:
+		return
+	_cam_idle_t = 0.0
+	if kind == "plane":
+		_mouse_roll = clampf(_mouse_roll - stick.x * 8.5 * delta, -1.6, 1.6)
+		_mouse_pitch = clampf(_mouse_pitch - stick.y * 7.5 * delta, -1.4, 1.4)
+	elif kind == "heli":
+		_mouse_yaw = clampf(_mouse_yaw - stick.x * 12.0 * delta, -2.5, 2.5)
+		_look_pitch = clampf(_look_pitch - stick.y * 1.4 * delta, -0.45, 0.35)
+	else:
+		_look_yaw -= stick.x * 2.2 * delta
+		_look_pitch = clampf(_look_pitch - stick.y * 1.5 * delta, -0.22, 0.45)
+
+
+func _gamepad_triggers() -> Vector2:
+	var lt := 0.0
+	var rt := 0.0
+	for pid in Input.get_connected_joypads():
+		lt = maxf(lt, clampf(Input.get_joy_axis(pid, JOY_AXIS_TRIGGER_LEFT), 0.0, 1.0))
+		rt = maxf(rt, clampf(Input.get_joy_axis(pid, JOY_AXIS_TRIGGER_RIGHT), 0.0, 1.0))
+	return Vector2(lt, rt)
+
+
+func _any_joy_button(btn: int) -> bool:
+	for pid in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(pid, btn):
+			return true
+	return false
+
+
+func toggle_camera_mode() -> void:
+	_third_person_cam = not _third_person_cam
+	_sync_cameras()
+
+
+func has_native_weapons() -> bool:
+	return kind == "tank" or kind == "heli" or kind == "plane" or kind == "humvee" or kind == "armored"
+
+
+func _physics_process(delta: float) -> void:
+	_phase += delta
+	_fire_cd = maxf(0.0, _fire_cd - delta)
+	_alt_fire_cd = maxf(0.0, _alt_fire_cd - delta)
+	_cam_idle_t += delta
+
+	if _muzzle_timer > 0.0:
+		_muzzle_timer = maxf(0.0, _muzzle_timer - delta)
+		if _muzzle_flash:
+			_muzzle_flash.visible = _muzzle_timer > 0.0
+
+	if kind == "police" and _lightbar_red and _lightbar_blue:
+		var blink := fmod(_phase * 6.0, 2.0) < 1.0
+		_lightbar_red.visible = blink
+		_lightbar_blue.visible = not blink
+
+	if driver != null and is_instance_valid(driver):
+		_step_driven(delta)
+	elif kind == "heli" or kind == "plane":
+		if not is_on_floor():
+			velocity.y = move_toward(velocity.y, -4.0, 9.8 * delta)
+			move_and_slide()
+	else:
+		if not is_on_floor():
+			velocity.y -= 18.0 * delta
+		velocity.x = move_toward(velocity.x, 0.0, 8.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 8.0 * delta)
+		move_and_slide()
+		if kind != "boat":
+			_align_to_floor(delta)
+
+
+func _align_to_floor(delta: float, pitch_bias: float = 0.0) -> void:
+	if _visual == null:
+		return
+	var target_rx := pitch_bias
+	var target_rz := 0.0
+	if is_on_floor():
+		var fn := get_floor_normal()
+		if fn.length_squared() > 0.5:
+			var local_n := (transform.basis.inverse() * fn).normalized()
+			target_rx = clampf(atan2(local_n.z, local_n.y) + pitch_bias, -0.32, 0.32)
+			target_rz = clampf(-atan2(local_n.x, local_n.y), -0.32, 0.32)
+	_visual.rotation.x = lerpf(_visual.rotation.x, target_rx, 1.0 - exp(-delta * 8.0))
+	_visual.rotation.z = lerpf(_visual.rotation.z, target_rz, 1.0 - exp(-delta * 8.0))
+
+
+func _step_driven(delta: float) -> void:
+	if kind == "heli":
+		_step_heli(delta)
+	elif kind == "plane":
+		_step_plane(delta)
+	elif kind == "tank":
+		_step_tank(delta)
+	else:
+		_step_ground(delta)
+
+	if audio and audio.has_method("set_engine"):
+		audio.set_engine(true, global_position, 0.85 + absf(_speed) / 28.0)
+
+	if has_native_weapons():
+		var trigs := _gamepad_triggers()
+		var trigs_idle := trigs.x < 0.15 and trigs.y < 0.15
+		var pri := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or _any_joy_button(JOY_BUTTON_RIGHT_SHOULDER) or (trigs_idle and Input.is_action_pressed("fire"))
+		var sec := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or _any_joy_button(JOY_BUTTON_LEFT_SHOULDER) or (trigs_idle and Input.is_action_pressed("aim"))
+		if pri and _fire_cd <= 0.0:
+			_fire_vehicle_weapon(false)
+		elif (kind == "tank" or kind == "heli" or kind == "plane") and sec and _alt_fire_cd <= 0.0:
+			_fire_vehicle_weapon(true)
+
+
+func _step_plane(delta: float) -> void:
+	var trigs := _gamepad_triggers()
+	var th_in := clampf((Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")) + (trigs.y - trigs.x), -1.0, 1.0)
+	if absf(th_in) > 0.05:
+		_plane_throttle = clampf(_plane_throttle + th_in * 0.45 * delta, 0.0, 1.0)
+	elif th_in < -0.5 and _speed <= 1.0:
+		_plane_throttle = 0.0
+
+	var ab := Input.is_action_pressed("sprint") and _plane_throttle > 0.5
+	var max_spd := 82.0 if ab else 62.0
+	var target_spd := _plane_throttle * max_spd
+	var accel := 26.0 if target_spd > _speed else 12.0
+	_speed = move_toward(_speed, target_spd, accel * delta)
+
+	if _afterburner_l and _afterburner_r:
+		var show_ab := _plane_throttle > 0.35 or _speed > 20.0
+		_afterburner_l.visible = show_ab
+		_afterburner_r.visible = show_ab
+		var ab_s := (1.55 if ab else 0.75 + _plane_throttle * 0.5)
+		_afterburner_l.scale = Vector3(1.0, ab_s, 1.0)
+		_afterburner_r.scale = Vector3(1.0, ab_s, 1.0)
+
+	var roll_in := (Input.get_action_strength("move_left") - Input.get_action_strength("move_right")) * 2.1 + _mouse_roll
+	var pitch_in := ((1.0 if Input.is_action_pressed("jump") else 0.0) - (1.0 if Input.is_action_pressed("stance_crouch") else 0.0)) * 1.45 + _mouse_pitch
+	var rudder_in := (Input.get_action_strength("lean_left") - Input.get_action_strength("lean_right")) * 1.15
+	_mouse_roll = lerpf(_mouse_roll, 0.0, 1.0 - exp(-delta * 6.0))
+	_mouse_pitch = lerpf(_mouse_pitch, 0.0, 1.0 - exp(-delta * 6.0))
+
+	var airborne := (not is_on_floor()) or global_position.y > 0.85 or _speed >= 18.0
+	if airborne:
+		var ctrl_scale := clampf(_speed / 28.0, 0.35, 1.2)
+		rotation.z = wrapf(rotation.z + roll_in * ctrl_scale * delta, -PI, PI)
+		if absf(Input.get_action_strength("move_left") - Input.get_action_strength("move_right")) < 0.05 and absf(_mouse_roll) < 0.05:
+			rotation.z = lerpf(rotation.z, 0.0, 1.0 - exp(-delta * 1.6))
+		rotation.x = clampf(rotation.x + pitch_in * ctrl_scale * delta, -1.25, 1.25)
+		var bank_turn := sin(rotation.z) * 0.92 * clampf(_speed / 45.0, 0.25, 1.0)
+		rotation.y = wrapf(rotation.y + (rudder_in + bank_turn) * delta, -PI, PI)
+		if _speed < 14.0 and not is_on_floor():
+			rotation.x = lerpf(rotation.x, -0.55, 1.0 - exp(-delta * 1.8))
+	else:
+		# Runway taxiiing / takeoff roll
+		rotation.z = lerpf(rotation.z, 0.0, 1.0 - exp(-delta * 8.0))
+		rotation.x = clampf(rotation.x + maxf(0.0, pitch_in) * (0.45 if _speed > 12.0 else 0.0) * delta, 0.0, 0.45)
+		var steer_ground := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
+		rotation.y = wrapf(rotation.y + (steer_ground * 1.2 + rudder_in) * delta, -PI, PI)
+
+	var fwd := -transform.basis.z
+	if airborne and (rotation.x > 0.02 or not is_on_floor()):
+		velocity = fwd * _speed
+	else:
+		velocity.x = fwd.x * _speed
+		velocity.z = fwd.z * _speed
+		if not is_on_floor():
+			velocity.y -= 12.0 * delta
+		else:
+			velocity.y = 0.0
+	move_and_slide()
+
+	if _cam_pivot:
+		_cam_pivot.rotation.y = lerpf(_cam_pivot.rotation.y, 0.0, 1.0 - exp(-delta * 8.0))
+		_cam_pivot.rotation.z = -rotation.z * 0.45
+		_cam_pivot.rotation.x = lerpf(_cam_pivot.rotation.x, -0.05, 1.0 - exp(-delta * 8.0))
+
+
+func _step_heli(delta: float) -> void:
+	if _rotor_hub:
+		_rotor_hub.rotation.y += delta * 28.0
+	if _tail_rotor:
+		_tail_rotor.rotation.x += delta * 42.0
+
+	var fwd_in := Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
+	var strafe_in := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
+	var trigs := _gamepad_triggers()
+	var lift_kb := (1.0 if Input.is_action_pressed("jump") else 0.0) - (1.0 if Input.is_action_pressed("stance_crouch") else 0.0)
+	var lift_in := clampf(lift_kb + (trigs.y - trigs.x), -1.0, 1.0)
+	var yaw_keys := Input.get_action_strength("lean_left") - Input.get_action_strength("lean_right")
+
+	rotation.y = wrapf(rotation.y + (_mouse_yaw + yaw_keys * 1.55) * delta, -PI, PI)
+	_mouse_yaw = lerpf(_mouse_yaw, 0.0, 1.0 - exp(-delta * 10.0))
+
+	var fwd := Vector3(-transform.basis.z.x, 0.0, -transform.basis.z.z).normalized()
+	var right := Vector3(transform.basis.x.x, 0.0, transform.basis.x.z).normalized()
+	var target_vx := (fwd.x * fwd_in + right.x * strafe_in * 0.72) * 34.0
+	var target_vz := (fwd.z * fwd_in + right.z * strafe_in * 0.72) * 34.0
+	velocity.x = lerpf(velocity.x, target_vx, 1.0 - exp(-delta * 4.2))
+	velocity.z = lerpf(velocity.z, target_vz, 1.0 - exp(-delta * 4.2))
+	velocity.y = lerpf(velocity.y, lift_in * 15.0, 1.0 - exp(-delta * 5.0))
+	_speed = Vector2(velocity.x, velocity.z).length()
+	move_and_slide()
+
+	if _visual:
+		_visual.rotation.x = lerpf(_visual.rotation.x, -fwd_in * 0.24, 1.0 - exp(-delta * 6.0))
+		_visual.rotation.z = lerpf(_visual.rotation.z, -strafe_in * 0.26, 1.0 - exp(-delta * 6.0))
+	if _cam_pivot:
+		_cam_pivot.rotation.y = 0.0
+		_cam_pivot.rotation.x = lerpf(_cam_pivot.rotation.x, _look_pitch, 1.0 - exp(-delta * 10.0))
+
+
+func _step_tank(delta: float) -> void:
+	var trigs := _gamepad_triggers()
+	var throttle := clampf((Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")) + (trigs.y - trigs.x), -1.0, 1.0)
+	var steer := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
+	var max_spd := 15.5 * (0.40 if tracks_damaged else 1.0)
+	if absf(throttle) > 0.05:
+		_speed = clampf(_speed + throttle * 20.0 * delta, -max_spd * 0.55, max_spd)
+	else:
+		_speed = move_toward(_speed, 0.0, 18.0 * delta)
+
+	# Neutral steer at any speed
+	rotation.y = wrapf(rotation.y + steer * 1.65 * delta, -PI, PI)
+	var fwd := -transform.basis.z
+	velocity.x = fwd.x * _speed
+	velocity.z = fwd.z * _speed
+	if not is_on_floor():
+		velocity.y -= 18.0 * delta
+	move_and_slide()
+
+	_align_to_floor(delta, clampf(-throttle * 0.035, -0.05, 0.05))
+
+	if _turret:
+		var target_y := wrapf(_look_yaw - rotation.y, -PI, PI)
+		var dy := wrapf(target_y - _turret.rotation.y, -PI, PI)
+		var step := 1.85 * delta
+		_turret.rotation.y = wrapf(_turret.rotation.y + clampf(dy, -step, step), -PI, PI)
+	if _barrel_pivot:
+		_barrel_pivot.rotation.x = move_toward(_barrel_pivot.rotation.x, clampf(_look_pitch, -0.15, 0.42), 1.4 * delta)
+	if _cam_pivot:
+		_cam_pivot.rotation.y = wrapf(_look_yaw - rotation.y, -PI, PI)
+		_cam_pivot.rotation.x = clampf(_look_pitch, -0.22, 0.45)
+
+
+func _step_ground(delta: float) -> void:
+	var trigs := _gamepad_triggers()
+	var throttle := clampf((Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")) + (trigs.y - trigs.x), -1.0, 1.0)
+	var steer := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
+	var braking := Input.is_action_pressed("jump")
+	var max_spd := 28.0 * (0.40 if tracks_damaged else 1.0)
+	if braking:
+		_speed = move_toward(_speed, 0.0, 42.0 * delta)
+	elif absf(throttle) > 0.05:
+		_speed = clampf(_speed + throttle * 30.0 * delta, -max_spd * 0.48, max_spd)
+	else:
+		_speed = move_toward(_speed, 0.0, 14.0 * delta)
+
+	if absf(_speed) > 0.35:
+		var dir_sign := 1.0 if _speed >= 0.0 else -1.0
+		var turn_mult := 1.35 if braking else 1.0
+		rotation.y = wrapf(rotation.y + steer * 2.0 * turn_mult * dir_sign * delta, -PI, PI)
+
+	var fwd := -transform.basis.z
+	velocity.x = fwd.x * _speed
+	velocity.z = fwd.z * _speed
+	if kind == "boat":
+		global_position.y = maxf(-0.15, global_position.y)
+		velocity.y = 0.0
+	elif not is_on_floor():
+		velocity.y -= 18.0 * delta
+	move_and_slide()
+	if kind != "boat":
+		_align_to_floor(delta)
+
+	# Auto-center camera yaw behind hull when driving forward without recent mouse input
+	if absf(_speed) > 2.5 and _cam_idle_t > 0.65:
+		var diff := wrapf(rotation.y - _look_yaw, -PI, PI)
+		_look_yaw = wrapf(_look_yaw + clampf(diff, -2.2 * delta, 2.2 * delta), -PI, PI)
+
+	if _turret:
+		var target_y := wrapf(_look_yaw - rotation.y, -PI, PI)
+		var dy := wrapf(target_y - _turret.rotation.y, -PI, PI)
+		_turret.rotation.y = wrapf(_turret.rotation.y + clampf(dy, -4.5 * delta, 4.5 * delta), -PI, PI)
+	if _barrel_pivot:
+		_barrel_pivot.rotation.x = move_toward(_barrel_pivot.rotation.x, clampf(_look_pitch, -0.25, 0.45), 3.0 * delta)
+	if _cam_pivot:
+		_cam_pivot.rotation.y = wrapf(_look_yaw - rotation.y, -PI, PI)
+		_cam_pivot.rotation.x = clampf(_look_pitch, -0.22, 0.35)
+
+
+func _fire_vehicle_weapon(alt: bool = false) -> void:
+	if projectiles == null:
+		return
+	var active_cam := _cam if (_third_person_cam or _cam_cockpit == null) else _cam_cockpit
+	var origin := _muzzle_node.global_position if _muzzle_node else (global_position + Vector3(0, 2.0, 0) + (-global_transform.basis.z) * 3.0)
+	var dir := -active_cam.global_transform.basis.z if active_cam else -global_transform.basis.z
+	if kind == "tank" and _barrel_pivot:
+		dir = -_barrel_pivot.global_transform.basis.z
+
+	if _muzzle_flash:
+		_muzzle_timer = 0.065
+		_muzzle_flash.visible = true
+
+	if kind == "tank" and not alt:
+		_fire_cd = 1.6
+		var spec := {"damage": 280.0, "velocity": 95.0, "blast_radius": 7.5}
+		projectiles.spawn_rocket(origin, dir, spec, driver, team)
+		if audio and audio.has_method("shoot"):
+			audio.shoot("sniper", origin, false)
+	elif (kind == "plane" or kind == "heli") and alt:
+		_alt_fire_cd = 0.55
+		var spec := {"damage": 160.0, "velocity": 110.0, "blast_radius": 5.5}
+		projectiles.spawn_rocket(origin, dir, spec, driver, team)
+		if audio and audio.has_method("shoot"):
+			audio.shoot("rpg", origin, false)
+	else:
+		if alt:
+			_alt_fire_cd = 0.09
+		else:
+			_fire_cd = 0.075 if kind == "plane" else 0.11
+		var spec := WeaponsData.get_weapon(true, 1)
+		var vspec := spec.duplicate()
+		vspec["damage"] = 36.0
+		vspec["damage_tiers"] = [[1e9, 36.0]]
+		projectiles.spawn_bullet({
+			"origin": origin, "dir": dir, "weapon": vspec,
+			"shooter": driver, "team": team, "tracer_color": 0xffd08a,
+			"exclude": [get_rid()],
+		})
+		if audio and audio.has_method("shoot"):
+			audio.shoot("rifle", origin, false)
+
+
+func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "torso") -> bool:
+	if not alive:
+		return false
+	var mult := 1.0
+	if (kind == "tank" or kind == "armored") and point != Vector3.ZERO:
+		var to_hit := Vector3(point.x - global_position.x, 0.0, point.z - global_position.z)
+		if to_hit.length_squared() > 0.01:
+			var fwd := -global_transform.basis.z
+			fwd.y = 0.0
+			var dot := to_hit.normalized().dot(fwd.normalized())
+			if dot > 0.45:
+				mult = 0.55
+			elif dot < -0.45:
+				mult = 1.65
+		if point.y < global_position.y + 0.85:
+			track_hp = maxf(0.0, track_hp - amount * 0.8)
+			if track_hp <= 0.0:
+				tracks_damaged = true
+	health -= amount * mult
+	if health <= 0.0:
+		health = 0.0
+		alive = false
+		if driver and driver.has_method("exit_vehicle"):
+			driver.exit_vehicle()
+		if projectiles and projectiles.has_method("spawn_explosion"):
+			projectiles.spawn_explosion(global_position + Vector3(0, 1.0, 0), 1.8)
+		queue_free()
+		return true
+	return false
+
+
+func repair(amount: float) -> bool:
+	if not alive:
+		return false
+	if health >= max_health and track_hp >= track_max_hp:
+		return false
+	health = minf(max_health, health + amount)
+	track_hp = minf(track_max_hp, track_hp + amount)
+	tracks_damaged = track_hp <= 0.0
+	return true

@@ -30,10 +30,10 @@ function loadMaps() {
   return ctx.KC;
 }
 
-test('multiplayer registries expose 4 modes and 4 maps (GTB + 3 Battlefield theatres)', () => {
+test('multiplayer registries expose 4 modes and 8 maps (GTB + 7 Battlefield theatres)', () => {
   const KC = loadMaps();
   assert.equal(KC.MP_MODES.map((m) => m.id).join(','), 'tdm,ctf,conquest,base_defense');
-  assert.equal(KC.MP_MAPS.map((m) => m.id).join(','), 'gtb,quarry,crossroads,heartland');
+  assert.equal(KC.MP_MAPS.map((m) => m.id).join(','), 'gtb,north_sea,quarry,crossroads,kharkiv,guam,yellow_sea,heartland');
   assert.equal(KC.getMpMap('gtb').worldMode, 'gtb');
   assert.equal(KC.getMpMap('heartland').worldMode, 'bf');
   assert.equal(KC.getMpMode('invalid').id, KC.DEFAULT_MP_MODE);

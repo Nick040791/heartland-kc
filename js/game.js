@@ -745,7 +745,7 @@ function assignTacticalProfile(actor, doctrineId = 'coalition', role = null, squ
 function defaultMapEnemyDoctrine() {
   const mapId = (city && city.mapId) || (typeof currentBfMap === 'function' ? currentBfMap().id : 'heartland');
   if (mapId === 'quarry') return 'dprk';
-  if (mapId === 'crossroads') return 'russia';
+  if (mapId === 'north_sea' || mapId === 'crossroads' || mapId === 'kharkiv') return 'russia';
   return 'pla';
 }
 
@@ -12217,7 +12217,8 @@ function initMultiplayerModeState() {
   setConquestZoneRingVisibility(mode === 'conquest');
 
   if (mode === 'tdm') {
-    mpMatch.targetScore = map.id === 'quarry' ? 25 : map.id === 'crossroads' ? 35 : 50;
+    mpMatch.targetScore = (map.id === 'quarry' || map.id === 'north_sea') ? 25
+      : (map.id === 'crossroads' || map.id === 'kharkiv') ? 35 : 50;
     mpMatch.tdm.hvt = null;
     mpMatch.tdm.hvtTimer = 24;
   } else if (mode === 'ctf') {
@@ -14423,8 +14424,8 @@ function buildMinimap() {
   const ctx = c.getContext('2d');
 
   if (city.mapData.mode === 'bf') {
-    /* Battlefield Riverfront Tactical Minimap Base */
-    ctx.fillStyle = '#182115';
+    /* Battlefield Theatre Tactical Minimap Base */
+    ctx.fillStyle = city.mapData.bgColor || '#182115';
     ctx.fillRect(0, 0, size, size);
     /* Grid lines */
     ctx.strokeStyle = 'rgba(242,232,213,0.06)';
@@ -17675,7 +17676,7 @@ function syncMultiplayerSetupUI() {
   });
 
   const weaponKeys = $('weapon-keys');
-  if (weaponKeys) weaponKeys.textContent = isBf ? '1-5' : '1-4';
+  if (weaponKeys) weaponKeys.textContent = isBf ? '1-9' : '1-5';
   const rpBar = $('menu-rp-role-bar');
   if (rpBar) rpBar.classList.toggle('hidden', isBf);
   const teamBar = $('mp-team-bar');

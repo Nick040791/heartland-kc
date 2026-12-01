@@ -21,5 +21,6 @@ func _init() -> void:
 		if err < 1.5:
 			good += 1
 		worst = maxf(worst, err)
+	assert(total == int(world.data.get("meta", {}).get("counts", {}).get("buildings", -1)), "Building coverage count should match map metadata")
 	print("TERRAIN matched=%d/%d worst_err=%.1f" % [good, total, worst])
 	quit(0)

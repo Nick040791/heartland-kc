@@ -17,8 +17,11 @@ background_mode = 2
 sky = SubResource("Sky_2")
 ambient_light_source = 3
 ambient_light_color = Color(0.62, 0.7, 0.86, 1)
-ambient_light_energy = 0.9
+ambient_light_energy = 0.55
 tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.68, 0.76, 0.86, 1)
+fog_density = 0.00045
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_1"]
 radius = 0.35
@@ -32,6 +35,7 @@ environment = SubResource("Env_1")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866025, -0.25, 0.433013, 0, 0.866025, 0.5, -0.5, -0.433013, 0.75, 0, 60, 0)
+light_energy = 1.45
 shadow_enabled = true
 
 [node name="KCWorld" type="Node3D" parent="."]
@@ -50,6 +54,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.62, 0)
 [node name="Camera3D" type="Camera3D" parent="Player/Head"]
 current = true
 fov = 70.0
+near = 0.01
+far = 2500.0
 
 [node name="Campaign" type="Node" parent="."]
 script = ExtResource("3_campaign")

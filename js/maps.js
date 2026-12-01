@@ -215,14 +215,23 @@ KC.buildArenaMap = function (scene, def) {
     const z = tPos.getZ(i);
     const edge = Math.max(Math.abs(x), Math.abs(z)) / (span / 2);
     let y = 0;
-    if (hill > 0) {
-      /* Soft rolling ground, flat around the playable centre so cover still reads */
+    const onRunway = def.runway && Math.abs(x - def.runway.x) <= def.runway.w / 2 + 16 && Math.abs(z - def.runway.z) <= def.runway.d / 2 + 16;
+    const nearBase = (def.spawn && def.spawn.player && Math.hypot(x - def.spawn.player.x, z - def.spawn.player.z) < 34)
+      || (def.spawn && def.spawn.enemy && Math.hypot(x - def.spawn.enemy.x, z - def.spawn.enemy.z) < 34);
+    const inCoastalWater = Number.isFinite(def.coastalWaterX) && x < def.coastalWaterX;
+    const nearCoast = Number.isFinite(def.coastalWaterX) && x < def.coastalWaterX + 14;
+    if (inCoastalWater) {
+      y = -1.6;
+    } else if (hill > 0 && !onRunway && !nearBase && !nearCoast) {
+      /* Soft rolling ground, flat around the playable centre, runway & bases */
       const d = Math.hypot(x, z) / (def.bounds * 1.15);
       const mask = Math.min(1, Math.max(0, d - 0.45) / 0.9);
       y = (Math.sin(x * 0.021) * 0.5 + Math.cos(z * 0.017) * 0.5 + Math.sin((x + z) * 0.009) * 0.8) * hill * mask;
     }
-    /* Rim rises slightly so the arena reads as a bowl with a horizon */
-    y += Math.max(0, edge - 0.86) * 9;
+    /* Rim rises slightly on land sides so the arena reads as a bowl with a horizon */
+    if (!def.oceanDeck && !inCoastalWater) {
+      y += Math.max(0, edge - 0.86) * 9;
+    }
     tPos.setY(i, y);
     const shade = 0.82 + rng(0, 0.3);
     const c = baseColor.clone().lerp(altColor, rng(0, 1));
@@ -234,6 +243,45 @@ KC.buildArenaMap = function (scene, def) {
   ground.receiveShadow = true;
   scene.add(ground);
   city.rayMeshes.push(...KC.makeTerrainRayMeshes(terrainGeo, mat.ground, ground.position, segs, segs));
+
+  /* ---------- Ocean Deck / Coastal Water / Airfield Runway ---------- */
+  if (def.oceanDeck) {
+    const seaMat = new THREE.MeshStandardMaterial({ color: 0x0c1e2e, roughness: 0.32, metalness: 0.35, flatShading: true });
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(span * 2.6, span * 2.6), seaMat);
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.y = -2.2;
+    scene.add(sea);
+    /* Yellow safety stripes along ship flight deck centerline */
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xd9a83b });
+    for (let z = -def.bounds + 14; z <= def.bounds - 14; z += 14) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 6.5), stripeMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(0, 0.05, z);
+      scene.add(dash);
+    }
+  }
+  if (Number.isFinite(def.coastalWaterX)) {
+    const seaW = span * 0.8;
+    const seaMat = new THREE.MeshStandardMaterial({ color: 0x0e2a3d, roughness: 0.25, metalness: 0.42, flatShading: true });
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(seaW, span * 1.4), seaMat);
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.set(def.coastalWaterX - seaW / 2 + 2, -0.35, 0);
+    scene.add(sea);
+    /* Concrete seawall / harbor quay */
+    addBox(2.2, 2.2, def.bounds * 2, mat.concreteDark, def.coastalWaterX + 1.1, 0.3, 0, 0, { collide: true, tag: 'wall' });
+  }
+  if (def.runway) {
+    const rw = def.runway;
+    const rwSlab = addBox(rw.w, 0.14, rw.d, mat.asphalt, rw.x, 0.07, rw.z, 0, { ray: false, cast: false });
+    rwSlab.receiveShadow = true;
+    const paintMat = new THREE.MeshBasicMaterial({ color: 0xede6d5 });
+    for (let z = rw.z - rw.d / 2 + 12; z <= rw.z + rw.d / 2 - 12; z += 18) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 8.5), paintMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(rw.x, 0.15, z);
+      scene.add(line);
+    }
+  }
 
   /* ---------- Roads (visual slabs, no colliders) ---------- */
   for (const r of (def.roads || [])) {
@@ -250,22 +298,25 @@ KC.buildArenaMap = function (scene, def) {
   /* ---------- Perimeter blast walls ---------- */
   const b = def.bounds;
   const wallH = def.wallHeight || 3.4;
+  const perimeterMat = def.oceanDeck ? mat.metal : mat.concrete;
   if (def.perimeterGates && def.perimeterGates.length) {
     for (const gate of def.perimeterGates) {
       const gapAt = gate.gapAt || 0;
       if (gate.axis === 'z') {
-        addBox(b + gapAt, wallH, 1.2, mat.concrete, (-b + gapAt) / 2, wallH / 2, gate.coord, 0, { collide: true, tag: 'wall' });
-        addBox(b - gapAt, wallH, 1.2, mat.concrete, (gapAt + b) / 2, wallH / 2, gate.coord, 0, { collide: true, tag: 'wall' });
+        addBox(b + gapAt, wallH, 1.2, perimeterMat, (-b + gapAt) / 2, wallH / 2, gate.coord, 0, { collide: true, tag: 'wall' });
+        addBox(b - gapAt, wallH, 1.2, perimeterMat, (gapAt + b) / 2, wallH / 2, gate.coord, 0, { collide: true, tag: 'wall' });
       } else {
-        addBox(1.2, wallH, b + gapAt, mat.concrete, gate.coord, wallH / 2, (-b + gapAt) / 2, 0, { collide: true, tag: 'wall' });
-        addBox(1.2, wallH, b - gapAt, mat.concrete, gate.coord, wallH / 2, (gapAt + b) / 2, 0, { collide: true, tag: 'wall' });
+        addBox(1.2, wallH, b + gapAt, perimeterMat, gate.coord, wallH / 2, (-b + gapAt) / 2, 0, { collide: true, tag: 'wall' });
+        addBox(1.2, wallH, b - gapAt, perimeterMat, gate.coord, wallH / 2, (gapAt + b) / 2, 0, { collide: true, tag: 'wall' });
       }
     }
   } else {
-    addBox(b * 2, wallH, 1.2, mat.concrete, 0, wallH / 2, -b, 0, { collide: true, tag: 'wall' });
-    addBox(b * 2, wallH, 1.2, mat.concrete, 0, wallH / 2, b, 0, { collide: true, tag: 'wall' });
-    addBox(1.2, wallH, b * 2, mat.concrete, -b, wallH / 2, 0, 0, { collide: true, tag: 'wall' });
-    addBox(1.2, wallH, b * 2, mat.concrete, b, wallH / 2, 0, 0, { collide: true, tag: 'wall' });
+    addBox(b * 2, wallH, 1.2, perimeterMat, 0, wallH / 2, -b, 0, { collide: true, tag: 'wall' });
+    addBox(b * 2, wallH, 1.2, perimeterMat, 0, wallH / 2, b, 0, { collide: true, tag: 'wall' });
+    if (!Number.isFinite(def.coastalWaterX)) {
+      addBox(1.2, wallH, b * 2, perimeterMat, -b, wallH / 2, 0, 0, { collide: true, tag: 'wall' });
+    }
+    addBox(1.2, wallH, b * 2, perimeterMat, b, wallH / 2, 0, 0, { collide: true, tag: 'wall' });
   }
 
   /* ---------- Hollow buildings: 4 walls, doorway, roof, lit windows ---------- */
@@ -398,6 +449,73 @@ KC.buildArenaMap = function (scene, def) {
     addBox(br.alongZ ? 0.85 : (br.len || 5.2), 1.15, br.alongZ ? (br.len || 5.2) : 0.85, mat.concrete, br.x, 0.575, br.z, 0, { collide: true, tag: 'cover' });
   }
 
+  /* ---------- Helipads, Radomes, Silos, Server Towers, Trees & Craters ---------- */
+  const hPadPaint = new THREE.MeshBasicMaterial({ color: 0xe6a13b });
+  for (const hp of (def.helipads || [])) {
+    addBox(14, 0.18, 14, mat.concreteDark, hp.x, 0.09, hp.z, 0, { ray: false, cast: false });
+    addBox(1.1, 0.04, 6.4, hPadPaint, hp.x - 2.0, 0.2, hp.z, 0, { ray: false, cast: false });
+    addBox(1.1, 0.04, 6.4, hPadPaint, hp.x + 2.0, 0.2, hp.z, 0, { ray: false, cast: false });
+    addBox(4.0, 0.04, 1.1, hPadPaint, hp.x, 0.2, hp.z, 0, { ray: false, cast: false });
+    addGlowSprite(0xffb13b, hp.x - 6, 0.45, hp.z - 6, 1.8, 0.45, false);
+    addGlowSprite(0xffb13b, hp.x + 6, 0.45, hp.z + 6, 1.8, 0.45, false);
+  }
+  const radomeMat = new THREE.MeshStandardMaterial({ color: 0xe2e5e8, roughness: 0.65, flatShading: true });
+  for (const rd of (def.radomes || [])) {
+    const r = rd.r || 6.0;
+    addCylinder(r * 0.9, r * 1.05, 3.6, 8, mat.concrete, rd.x, 1.8, rd.z, { collide: true, tag: 'building' });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 7), radomeMat);
+    dome.position.set(rd.x, 3.6 + r * 0.65, rd.z);
+    dome.castShadow = true;
+    scene.add(dome);
+    city.rayMeshes.push(dome);
+    addGlowSprite(0xff4b4b, rd.x, 4.0 + r * 1.65, rd.z, 2.4, 0.65, false);
+  }
+  for (const sl of (def.silos || [])) {
+    const r = sl.r || 3.4;
+    const h = sl.h || 14;
+    addCylinder(r, r, h, 9, mat.metal, sl.x, h / 2, sl.z, { collide: true, tag: 'building' });
+    addCylinder(r * 0.4, r + 0.1, 2.0, 9, mat.rust, sl.x, h + 1.0, sl.z, { collide: false });
+  }
+  const serverGlowMat = new THREE.MeshBasicMaterial({ color: 0x38d8ff });
+  for (const st of (def.serverTowers || [])) {
+    const h = st.h || 13;
+    addBox(5.2, h, 5.2, mat.concreteDark, st.x, h / 2, st.z, 0, { collide: true, tag: 'building' });
+    addBox(5.4, h * 0.72, 0.35, serverGlowMat, st.x, h * 0.5, st.z - 2.55, 0, { ray: false, cast: false });
+    addBox(5.4, h * 0.72, 0.35, serverGlowMat, st.x, h * 0.5, st.z + 2.55, 0, { ray: false, cast: false });
+    addGlowSprite(0x38d8ff, st.x, h + 1.1, st.z, 3.6, 0.55, false);
+  }
+  const snowPineMat = new THREE.MeshStandardMaterial({ color: 0xcbd8df, roughness: 0.9, flatShading: true });
+  const darkPineMat = new THREE.MeshStandardMaterial({ color: 0x2a4530, roughness: 0.92, flatShading: true });
+  const palmMat = new THREE.MeshStandardMaterial({ color: 0x3b7832, roughness: 0.88, flatShading: true });
+  for (const tr of (def.trees || [])) {
+    const h = tr.h || 7.5;
+    addCylinder(0.28, 0.42, h * 0.55, 6, mat.wood, tr.x, h * 0.275, tr.z, { collide: true, tag: 'prop' });
+    if (tr.style === 'palm') {
+      for (let f = 0; f < 5; f++) {
+        const ang = (f / 5) * Math.PI * 2 + (tr.x % 2);
+        const frond = addBox(0.75, 0.18, 3.1, palmMat, tr.x + Math.cos(ang) * 1.4, h * 0.58, tr.z + Math.sin(ang) * 1.4, ang, { collide: false });
+        frond.rotation.x = 0.28;
+      }
+    } else {
+      const fMat = tr.style === 'snow_pine' ? snowPineMat : darkPineMat;
+      addCylinder(0.2, 2.2, 3.6, 6, fMat, tr.x, h * 0.52, tr.z, { collide: false });
+      addCylinder(0.1, 1.5, 2.8, 6, fMat, tr.x, h * 0.78, tr.z, { collide: false });
+    }
+  }
+  const ashMat = new THREE.MeshBasicMaterial({ color: 0x1b1918, side: THREE.DoubleSide });
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xc85522, side: THREE.DoubleSide });
+  for (const cr of (def.craters || [])) {
+    const r = cr.r || 4.2;
+    const outer = new THREE.Mesh(new THREE.CircleGeometry(r, 12), ashMat);
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.set(cr.x, 0.08, cr.z);
+    const inner = new THREE.Mesh(new THREE.CircleGeometry(r * 0.38, 10), emberMat);
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.set(cr.x, 0.09, cr.z);
+    scene.add(outer, inner);
+    addGlowSprite(0xff6b2b, cr.x, 0.65, cr.z, 2.4, 0.42, false);
+  }
+
   /* ---------- WW3 Electronic Warfare Relay Masts ---------- */
   city.ewRelayPos = (def.ewMasts && def.ewMasts.length) ? { x: def.ewMasts[0].x, z: def.ewMasts[0].z } : null;
   for (const m of (def.ewMasts || [])) {
@@ -520,9 +638,19 @@ KC.buildArenaMap = function (scene, def) {
   };
 
   /* ---------- Weapon attachment caches ---------- */
-  const attColors = { scope: 0x4a90d9, grip: 0x57e6c2, silencer: 0x9aa4b2, extmag: 0xffb13b };
+  const attColors = {
+    scope: 0x4a90d9,
+    grip: 0x57e6c2,
+    angled_grip: 0x67e8a8,
+    silencer: 0x9aa4b2,
+    muzzle_brake: 0xaab4c0,
+    heavy_barrel: 0x8ea4b8,
+    extmag: 0xffb13b,
+    laser: 0xff4b4b,
+    fmj: 0xe6a157
+  };
   for (const a of (def.attachments || [])) {
-    const col = attColors[a.type];
+    const col = attColors[a.type] || 0xffb13b;
     const crate = new THREE.Mesh(
       new THREE.BoxGeometry(0.7, 0.45, 0.5),
       new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.65, metalness: 0.45, roughness: 0.35, flatShading: true })
@@ -541,13 +669,14 @@ KC.buildArenaMap = function (scene, def) {
   /* ---------- Tactical map data (minimap + deploy map) ---------- */
   city.mapData = {
     mode: 'bf',
+    bgColor: def.minimapBg || '#182115',
     bounds: def.mmExtent || def.bounds,
-    /* No river on the arena maps: park the shoreline off-canvas */
-    riverMaxX: -1e6,
-    beachMaxX: -1e6,
+    /* Coastal theatres use their harbor cutoff; landlocked arenas park the shoreline off-canvas */
+    riverMaxX: Number.isFinite(def.coastalWaterX) ? def.coastalWaterX : -1e6,
+    beachMaxX: Number.isFinite(def.coastalWaterX) ? def.coastalWaterX + 10 : -1e6,
     lines: [],
     roads: (def.roads || []).map((r) => ({ x1: r.x1, z1: r.z1, x2: r.x2, z2: r.z2, w: r.w || 12 })),
-    runway: null,
+    runway: def.runway ? { ...def.runway } : null,
     blocks: [],
     structures: structures.map((s) => ({ x: s.x, z: s.z, w: s.w, d: s.d })),
     water: { minZ: -1e6, maxZ: -1e6 },
@@ -747,9 +876,410 @@ KC.buildArenaMap = function (scene, def) {
     spawn: { player: { x: -110, z: 128 }, enemy: { x: 112, z: -138 } }
   };
 
-  KC.ARENA_MAP_DEFS = { quarry, crossroads };
+  /* ---------- Act 1: North Sea Subsea Cable Raid (Close Quarters Ship Deck) ---------- */
+  const northSeaContainers = [];
+  for (let i = 0; i < 4; i++) {
+    northSeaContainers.push({ x: -20, z: -18 + i * 11, rot: 0, color: (i + 1) % 4 });
+    northSeaContainers.push({ x: 20, z: -18 + i * 11, rot: 0, color: (i + 2) % 4 });
+  }
+  northSeaContainers.push({ x: -38, z: 0, rot: Math.PI / 2, color: 0 });
+  northSeaContainers.push({ x: 38, z: 0, rot: Math.PI / 2, color: 1 });
+
+  const north_sea = {
+    id: 'north_sea',
+    name: 'NORTH SEA SPY SHIP',
+    tag: 'CLOSE QUARTERS',
+    blurb: 'Boarding deck · Infantry · 5 sectors',
+    seed: 5192,
+    size: 210,
+    bounds: 88,
+    limit: 96,
+    mmExtent: 96,
+    tickets: 95,
+    noVehicles: true,
+    hilliness: 0,
+    oceanDeck: true,
+    groundColor: 0x3b444f,
+    groundColorAlt: 0x2d3540,
+    minimapBg: '#101d28',
+    wallHeight: 3.2,
+    roads: [
+      { x1: 0, z1: -86, x2: 0, z2: 86, w: 12 },
+      { x1: -86, z1: 0, x2: 86, z2: 0, w: 10 }
+    ],
+    zones: [
+      { code: 'A', name: 'CABLE DECK', label: 'MIDSHIP', x: 0, z: 0, radius: 15 },
+      { code: 'B', name: 'BRIDGE HOUSE', label: 'PORT SUPERSTRUCTURE', x: -42, z: -32, radius: 14 },
+      { code: 'C', name: 'CARGO HOLD', label: 'STARBOARD BAY', x: 42, z: 28, radius: 14 },
+      { code: 'D', name: 'AFT HELIPAD', label: 'BLUEFOR BOARDING', x: 0, z: 68, owner: 'player', radius: 15, color: 0x4a90d9 },
+      { code: 'E', name: 'BOW FORECASTLE', label: 'OPFOR STAGING', x: 0, z: -70, owner: 'enemy', radius: 15, color: 0xd94a4a }
+    ],
+    buildings: [
+      { x: -42, z: -32, w: 28, d: 22, h: 11, style: 'metal', doors: ['east', 'south'], doorW: 6 },
+      { x: 42, z: 28, w: 28, d: 22, h: 9, style: 'metal', doors: ['west', 'north'], doorW: 7 },
+      { x: -44, z: 34, w: 22, d: 16, h: 7, style: 'concrete', doors: ['east', 'north'], doorW: 5 },
+      { x: 44, z: -36, w: 22, d: 16, h: 7, style: 'concrete', doors: ['west', 'south'], doorW: 5 }
+    ],
+    containers: northSeaContainers,
+    helipads: [{ x: 0, z: 68 }, { x: 0, z: -70 }],
+    sandbags: [
+      { x: 0, z: -22, len: 10 }, { x: 0, z: 22, len: 10 },
+      { x: -56, z: 0, len: 7, alongZ: true }, { x: 56, z: 0, len: 7, alongZ: true }
+    ],
+    barriers: [
+      { x: -12, z: -36, len: 5 }, { x: 12, z: 36, len: 5 },
+      { x: -24, z: 48, len: 5, alongZ: true }, { x: 24, z: -48, len: 5, alongZ: true }
+    ],
+    ewMasts: [
+      { x: -24, z: -48, color: 0xff4b4b },
+      { x: 24, z: 46, color: 0x38d8ff }
+    ],
+    flares: [
+      { x: -10, z: 70, color: 0x65b8ff }, { x: 10, z: 70, color: 0x65b8ff },
+      { x: -10, z: 0, color: 0xffb13b }, { x: 10, z: 0, color: 0xffb13b },
+      { x: -10, z: -72, color: 0xff5b5b }, { x: 10, z: -72, color: 0xff5b5b }
+    ],
+    crates: [
+      { x: -12, z: 12, stack: true }, { x: 12, z: -12 },
+      { x: -58, z: -14 }, { x: 58, z: 14, stack: true }
+    ],
+    barrels: [
+      { x: 28, z: -20 }, { x: -28, z: 20 }, { x: 58, z: -18 }, { x: -58, z: 18 }
+    ],
+    towers: [{ x: -68, z: -4 }, { x: 68, z: 4 }],
+    attachments: [
+      { x: -6, z: 24, type: 'laser' }, { x: 6, z: 24, type: 'angled_grip' },
+      { x: -36, z: -26, type: 'silencer' }, { x: 36, z: 22, type: 'extmag' },
+      { x: 0, z: -56, type: 'muzzle_brake' }, { x: 0, z: 54, type: 'grip' },
+      { x: -60, z: 10, type: 'fmj' }, { x: 60, z: -10, type: 'scope' }
+    ],
+    spawn: { player: { x: 0, z: 72 }, enemy: { x: 0, z: -74 } }
+  };
+
+  /* ---------- Act 1: Kharkiv Winter Front (Mid-Long Snow Armor Push) ---------- */
+  const kharkivTrees = [
+    { x: -158, z: -146, style: 'snow_pine', h: 8.5 }, { x: -172, z: -112, style: 'snow_pine', h: 7.5 },
+    { x: -168, z: 32, style: 'snow_pine', h: 8.0 }, { x: 162, z: 142, style: 'snow_pine', h: 9.0 },
+    { x: 174, z: 98, style: 'snow_pine', h: 7.2 }, { x: 168, z: -24, style: 'snow_pine', h: 8.4 },
+    { x: -34, z: -158, style: 'snow_pine', h: 7.8 }, { x: 38, z: 158, style: 'snow_pine', h: 8.2 }
+  ];
+
+  const kharkiv = {
+    id: 'kharkiv',
+    name: 'KHARKIV WINTER FRONT',
+    tag: 'WINTER ARMOR',
+    blurb: 'Snow trenches · Tanks · 5 sectors',
+    seed: 6701,
+    size: 460,
+    bounds: 196,
+    limit: 210,
+    mmExtent: 210,
+    tickets: 155,
+    noVehicles: false,
+    hilliness: 2.6,
+    groundColor: 0xc8d2dc,
+    groundColorAlt: 0x9aa8b6,
+    minimapBg: '#1d2630',
+    wallHeight: 2.8,
+    roads: [
+      { x1: -190, z1: 190, x2: 190, z2: -190, w: 16, gravel: true },
+      { x1: 0, z1: -190, x2: 0, z2: 190, w: 14, gravel: true }
+    ],
+    zones: [
+      { code: 'A', name: 'RAIL DEPOT', label: 'SNOW YARD', x: 0, z: 0, radius: 19 },
+      { code: 'B', name: 'FROZEN TRENCH', label: 'WEST RIDGE', x: -100, z: -86, radius: 16 },
+      { code: 'C', name: 'GRAIN SILOS', label: 'EAST WORKS', x: 100, z: 86, radius: 16 },
+      { code: 'D', name: 'SOUTH LINE', label: 'ALLIED FOB', x: -120, z: 138, owner: 'player', radius: 16, color: 0x4a90d9 },
+      { code: 'E', name: 'NORTH STAGING', label: 'OPFOR PUSH', x: 120, z: -138, owner: 'enemy', radius: 16, color: 0xd94a4a }
+    ],
+    buildings: [
+      { x: -32, z: -22, w: 26, d: 18, h: 9, style: 'brick', doors: ['south', 'east'], doorW: 6 },
+      { x: 34, z: 24, w: 26, d: 18, h: 10, style: 'brick', doors: ['north', 'west'], doorW: 6 },
+      { x: -100, z: -86, w: 28, d: 22, h: 8, style: 'concrete', doors: ['east', 'south'], doorW: 7 },
+      { x: 100, z: 86, w: 26, d: 22, h: 9, style: 'metal', doors: ['west', 'north'], doorW: 7 }
+    ],
+    silos: [
+      { x: 134, z: 72, r: 3.4, h: 15 }, { x: 134, z: 88, r: 3.4, h: 15 },
+      { x: 134, z: 104, r: 3.4, h: 15 }, { x: 150, z: 72, r: 3.2, h: 13 },
+      { x: 150, z: 88, r: 3.2, h: 13 }, { x: 150, z: 104, r: 3.2, h: 13 }
+    ],
+    trees: kharkivTrees,
+    containers: [
+      { x: -14, z: 10, rot: 0, color: 2 }, { x: 14, z: -10, rot: 0, color: 3 },
+      { x: -58, z: 42, rot: Math.PI / 2, color: 1 }, { x: 58, z: -42, rot: Math.PI / 2, color: 0 }
+    ],
+    sandbags: [
+      { x: -84, z: -64, len: 10 }, { x: -116, z: -64, len: 8 },
+      { x: 84, z: 64, len: 10 }, { x: 116, z: 64, len: 8 },
+      { x: -120, z: 114, len: 11 }, { x: 120, z: -114, len: 11 }
+    ],
+    barriers: [
+      { x: -16, z: -44, len: 6 }, { x: 16, z: 44, len: 6 },
+      { x: -56, z: -12, len: 6, alongZ: true }, { x: 56, z: 12, len: 6, alongZ: true }
+    ],
+    ewMasts: [
+      { x: -30, z: 54, color: 0xff4b4b },
+      { x: 30, z: -54, color: 0xffb13b }
+    ],
+    flares: [
+      { x: -110, z: 134, color: 0x65b8ff },
+      { x: 0, z: 14, color: 0xffb13b },
+      { x: 110, z: -134, color: 0xff5b5b }
+    ],
+    crates: [
+      { x: -22, z: -8, stack: true }, { x: 22, z: 8 },
+      { x: -124, z: 102, stack: true }, { x: 124, z: -102 }
+    ],
+    barrels: [
+      { x: -46, z: -26 }, { x: 46, z: 26 }, { x: -72, z: -86 }, { x: 72, z: 86 }
+    ],
+    towers: [{ x: -158, z: -18 }, { x: 158, z: 18 }, { x: -14, z: -150 }, { x: 14, z: 150 }],
+    attachments: [
+      { x: -6, z: 8, type: 'heavy_barrel' }, { x: 6, z: -8, type: 'fmj' },
+      { x: -94, z: -74, type: 'scope' }, { x: 94, z: 74, type: 'muzzle_brake' },
+      { x: -114, z: 124, type: 'extmag' }, { x: 114, z: -124, type: 'grip' },
+      { x: 28, z: -64, type: 'laser' }, { x: -28, z: 64, type: 'angled_grip' }
+    ],
+    parkedSpots: [
+      { x: -92, z: 156, heading: 0, color: 0x5c646c, style: 'tank' },
+      { x: -152, z: 120, heading: Math.PI / 2, color: 0x4c564c, style: 'humvee' },
+      { x: -84, z: 118, heading: Math.PI / 4, color: 0x687078, style: 'armored' },
+      { x: 92, z: -156, heading: Math.PI, color: 0x4d433e, style: 'tank' },
+      { x: 152, z: -120, heading: -Math.PI / 2, color: 0x454e42, style: 'armored' },
+      { x: 84, z: -118, heading: -Math.PI * 0.75, color: 0x525a50, style: 'humvee' },
+      { x: -62, z: -78, heading: Math.PI / 2, color: 0x646c74, style: 'humvee' },
+      { x: 62, z: 78, heading: -Math.PI / 2, color: 0x565c62, style: 'tank' }
+    ],
+    vehicleSpots: [],
+    spawn: { player: { x: -120, z: 138 }, enemy: { x: 120, z: -138 } }
+  };
+
+  /* ---------- Act 2: Guam Airfield Strike (Long Range Air + Armor Combined Arms) ---------- */
+  const guam = {
+    id: 'guam',
+    name: 'GUAM AIRFIELD STRIKE',
+    tag: 'AIRFIELD ASSAULT',
+    blurb: 'Jets, helis & armor · 5 sectors',
+    seed: 7829,
+    size: 540,
+    bounds: 230,
+    limit: 248,
+    mmExtent: 248,
+    tickets: 185,
+    noVehicles: false,
+    hilliness: 1.8,
+    groundColor: 0x3d5c32,
+    groundColorAlt: 0x4c6b3a,
+    minimapBg: '#152418',
+    wallHeight: 3.0,
+    runway: { x: 0, z: 0, w: 32, d: 340 },
+    roads: [
+      { x1: -210, z1: 0, x2: 210, z2: 0, w: 14 },
+      { x1: -140, z1: -160, x2: -140, z2: 160, w: 12 },
+      { x1: 140, z1: -160, x2: 140, z2: 160, w: 12 }
+    ],
+    zones: [
+      { code: 'A', name: 'MAIN RUNWAY', label: 'AIRSTRIP CENTRE', x: 0, z: 0, radius: 20 },
+      { code: 'B', name: 'HANGAR ROW', label: 'WEST APRON', x: -118, z: -50, radius: 17 },
+      { code: 'C', name: 'RADAR DOME', label: 'EAST RIDGE', x: 124, z: 52, radius: 17 },
+      { code: 'D', name: 'SOUTH APRON', label: 'COALITION FOB', x: -138, z: 156, owner: 'player', radius: 17, color: 0x4a90d9 },
+      { code: 'E', name: 'NORTH BEACHHEAD', label: 'OPFOR LANDING', x: 138, z: -156, owner: 'enemy', radius: 17, color: 0xd94a4a }
+    ],
+    buildings: [
+      { x: -118, z: -50, w: 36, d: 28, h: 12, style: 'metal', doors: ['east', 'south'], doorW: 12 },
+      { x: -168, z: -48, w: 22, d: 20, h: 9, style: 'metal', doors: ['east'], doorW: 8 },
+      { x: 124, z: 20, w: 24, d: 18, h: 9, style: 'concrete', doors: ['west', 'south'], doorW: 6 },
+      { x: 170, z: -30, w: 22, d: 18, h: 8, style: 'concrete', doors: ['west'], doorW: 6 }
+    ],
+    helipads: [
+      { x: -72, z: 152 },
+      { x: 72, z: -152 }
+    ],
+    radomes: [
+      { x: 124, z: 92, r: 6.5 },
+      { x: 160, z: 68, r: 5.2 }
+    ],
+    trees: [
+      { x: -194, z: -160, style: 'palm', h: 9.0 }, { x: -200, z: 100, style: 'palm', h: 8.4 },
+      { x: 196, z: 168, style: 'palm', h: 8.8 }, { x: 198, z: -90, style: 'palm', h: 9.2 },
+      { x: -50, z: -188, style: 'palm', h: 8.2 }, { x: 52, z: 188, style: 'palm', h: 8.5 }
+    ],
+    craters: [
+      { x: -34, z: -42, r: 4.5 }, { x: 36, z: 46, r: 4.2 }, { x: 42, z: -92, r: 5.0 }
+    ],
+    containers: [
+      { x: -54, z: 24, rot: 0, color: 1 }, { x: 54, z: -24, rot: 0, color: 0 },
+      { x: -90, z: -92, rot: Math.PI / 2, color: 2 }, { x: 92, z: 96, rot: Math.PI / 2, color: 3 }
+    ],
+    sandbags: [
+      { x: -28, z: 0, len: 10, alongZ: true }, { x: 28, z: 0, len: 10, alongZ: true },
+      { x: -118, z: -26, len: 10 }, { x: 124, z: 74, len: 9 },
+      { x: -138, z: 132, len: 11 }, { x: 138, z: -132, len: 11 }
+    ],
+    barriers: [
+      { x: -48, z: -64, len: 6 }, { x: 48, z: 64, len: 6 },
+      { x: -62, z: 102, len: 6, alongZ: true }, { x: 62, z: -102, len: 6, alongZ: true }
+    ],
+    ewMasts: [
+      { x: 44, z: -62, color: 0xff4b4b },
+      { x: -44, z: 62, color: 0x38d8ff }
+    ],
+    flares: [
+      { x: -128, z: 152, color: 0x65b8ff },
+      { x: 20, z: 12, color: 0xffb13b },
+      { x: 128, z: -152, color: 0xff5b5b }
+    ],
+    crates: [
+      { x: -40, z: 12, stack: true }, { x: 40, z: -12 },
+      { x: -108, z: -20 }, { x: 108, z: 36, stack: true }
+    ],
+    barrels: [
+      { x: -92, z: -40 }, { x: 94, z: 42 }, { x: -44, z: 118 }, { x: 44, z: -118 }
+    ],
+    towers: [{ x: -190, z: 12 }, { x: 190, z: -12 }, { x: -58, z: -196 }, { x: 58, z: 196 }],
+    attachments: [
+      { x: 22, z: 10, type: 'scope' }, { x: -22, z: -10, type: 'heavy_barrel' },
+      { x: -108, z: -34, type: 'extmag' }, { x: 112, z: 44, type: 'fmj' },
+      { x: -130, z: 142, type: 'grip' }, { x: 130, z: -142, type: 'muzzle_brake' },
+      { x: -56, z: 138, type: 'laser' }, { x: 56, z: -138, type: 'angled_grip' }
+    ],
+    parkedSpots: [
+      { x: -104, z: 182, heading: 0, color: 0x4e5b42, style: 'tank' },
+      { x: -172, z: 142, heading: Math.PI / 2, color: 0x3f4e3c, style: 'humvee' },
+      { x: -110, z: 122, heading: Math.PI / 4, color: 0x5c644e, style: 'armored' },
+      { x: 104, z: -182, heading: Math.PI, color: 0x4c3734, style: 'tank' },
+      { x: 172, z: -142, heading: -Math.PI / 2, color: 0x3e4438, style: 'humvee' },
+      { x: 110, z: -122, heading: -Math.PI * 0.75, color: 0x54463c, style: 'armored' },
+      { x: -80, z: -22, heading: Math.PI / 2, color: 0x5e624c, style: 'humvee' },
+      { x: 80, z: 22, heading: -Math.PI / 2, color: 0x505644, style: 'tank' }
+    ],
+    vehicleSpots: [
+      { x: -72, z: 152, heading: 0, type: 'heli', color: 0x3b4d38 },
+      { x: 72, z: -152, heading: Math.PI, type: 'heli', color: 0x4a3532 },
+      { x: 0, z: 128, heading: 0, type: 'plane', color: 0x5c6874 },
+      { x: 0, z: -128, heading: Math.PI, type: 'plane', color: 0x62443e }
+    ],
+    spawn: { player: { x: -138, z: 156 }, enemy: { x: 138, z: -156 } }
+  };
+
+  /* ---------- Act 3: Blackout Server Citadel (Amphibious Boats, Helis & Armor) ---------- */
+  const yellow_sea = {
+    id: 'yellow_sea',
+    name: 'BLACKOUT SERVER CITADEL',
+    tag: 'AMPHIBIOUS RAID',
+    blurb: 'Boats, helis & cyber core · 5 sectors',
+    seed: 9104,
+    size: 560,
+    bounds: 240,
+    limit: 256,
+    mmExtent: 256,
+    tickets: 190,
+    noVehicles: false,
+    hilliness: 1.5,
+    coastalWaterX: -162,
+    groundColor: 0x444c54,
+    groundColorAlt: 0x363e46,
+    minimapBg: '#141c24',
+    wallHeight: 3.2,
+    roads: [
+      { x1: -146, z1: 0, x2: 220, z2: 0, w: 16 },
+      { x1: 20, z1: -210, x2: 20, z2: 210, w: 16 },
+      { x1: -136, z1: -170, x2: -136, z2: 170, w: 12 }
+    ],
+    zones: [
+      { code: 'A', name: 'BLACKOUT CORE', label: 'SERVER CITADEL', x: 20, z: 0, radius: 19 },
+      { code: 'B', name: 'HARBOR PIER', label: 'WEST QUAY', x: -124, z: 0, radius: 17 },
+      { code: 'C', name: 'COOLING PLANT', label: 'EAST REACTOR', x: 130, z: 0, radius: 17 },
+      { code: 'D', name: 'SOUTH PIERHEAD', label: 'ALLIED BEACHHEAD', x: 126, z: 162, owner: 'player', radius: 17, color: 0x4a90d9 },
+      { code: 'E', name: 'NORTH COMMAND', label: 'OPFOR CITADEL', x: 126, z: -162, owner: 'enemy', radius: 17, color: 0xd94a4a }
+    ],
+    buildings: [
+      { x: 130, z: 0, w: 30, d: 28, h: 12, style: 'concrete', doors: ['west', 'north', 'south'], doorW: 8 },
+      { x: -110, z: -48, w: 22, d: 20, h: 9, style: 'metal', doors: ['east', 'south'], doorW: 7 },
+      { x: -110, z: 48, w: 22, d: 20, h: 9, style: 'metal', doors: ['east', 'north'], doorW: 7 },
+      { x: 176, z: -56, w: 22, d: 18, h: 8, style: 'concrete', doors: ['west'], doorW: 6 },
+      { x: 176, z: 56, w: 22, d: 18, h: 8, style: 'concrete', doors: ['west'], doorW: 6 }
+    ],
+    serverTowers: [
+      { x: -6, z: -26, h: 14 },
+      { x: 46, z: -26, h: 14 },
+      { x: -6, z: 26, h: 14 },
+      { x: 46, z: 26, h: 14 }
+    ],
+    helipads: [
+      { x: -70, z: 146 },
+      { x: -70, z: -146 }
+    ],
+    containers: [
+      { x: -142, z: -30, rot: 0, color: 0 }, { x: -142, z: 30, rot: 0, color: 1 },
+      { x: -40, z: -64, rot: Math.PI / 2, color: 2 }, { x: -40, z: 64, rot: Math.PI / 2, color: 3 },
+      { x: 78, z: -44, rot: 0, color: 1 }, { x: 78, z: 44, rot: 0, color: 0 }
+    ],
+    sandbags: [
+      { x: 0, z: 0, len: 10, alongZ: true }, { x: 40, z: 0, len: 10, alongZ: true },
+      { x: -102, z: 0, len: 9, alongZ: true }, { x: 104, z: 0, len: 9, alongZ: true },
+      { x: 126, z: 136, len: 11 }, { x: 126, z: -136, len: 11 }
+    ],
+    barriers: [
+      { x: 20, z: -56, len: 6 }, { x: 20, z: 56, len: 6 },
+      { x: -56, z: 14, len: 6, alongZ: true }, { x: 72, z: -14, len: 6, alongZ: true }
+    ],
+    ewMasts: [
+      { x: 20, z: -46, color: 0xff4b4b },
+      { x: 20, z: 46, color: 0x38d8ff }
+    ],
+    flares: [
+      { x: 116, z: 158, color: 0x65b8ff },
+      { x: -136, z: 14, color: 0xffb13b },
+      { x: 116, z: -158, color: 0xff5b5b }
+    ],
+    crates: [
+      { x: -24, z: 8, stack: true }, { x: 64, z: -8 },
+      { x: -94, z: -16 }, { x: -94, z: 16, stack: true }
+    ],
+    barrels: [
+      { x: -128, z: -20 }, { x: -128, z: 20 }, { x: 96, z: 28 }, { x: 96, z: -28 }
+    ],
+    towers: [{ x: -144, z: 110 }, { x: -144, z: -110 }, { x: 196, z: 0 }, { x: -10, z: 192 }],
+    attachments: [
+      { x: 12, z: 8, type: 'fmj' }, { x: 28, z: -8, type: 'heavy_barrel' },
+      { x: -116, z: 10, type: 'silencer' }, { x: 116, z: -10, type: 'scope' },
+      { x: 118, z: 148, type: 'extmag' }, { x: 118, z: -148, type: 'muzzle_brake' },
+      { x: -64, z: 128, type: 'laser' }, { x: -64, z: -128, type: 'angled_grip' }
+    ],
+    parkedSpots: [
+      { x: 88, z: 184, heading: 0, color: 0x4b5748, style: 'tank' },
+      { x: 162, z: 146, heading: Math.PI / 2, color: 0x3f4944, style: 'armored' },
+      { x: 88, z: 136, heading: Math.PI / 4, color: 0x545d50, style: 'humvee' },
+      { x: 88, z: -184, heading: Math.PI, color: 0x4c3633, style: 'tank' },
+      { x: 162, z: -146, heading: -Math.PI / 2, color: 0x433532, style: 'armored' },
+      { x: 88, z: -136, heading: -Math.PI * 0.75, color: 0x52413a, style: 'humvee' },
+      { x: -114, z: 76, heading: 0, color: 0x5a6156, style: 'humvee' },
+      { x: -114, z: -76, heading: Math.PI, color: 0x523a35, style: 'tank' }
+    ],
+    vehicleSpots: [
+      { x: -198, z: 112, heading: 0, type: 'boat', color: 0x3b4d5a },
+      { x: -198, z: -112, heading: Math.PI, type: 'boat', color: 0x4c3737 },
+      { x: -70, z: 146, heading: 0, type: 'heli', color: 0x3b4d38 },
+      { x: -70, z: -146, heading: Math.PI, type: 'heli', color: 0x4c3633 }
+    ],
+    spawn: { player: { x: 126, z: 162 }, enemy: { x: 126, z: -162 } }
+  };
+
+  KC.ARENA_MAP_DEFS = { north_sea, quarry, crossroads, kharkiv, guam, yellow_sea };
 
   KC.BF_MAPS = [
+    {
+      id: 'north_sea',
+      name: north_sea.name,
+      tag: north_sea.tag,
+      blurb: north_sea.blurb,
+      vehicles: false,
+      tickets: north_sea.tickets,
+      limit: north_sea.limit,
+      mmExtent: north_sea.mmExtent,
+      build: (scene) => KC.buildArenaMap(scene, north_sea)
+    },
     {
       id: 'quarry',
       name: quarry.name,
@@ -771,6 +1301,39 @@ KC.buildArenaMap = function (scene, def) {
       limit: crossroads.limit,
       mmExtent: crossroads.mmExtent,
       build: (scene) => KC.buildArenaMap(scene, crossroads)
+    },
+    {
+      id: 'kharkiv',
+      name: kharkiv.name,
+      tag: kharkiv.tag,
+      blurb: kharkiv.blurb,
+      vehicles: true,
+      tickets: kharkiv.tickets,
+      limit: kharkiv.limit,
+      mmExtent: kharkiv.mmExtent,
+      build: (scene) => KC.buildArenaMap(scene, kharkiv)
+    },
+    {
+      id: 'guam',
+      name: guam.name,
+      tag: guam.tag,
+      blurb: guam.blurb,
+      vehicles: true,
+      tickets: guam.tickets,
+      limit: guam.limit,
+      mmExtent: guam.mmExtent,
+      build: (scene) => KC.buildArenaMap(scene, guam)
+    },
+    {
+      id: 'yellow_sea',
+      name: yellow_sea.name,
+      tag: yellow_sea.tag,
+      blurb: yellow_sea.blurb,
+      vehicles: true,
+      tickets: yellow_sea.tickets,
+      limit: yellow_sea.limit,
+      mmExtent: yellow_sea.mmExtent,
+      build: (scene) => KC.buildArenaMap(scene, yellow_sea)
     },
     {
       id: 'heartland',

@@ -43,8 +43,8 @@ function fakeScene() {
   };
 }
 
-test('the registry exposes three selectable theatres with unique ids', () => {
-  assert.equal(KC.BF_MAPS.length, 3);
+test('the registry exposes seven selectable theatres with unique ids and ascending scale', () => {
+  assert.equal(KC.BF_MAPS.length, 7);
   const ids = KC.BF_MAPS.map((m) => m.id);
   assert.deepEqual(ids.join(','), Array.from(new Set(ids)).join(','));
   for (const map of KC.BF_MAPS) {
@@ -55,10 +55,12 @@ test('the registry exposes three selectable theatres with unique ids', () => {
   }
   assert.equal(KC.getBfMap('no-such-map').id, KC.DEFAULT_BF_MAP);
   const sizes = KC.BF_MAPS.map((m) => m.mmExtent);
-  assert.ok(sizes[0] < sizes[1] && sizes[1] < sizes[2], 'maps must grow close → mid → full scale');
+  for (let i = 1; i < sizes.length; i++) {
+    assert.ok(sizes[i - 1] < sizes[i], `expected ascending sizes at index ${i}: ${sizes.join(' < ')}`);
+  }
 });
 
-for (const id of ['quarry', 'crossroads']) {
+for (const id of ['north_sea', 'quarry', 'crossroads', 'kharkiv', 'guam', 'yellow_sea']) {
   test(id + ' builds a playable theatre', () => {
     const map = KC.getBfMap(id);
     const scene = fakeScene();
@@ -96,30 +98,100 @@ for (const id of ['quarry', 'crossroads']) {
     assert.ok(city.mapData.structures.length > 0);
     assert.ok(city.mapData.roads.length > 0);
     assert.ok(city.mapData.districts.length === city.zones.length);
+    assert.ok(city.ewRelayPos && Number.isFinite(city.ewRelayPos.x), id + ' needs an EW relay mast');
 
     /* Attachment caches are reachable pickups */
     assert.ok(city.attachmentPickups.length >= 4);
   });
 }
 
-test('close quarters theatre has no vehicles at all', () => {
-  const quarry = KC.getBfMap('quarry');
-  const city = quarry.build(fakeScene());
-  assert.equal(city.noVehicles, true);
-  assert.equal(quarry.vehicles, false);
-  assert.equal(city.parkedSpots.length, 0);
-  assert.equal(city.vehicleSpots.length, 0);
+test('close quarters theatres (north_sea & quarry) have no vehicles at all', () => {
+  for (const id of ['north_sea', 'quarry']) {
+    const map = KC.getBfMap(id);
+    const city = map.build(fakeScene());
+    assert.equal(city.noVehicles, true);
+    assert.equal(map.vehicles, false);
+    assert.equal(city.parkedSpots.length, 0);
+    assert.equal(city.vehicleSpots.length, 0);
+  }
 });
 
-test('mid range theatre fields ground vehicles but no air or boats', () => {
-  const crossroads = KC.getBfMap('crossroads');
-  const city = crossroads.build(fakeScene());
-  assert.equal(city.noVehicles, false);
-  assert.ok(city.parkedSpots.length >= 4, 'needs drivable armour');
-  assert.equal(city.vehicleSpots.length, 0, 'no helis/planes/boats on a landlocked town');
+test('mid range and winter armor theatres field clear ground vehicles with no air/boats', () => {
+  for (const id of ['crossroads', 'kharkiv']) {
+    const map = KC.getBfMap(id);
+    const city = map.build(fakeScene());
+    assert.equal(city.noVehicles, false);
+    assert.ok(city.parkedSpots.length >= 6, id + ' needs drivable armour');
+    assert.equal(city.vehicleSpots.length, 0, id + ' has no helis/planes/boats');
+    for (const spot of city.parkedSpots) {
+      assert.ok(!city.colliders.some((c) => spot.x > c.minX - 1 && spot.x < c.maxX + 1 && spot.z > c.minZ - 1 && spot.z < c.maxZ + 1),
+        id + ' parked vehicle ' + spot.x + ',' + spot.z + ' overlaps a collider');
+    }
+  }
+});
+
+test('guam airfield provides runway, armor, helicopters and jets clear of colliders', () => {
+  const guam = KC.getBfMap('guam');
+  const city = guam.build(fakeScene());
+  assert.ok(city.mapData.runway && city.mapData.runway.w >= 28 && city.mapData.runway.d >= 300);
+  assert.ok(city.parkedSpots.length >= 6);
+  const types = new Set(city.vehicleSpots.map(v => v.type));
+  assert.equal(types.has('heli'), true);
+  assert.equal(types.has('plane'), true);
+  for (const spot of [...city.parkedSpots, ...city.vehicleSpots]) {
+    assert.ok(!city.colliders.some((c) => spot.x > c.minX - 1.5 && spot.x < c.maxX + 1.5 && spot.z > c.minZ - 1.5 && spot.z < c.maxZ + 1.5),
+      'guam vehicle ' + spot.x + ',' + spot.z + ' overlaps a collider');
+  }
+});
+
+test('yellow sea cyber citadel splits coastal water, patrol boats, helicopters and land armor cleanly', () => {
+  const ys = KC.getBfMap('yellow_sea');
+  const city = ys.build(fakeScene());
+  const shore = city.mapData.riverMaxX;
+  assert.ok(Number.isFinite(shore) && shore < -100 && shore > -220);
+  assert.ok(city.parkedSpots.length >= 6);
   for (const spot of city.parkedSpots) {
-    assert.ok(!city.colliders.some((c) => spot.x > c.minX - 1 && spot.x < c.maxX + 1 && spot.z > c.minZ - 1 && spot.z < c.maxZ + 1),
-      'parked vehicle ' + spot.x + ',' + spot.z + ' overlaps a collider');
+    assert.ok(spot.x > shore + 12, 'land vehicle should stay on dry shore: ' + spot.x);
+    assert.ok(!city.colliders.some((c) => spot.x > c.minX - 1.5 && spot.x < c.maxX + 1.5 && spot.z > c.minZ - 1.5 && spot.z < c.maxZ + 1.5),
+      'yellow_sea parked vehicle ' + spot.x + ',' + spot.z + ' overlaps a collider');
+  }
+  const boats = city.vehicleSpots.filter(v => v.type === 'boat');
+  const helis = city.vehicleSpots.filter(v => v.type === 'heli');
+  assert.ok(boats.length >= 2 && helis.length >= 2);
+  for (const b of boats) {
+    assert.ok(b.x < shore - 8, 'boat must spawn in open water west of seawall');
+    assert.ok(!city.colliders.some((c) => b.x > c.minX - 2 && b.x < c.maxX + 2 && b.z > c.minZ - 2 && b.z < c.maxZ + 2),
+      'yellow_sea boat ' + b.x + ',' + b.z + ' overlaps a collider');
+  }
+});
+
+test('all vehicle spots on crossroads, kharkiv, guam, and yellow_sea pass engine spawn clearance checks', () => {
+  const gameSource = fs.readFileSync(path.join(__dirname, '../js/game.js'), 'utf8');
+  const spawnStart = gameSource.indexOf('function vehicleSpawnFootprint(');
+  const spawnEnd = gameSource.indexOf('/* ===', spawnStart);
+  const spawnCode = gameSource.slice(spawnStart, gameSource.indexOf('function spawnCars()', spawnStart));
+
+  for (const id of ['crossroads', 'kharkiv', 'guam', 'yellow_sea']) {
+    const map = KC.getBfMap(id);
+    const city = map.build(fakeScene());
+    const ctx = {
+      KC: { WORLD_LIMIT: map.limit },
+      city,
+      groundHeightAt: () => 0,
+      cars: [],
+      helis: [],
+      planes: [],
+      boats: []
+    };
+    vm.createContext(ctx);
+    vm.runInContext(spawnCode, ctx);
+    for (const spot of [...city.parkedSpots, ...city.vehicleSpots]) {
+      const safe = ctx.findVehicleSpawn(spot);
+      assert.ok(safe, `${id} vehicle spot (${spot.x}, ${spot.z}, ${spot.type || spot.style}) found no clear spawn`);
+      if (id !== 'crossroads') {
+        assert.equal(ctx.vehicleSpawnCanMove(spot), true, `${id} exact spot (${spot.x}, ${spot.z}, ${spot.type || spot.style}) failed direct clearance`);
+      }
+    }
   }
 });
 

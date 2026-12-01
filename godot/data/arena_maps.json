@@ -1,0 +1,3124 @@
+{
+  "defs": {
+    "north_sea": {
+      "id": "north_sea",
+      "name": "NORTH SEA SPY SHIP",
+      "tag": "CLOSE QUARTERS",
+      "blurb": "Boarding deck · Infantry · 5 sectors",
+      "seed": 5192,
+      "size": 210,
+      "bounds": 88,
+      "limit": 96,
+      "mmExtent": 96,
+      "tickets": 95,
+      "noVehicles": true,
+      "hilliness": 0,
+      "oceanDeck": true,
+      "groundColor": 3884111,
+      "groundColorAlt": 2962752,
+      "minimapBg": "#101d28",
+      "wallHeight": 3.2,
+      "roads": [
+        {
+          "x1": 0,
+          "z1": -86,
+          "x2": 0,
+          "z2": 86,
+          "w": 12
+        },
+        {
+          "x1": -86,
+          "z1": 0,
+          "x2": 86,
+          "z2": 0,
+          "w": 10
+        }
+      ],
+      "zones": [
+        {
+          "code": "A",
+          "name": "CABLE DECK",
+          "label": "MIDSHIP",
+          "x": 0,
+          "z": 0,
+          "radius": 15
+        },
+        {
+          "code": "B",
+          "name": "BRIDGE HOUSE",
+          "label": "PORT SUPERSTRUCTURE",
+          "x": -42,
+          "z": -32,
+          "radius": 14
+        },
+        {
+          "code": "C",
+          "name": "CARGO HOLD",
+          "label": "STARBOARD BAY",
+          "x": 42,
+          "z": 28,
+          "radius": 14
+        },
+        {
+          "code": "D",
+          "name": "AFT HELIPAD",
+          "label": "BLUEFOR BOARDING",
+          "x": 0,
+          "z": 68,
+          "owner": "player",
+          "radius": 15,
+          "color": 4886745
+        },
+        {
+          "code": "E",
+          "name": "BOW FORECASTLE",
+          "label": "OPFOR STAGING",
+          "x": 0,
+          "z": -70,
+          "owner": "enemy",
+          "radius": 15,
+          "color": 14240330
+        }
+      ],
+      "buildings": [
+        {
+          "x": -42,
+          "z": -32,
+          "w": 28,
+          "d": 22,
+          "h": 11,
+          "style": "metal",
+          "doors": [
+            "east",
+            "south"
+          ],
+          "doorW": 6
+        },
+        {
+          "x": 42,
+          "z": 28,
+          "w": 28,
+          "d": 22,
+          "h": 9,
+          "style": "metal",
+          "doors": [
+            "west",
+            "north"
+          ],
+          "doorW": 7
+        },
+        {
+          "x": -44,
+          "z": 34,
+          "w": 22,
+          "d": 16,
+          "h": 7,
+          "style": "concrete",
+          "doors": [
+            "east",
+            "north"
+          ],
+          "doorW": 5
+        },
+        {
+          "x": 44,
+          "z": -36,
+          "w": 22,
+          "d": 16,
+          "h": 7,
+          "style": "concrete",
+          "doors": [
+            "west",
+            "south"
+          ],
+          "doorW": 5
+        }
+      ],
+      "containers": [
+        {
+          "x": -20,
+          "z": -18,
+          "rot": 0,
+          "color": 1
+        },
+        {
+          "x": 20,
+          "z": -18,
+          "rot": 0,
+          "color": 2
+        },
+        {
+          "x": -20,
+          "z": -7,
+          "rot": 0,
+          "color": 2
+        },
+        {
+          "x": 20,
+          "z": -7,
+          "rot": 0,
+          "color": 3
+        },
+        {
+          "x": -20,
+          "z": 4,
+          "rot": 0,
+          "color": 3
+        },
+        {
+          "x": 20,
+          "z": 4,
+          "rot": 0,
+          "color": 0
+        },
+        {
+          "x": -20,
+          "z": 15,
+          "rot": 0,
+          "color": 0
+        },
+        {
+          "x": 20,
+          "z": 15,
+          "rot": 0,
+          "color": 1
+        },
+        {
+          "x": -38,
+          "z": 0,
+          "rot": 1.5707963267948966,
+          "color": 0
+        },
+        {
+          "x": 38,
+          "z": 0,
+          "rot": 1.5707963267948966,
+          "color": 1
+        }
+      ],
+      "helipads": [
+        {
+          "x": 0,
+          "z": 68
+        },
+        {
+          "x": 0,
+          "z": -70
+        }
+      ],
+      "sandbags": [
+        {
+          "x": 0,
+          "z": -22,
+          "len": 10
+        },
+        {
+          "x": 0,
+          "z": 22,
+          "len": 10
+        },
+        {
+          "x": -56,
+          "z": 0,
+          "len": 7,
+          "alongZ": true
+        },
+        {
+          "x": 56,
+          "z": 0,
+          "len": 7,
+          "alongZ": true
+        }
+      ],
+      "barriers": [
+        {
+          "x": -12,
+          "z": -36,
+          "len": 5
+        },
+        {
+          "x": 12,
+          "z": 36,
+          "len": 5
+        },
+        {
+          "x": -24,
+          "z": 48,
+          "len": 5,
+          "alongZ": true
+        },
+        {
+          "x": 24,
+          "z": -48,
+          "len": 5,
+          "alongZ": true
+        }
+      ],
+      "ewMasts": [
+        {
+          "x": -24,
+          "z": -48,
+          "color": 16730955
+        },
+        {
+          "x": 24,
+          "z": 46,
+          "color": 3725567
+        }
+      ],
+      "flares": [
+        {
+          "x": -10,
+          "z": 70,
+          "color": 6666495
+        },
+        {
+          "x": 10,
+          "z": 70,
+          "color": 6666495
+        },
+        {
+          "x": -10,
+          "z": 0,
+          "color": 16757051
+        },
+        {
+          "x": 10,
+          "z": 0,
+          "color": 16757051
+        },
+        {
+          "x": -10,
+          "z": -72,
+          "color": 16735067
+        },
+        {
+          "x": 10,
+          "z": -72,
+          "color": 16735067
+        }
+      ],
+      "crates": [
+        {
+          "x": -12,
+          "z": 12,
+          "stack": true
+        },
+        {
+          "x": 12,
+          "z": -12
+        },
+        {
+          "x": -58,
+          "z": -14
+        },
+        {
+          "x": 58,
+          "z": 14,
+          "stack": true
+        }
+      ],
+      "barrels": [
+        {
+          "x": 28,
+          "z": -20
+        },
+        {
+          "x": -28,
+          "z": 20
+        },
+        {
+          "x": 58,
+          "z": -18
+        },
+        {
+          "x": -58,
+          "z": 18
+        }
+      ],
+      "towers": [
+        {
+          "x": -68,
+          "z": -4
+        },
+        {
+          "x": 68,
+          "z": 4
+        }
+      ],
+      "attachments": [
+        {
+          "x": -6,
+          "z": 24,
+          "type": "laser"
+        },
+        {
+          "x": 6,
+          "z": 24,
+          "type": "angled_grip"
+        },
+        {
+          "x": -36,
+          "z": -26,
+          "type": "silencer"
+        },
+        {
+          "x": 36,
+          "z": 22,
+          "type": "extmag"
+        },
+        {
+          "x": 0,
+          "z": -56,
+          "type": "muzzle_brake"
+        },
+        {
+          "x": 0,
+          "z": 54,
+          "type": "grip"
+        },
+        {
+          "x": -60,
+          "z": 10,
+          "type": "fmj"
+        },
+        {
+          "x": 60,
+          "z": -10,
+          "type": "scope"
+        }
+      ],
+      "spawn": {
+        "player": {
+          "x": 0,
+          "z": 72
+        },
+        "enemy": {
+          "x": 0,
+          "z": -74
+        }
+      }
+    },
+    "quarry": {
+      "id": "quarry",
+      "name": "CINDER QUARRY",
+      "tag": "CLOSE QUARTERS",
+      "blurb": "No vehicles · 5 sectors",
+      "seed": 4417,
+      "size": 220,
+      "bounds": 96,
+      "limit": 104,
+      "mmExtent": 104,
+      "tickets": 90,
+      "noVehicles": true,
+      "hilliness": 0,
+      "groundColor": 4868924,
+      "groundColorAlt": 3882032,
+      "wallHeight": 4.4,
+      "roads": [
+        {
+          "x1": 0,
+          "z1": -96,
+          "x2": 0,
+          "z2": 96,
+          "w": 13,
+          "gravel": true
+        },
+        {
+          "x1": -96,
+          "z1": 8,
+          "x2": 96,
+          "z2": 8,
+          "w": 11,
+          "gravel": true
+        }
+      ],
+      "zones": [
+        {
+          "code": "A",
+          "name": "BLAST YARD",
+          "label": "CENTRE",
+          "x": 0,
+          "z": 4,
+          "radius": 17
+        },
+        {
+          "code": "B",
+          "name": "MILL HALL",
+          "label": "WEST WORKS",
+          "x": -52,
+          "z": -40,
+          "radius": 15
+        },
+        {
+          "code": "C",
+          "name": "OFFICE BLOCK",
+          "label": "EAST WORKS",
+          "x": 54,
+          "z": -42,
+          "radius": 15
+        },
+        {
+          "code": "D",
+          "name": "SOUTH YARD",
+          "label": "BLUEFOR FOB",
+          "x": 0,
+          "z": 72,
+          "owner": "player",
+          "radius": 15,
+          "color": 4886745
+        },
+        {
+          "code": "E",
+          "name": "RIDGE CAMP",
+          "label": "OPFOR STAGING",
+          "x": 0,
+          "z": -78,
+          "owner": "enemy",
+          "radius": 15,
+          "color": 14240330
+        }
+      ],
+      "buildings": [
+        {
+          "x": -52,
+          "z": -40,
+          "w": 44,
+          "d": 30,
+          "h": 11,
+          "style": "metal",
+          "doors": [
+            "south",
+            "east"
+          ],
+          "doorW": 9
+        },
+        {
+          "x": 54,
+          "z": -42,
+          "w": 26,
+          "d": 22,
+          "h": 13,
+          "style": "concrete",
+          "doors": [
+            "west",
+            "south"
+          ],
+          "doorW": 5
+        },
+        {
+          "x": 58,
+          "z": 44,
+          "w": 24,
+          "d": 18,
+          "h": 8,
+          "style": "brick",
+          "doors": [
+            "north",
+            "west"
+          ],
+          "doorW": 5
+        },
+        {
+          "x": -60,
+          "z": 46,
+          "w": 26,
+          "d": 20,
+          "h": 7,
+          "style": "metal",
+          "doors": [
+            "east",
+            "north"
+          ],
+          "doorW": 7
+        },
+        {
+          "x": -14,
+          "z": -64,
+          "w": 18,
+          "d": 14,
+          "h": 6,
+          "style": "concrete",
+          "doors": [
+            "south",
+            "east"
+          ],
+          "doorW": 4
+        },
+        {
+          "x": 18,
+          "z": 40,
+          "w": 16,
+          "d": 14,
+          "h": 6,
+          "style": "concrete",
+          "doors": [
+            "north",
+            "west"
+          ],
+          "doorW": 4
+        }
+      ],
+      "containers": [
+        {
+          "x": -26,
+          "z": -14,
+          "rot": 0,
+          "color": 0
+        },
+        {
+          "x": 26,
+          "z": -14,
+          "rot": 0,
+          "color": 1
+        },
+        {
+          "x": -26,
+          "z": -5.800000000000001,
+          "rot": 0,
+          "color": 1
+        },
+        {
+          "x": 26,
+          "z": -5.800000000000001,
+          "rot": 0,
+          "color": 2
+        },
+        {
+          "x": -26,
+          "z": 2.3999999999999986,
+          "rot": 0,
+          "color": 2
+        },
+        {
+          "x": 26,
+          "z": 2.3999999999999986,
+          "rot": 0,
+          "color": 3
+        },
+        {
+          "x": -26,
+          "z": 10.599999999999998,
+          "rot": 0,
+          "color": 3
+        },
+        {
+          "x": 26,
+          "z": 10.599999999999998,
+          "rot": 0,
+          "color": 4
+        },
+        {
+          "x": -42,
+          "z": 30,
+          "rot": 1.5707963267948966,
+          "color": 2
+        },
+        {
+          "x": 44,
+          "z": -64,
+          "rot": 1.5707963267948966,
+          "color": 3
+        },
+        {
+          "x": 60,
+          "z": 22,
+          "rot": 0,
+          "color": 0
+        }
+      ],
+      "sandbags": [
+        {
+          "x": 0,
+          "z": -16,
+          "len": 10
+        },
+        {
+          "x": -14,
+          "z": 20,
+          "len": 8,
+          "alongZ": true
+        },
+        {
+          "x": 16,
+          "z": 22,
+          "len": 8,
+          "alongZ": true
+        },
+        {
+          "x": -34,
+          "z": -4,
+          "len": 7
+        },
+        {
+          "x": 34,
+          "z": -6,
+          "len": 7
+        },
+        {
+          "x": 0,
+          "z": 30,
+          "len": 12
+        },
+        {
+          "x": -70,
+          "z": 0,
+          "len": 8,
+          "alongZ": true
+        },
+        {
+          "x": 70,
+          "z": 2,
+          "len": 8,
+          "alongZ": true
+        }
+      ],
+      "barriers": [
+        {
+          "x": -16,
+          "z": -6,
+          "len": 5.5
+        },
+        {
+          "x": 16,
+          "z": 16,
+          "len": 5.5
+        },
+        {
+          "x": -28,
+          "z": 46,
+          "len": 5,
+          "alongZ": true
+        },
+        {
+          "x": 28,
+          "z": -50,
+          "len": 5,
+          "alongZ": true
+        }
+      ],
+      "ewMasts": [
+        {
+          "x": 0,
+          "z": -42,
+          "color": 16730955
+        },
+        {
+          "x": 0,
+          "z": 40,
+          "color": 16757051
+        }
+      ],
+      "flares": [
+        {
+          "x": -10,
+          "z": 74,
+          "color": 6666495
+        },
+        {
+          "x": 10,
+          "z": 74,
+          "color": 6666495
+        },
+        {
+          "x": -10,
+          "z": 4,
+          "color": 16757051
+        },
+        {
+          "x": 10,
+          "z": 4,
+          "color": 16757051
+        },
+        {
+          "x": -10,
+          "z": -78,
+          "color": 16735067
+        },
+        {
+          "x": 10,
+          "z": -78,
+          "color": 16735067
+        }
+      ],
+      "crates": [
+        {
+          "x": -34,
+          "z": 12,
+          "stack": true
+        },
+        {
+          "x": 36,
+          "z": 12
+        },
+        {
+          "x": -8,
+          "z": -34
+        },
+        {
+          "x": 10,
+          "z": -34,
+          "stack": true
+        },
+        {
+          "x": 40,
+          "z": 60
+        },
+        {
+          "x": -44,
+          "z": 62,
+          "stack": true
+        }
+      ],
+      "barrels": [
+        {
+          "x": 30,
+          "z": -22
+        },
+        {
+          "x": 33,
+          "z": -25
+        },
+        {
+          "x": -32,
+          "z": -24
+        },
+        {
+          "x": 62,
+          "z": 34
+        }
+      ],
+      "towers": [
+        {
+          "x": -78,
+          "z": 30
+        },
+        {
+          "x": 78,
+          "z": 30
+        }
+      ],
+      "attachments": [
+        {
+          "x": -4,
+          "z": 26,
+          "type": "extmag"
+        },
+        {
+          "x": 4,
+          "z": 26,
+          "type": "grip"
+        },
+        {
+          "x": -44,
+          "z": -30,
+          "type": "scope"
+        },
+        {
+          "x": 46,
+          "z": -34,
+          "type": "silencer"
+        },
+        {
+          "x": 0,
+          "z": -66,
+          "type": "extmag"
+        },
+        {
+          "x": -6,
+          "z": 66,
+          "type": "grip"
+        },
+        {
+          "x": -70,
+          "z": 20,
+          "type": "silencer"
+        },
+        {
+          "x": 70,
+          "z": 20,
+          "type": "scope"
+        }
+      ],
+      "spawn": {
+        "player": {
+          "x": 0,
+          "z": 80
+        },
+        "enemy": {
+          "x": 0,
+          "z": -86
+        }
+      }
+    },
+    "crossroads": {
+      "id": "crossroads",
+      "name": "RIVERBEND CROSSROADS",
+      "tag": "MID RANGE",
+      "blurb": "Mechanized · 5 sectors",
+      "seed": 8123,
+      "size": 420,
+      "bounds": 180,
+      "limit": 194,
+      "mmExtent": 194,
+      "tickets": 140,
+      "noVehicles": false,
+      "hilliness": 2.4,
+      "groundColor": 5003834,
+      "groundColorAlt": 4082479,
+      "wallHeight": 2.6,
+      "roads": [
+        {
+          "x1": 0,
+          "z1": -180,
+          "x2": 0,
+          "z2": 180,
+          "w": 18
+        },
+        {
+          "x1": -180,
+          "z1": 0,
+          "x2": 180,
+          "z2": 0,
+          "w": 18
+        },
+        {
+          "x1": -96,
+          "z1": -96,
+          "x2": 0,
+          "z2": -96,
+          "w": 9
+        },
+        {
+          "x1": 0,
+          "z1": 96,
+          "x2": 96,
+          "z2": 96,
+          "w": 9
+        }
+      ],
+      "zones": [
+        {
+          "code": "A",
+          "name": "CROSSROADS",
+          "label": "TOWN CENTRE",
+          "x": 0,
+          "z": 0,
+          "radius": 19
+        },
+        {
+          "code": "B",
+          "name": "DEPOT",
+          "label": "NORTH WEST",
+          "x": -96,
+          "z": -92,
+          "radius": 16
+        },
+        {
+          "code": "C",
+          "name": "CHURCHYARD",
+          "label": "NORTH EAST",
+          "x": 96,
+          "z": -88,
+          "radius": 16
+        },
+        {
+          "code": "D",
+          "name": "SOUTH FOB",
+          "label": "BLUEFOR BASE",
+          "x": -110,
+          "z": 128,
+          "owner": "player",
+          "radius": 16,
+          "color": 4886745
+        },
+        {
+          "code": "E",
+          "name": "RIDGE CAMP",
+          "label": "OPFOR BASE",
+          "x": 112,
+          "z": -138,
+          "owner": "enemy",
+          "radius": 16,
+          "color": 14240330
+        }
+      ],
+      "buildings": [
+        {
+          "x": -38,
+          "z": -26,
+          "w": 22,
+          "d": 18,
+          "h": 9,
+          "style": "brick",
+          "doors": [
+            "south",
+            "east"
+          ]
+        },
+        {
+          "x": 38,
+          "z": -26,
+          "w": 22,
+          "d": 18,
+          "h": 11,
+          "style": "brick",
+          "doors": [
+            "south",
+            "west"
+          ]
+        },
+        {
+          "x": -40,
+          "z": 30,
+          "w": 24,
+          "d": 18,
+          "h": 8,
+          "style": "concrete",
+          "doors": [
+            "north",
+            "east"
+          ]
+        },
+        {
+          "x": 42,
+          "z": 34,
+          "w": 20,
+          "d": 20,
+          "h": 12,
+          "style": "concrete",
+          "doors": [
+            "north",
+            "west"
+          ]
+        },
+        {
+          "x": -96,
+          "z": -92,
+          "w": 40,
+          "d": 26,
+          "h": 9,
+          "style": "metal",
+          "doors": [
+            "east",
+            "south"
+          ],
+          "doorW": 10
+        },
+        {
+          "x": -132,
+          "z": -56,
+          "w": 20,
+          "d": 16,
+          "h": 7,
+          "style": "metal",
+          "door": "south"
+        },
+        {
+          "x": 96,
+          "z": -88,
+          "w": 20,
+          "d": 30,
+          "h": 14,
+          "style": "brick",
+          "doors": [
+            "west",
+            "south"
+          ],
+          "doorW": 5
+        },
+        {
+          "x": 128,
+          "z": -60,
+          "w": 16,
+          "d": 14,
+          "h": 6,
+          "style": "concrete",
+          "door": "south"
+        },
+        {
+          "x": -120,
+          "z": 78,
+          "w": 22,
+          "d": 16,
+          "h": 7,
+          "style": "wood",
+          "doors": [
+            "east",
+            "south"
+          ]
+        },
+        {
+          "x": -146,
+          "z": 108,
+          "w": 16,
+          "d": 12,
+          "h": 5,
+          "style": "wood",
+          "door": "north"
+        }
+      ],
+      "containers": [
+        {
+          "x": -14,
+          "z": -70,
+          "rot": 1.5707963267948966,
+          "color": 0
+        },
+        {
+          "x": -8,
+          "z": -70,
+          "rot": 1.5707963267948966,
+          "color": 2
+        },
+        {
+          "x": 62,
+          "z": -60,
+          "rot": 0,
+          "color": 1
+        },
+        {
+          "x": 68,
+          "z": -60,
+          "rot": 0,
+          "color": 3
+        },
+        {
+          "x": -70,
+          "z": 56,
+          "rot": 1.5707963267948966,
+          "color": 2
+        },
+        {
+          "x": -64,
+          "z": 56,
+          "rot": 1.5707963267948966,
+          "color": 0
+        },
+        {
+          "x": 84,
+          "z": 74,
+          "rot": 0,
+          "color": 1
+        },
+        {
+          "x": 96,
+          "z": 20,
+          "rot": 0,
+          "color": 3
+        }
+      ],
+      "sandbags": [
+        {
+          "x": 0,
+          "z": -18,
+          "len": 11
+        },
+        {
+          "x": -18,
+          "z": 0,
+          "len": 9,
+          "alongZ": true
+        },
+        {
+          "x": 18,
+          "z": 0,
+          "len": 9,
+          "alongZ": true
+        },
+        {
+          "x": 0,
+          "z": 18,
+          "len": 11
+        },
+        {
+          "x": -96,
+          "z": -70,
+          "len": 9
+        },
+        {
+          "x": 96,
+          "z": -66,
+          "len": 9
+        },
+        {
+          "x": -110,
+          "z": 106,
+          "len": 10
+        },
+        {
+          "x": 112,
+          "z": -116,
+          "len": 10
+        },
+        {
+          "x": -60,
+          "z": 20,
+          "len": 8
+        },
+        {
+          "x": 66,
+          "z": -8,
+          "len": 8
+        }
+      ],
+      "barriers": [
+        {
+          "x": -14,
+          "z": -42,
+          "len": 6
+        },
+        {
+          "x": 14,
+          "z": 42,
+          "len": 6
+        },
+        {
+          "x": -56,
+          "z": 12,
+          "len": 6,
+          "alongZ": true
+        },
+        {
+          "x": 56,
+          "z": -12,
+          "len": 6,
+          "alongZ": true
+        }
+      ],
+      "ewMasts": [
+        {
+          "x": 24,
+          "z": -52,
+          "color": 16730955
+        }
+      ],
+      "flares": [
+        {
+          "x": -102,
+          "z": 124,
+          "color": 6666495
+        },
+        {
+          "x": -12,
+          "z": 12,
+          "color": 16757051
+        },
+        {
+          "x": 104,
+          "z": -130,
+          "color": 16735067
+        }
+      ],
+      "crates": [
+        {
+          "x": -30,
+          "z": 4,
+          "stack": true
+        },
+        {
+          "x": 32,
+          "z": 6
+        },
+        {
+          "x": -88,
+          "z": -74,
+          "stack": true
+        },
+        {
+          "x": 104,
+          "z": -74
+        },
+        {
+          "x": -110,
+          "z": 90
+        },
+        {
+          "x": 120,
+          "z": -120,
+          "stack": true
+        }
+      ],
+      "barrels": [
+        {
+          "x": -46,
+          "z": 6
+        },
+        {
+          "x": -49,
+          "z": 9
+        },
+        {
+          "x": 50,
+          "z": 12
+        },
+        {
+          "x": -104,
+          "z": -104
+        }
+      ],
+      "towers": [
+        {
+          "x": -150,
+          "z": -20
+        },
+        {
+          "x": 150,
+          "z": 40
+        },
+        {
+          "x": 0,
+          "z": -140
+        },
+        {
+          "x": 0,
+          "z": 136
+        }
+      ],
+      "attachments": [
+        {
+          "x": -6,
+          "z": 8,
+          "type": "extmag"
+        },
+        {
+          "x": 6,
+          "z": -8,
+          "type": "grip"
+        },
+        {
+          "x": -90,
+          "z": -80,
+          "type": "scope"
+        },
+        {
+          "x": 90,
+          "z": -76,
+          "type": "silencer"
+        },
+        {
+          "x": -104,
+          "z": 116,
+          "type": "extmag"
+        },
+        {
+          "x": 106,
+          "z": -126,
+          "type": "scope"
+        },
+        {
+          "x": 20,
+          "z": 62,
+          "type": "grip"
+        }
+      ],
+      "parkedSpots": [
+        {
+          "x": -96,
+          "z": 148,
+          "heading": 0,
+          "color": 4872762,
+          "style": "humvee"
+        },
+        {
+          "x": -118,
+          "z": 116,
+          "heading": 1.5707963267948966,
+          "color": 3886392,
+          "style": "humvee"
+        },
+        {
+          "x": -78,
+          "z": 138,
+          "heading": 0.7853981633974483,
+          "color": 6052678,
+          "style": "tank"
+        },
+        {
+          "x": 120,
+          "z": -122,
+          "heading": 3.141592653589793,
+          "color": 4145976,
+          "style": "humvee"
+        },
+        {
+          "x": 100,
+          "z": -158,
+          "heading": 0,
+          "color": 4862512,
+          "style": "armored"
+        },
+        {
+          "x": 76,
+          "z": -140,
+          "heading": -2.356194490192345,
+          "color": 4936512,
+          "style": "tank"
+        },
+        {
+          "x": -64,
+          "z": -92,
+          "heading": 1.5707963267948966,
+          "color": 6445636,
+          "style": "humvee"
+        },
+        {
+          "x": -70,
+          "z": -124,
+          "heading": 1.5707963267948966,
+          "color": 6050622,
+          "style": "tank"
+        }
+      ],
+      "vehicleSpots": [],
+      "spawn": {
+        "player": {
+          "x": -110,
+          "z": 128
+        },
+        "enemy": {
+          "x": 112,
+          "z": -138
+        }
+      }
+    },
+    "kharkiv": {
+      "id": "kharkiv",
+      "name": "KHARKIV WINTER FRONT",
+      "tag": "WINTER ARMOR",
+      "blurb": "Snow trenches · Tanks · 5 sectors",
+      "seed": 6701,
+      "size": 460,
+      "bounds": 196,
+      "limit": 210,
+      "mmExtent": 210,
+      "tickets": 155,
+      "noVehicles": false,
+      "hilliness": 2.6,
+      "groundColor": 13161180,
+      "groundColorAlt": 10135734,
+      "minimapBg": "#1d2630",
+      "wallHeight": 2.8,
+      "roads": [
+        {
+          "x1": -190,
+          "z1": 190,
+          "x2": 190,
+          "z2": -190,
+          "w": 16,
+          "gravel": true
+        },
+        {
+          "x1": 0,
+          "z1": -190,
+          "x2": 0,
+          "z2": 190,
+          "w": 14,
+          "gravel": true
+        }
+      ],
+      "zones": [
+        {
+          "code": "A",
+          "name": "RAIL DEPOT",
+          "label": "SNOW YARD",
+          "x": 0,
+          "z": 0,
+          "radius": 19
+        },
+        {
+          "code": "B",
+          "name": "FROZEN TRENCH",
+          "label": "WEST RIDGE",
+          "x": -100,
+          "z": -86,
+          "radius": 16
+        },
+        {
+          "code": "C",
+          "name": "GRAIN SILOS",
+          "label": "EAST WORKS",
+          "x": 100,
+          "z": 86,
+          "radius": 16
+        },
+        {
+          "code": "D",
+          "name": "SOUTH LINE",
+          "label": "ALLIED FOB",
+          "x": -120,
+          "z": 138,
+          "owner": "player",
+          "radius": 16,
+          "color": 4886745
+        },
+        {
+          "code": "E",
+          "name": "NORTH STAGING",
+          "label": "OPFOR PUSH",
+          "x": 120,
+          "z": -138,
+          "owner": "enemy",
+          "radius": 16,
+          "color": 14240330
+        }
+      ],
+      "buildings": [
+        {
+          "x": -32,
+          "z": -22,
+          "w": 26,
+          "d": 18,
+          "h": 9,
+          "style": "brick",
+          "doors": [
+            "south",
+            "east"
+          ],
+          "doorW": 6
+        },
+        {
+          "x": 34,
+          "z": 24,
+          "w": 26,
+          "d": 18,
+          "h": 10,
+          "style": "brick",
+          "doors": [
+            "north",
+            "west"
+          ],
+          "doorW": 6
+        },
+        {
+          "x": -100,
+          "z": -86,
+          "w": 28,
+          "d": 22,
+          "h": 8,
+          "style": "concrete",
+          "doors": [
+            "east",
+            "south"
+          ],
+          "doorW": 7
+        },
+        {
+          "x": 100,
+          "z": 86,
+          "w": 26,
+          "d": 22,
+          "h": 9,
+          "style": "metal",
+          "doors": [
+            "west",
+            "north"
+          ],
+          "doorW": 7
+        }
+      ],
+      "silos": [
+        {
+          "x": 134,
+          "z": 72,
+          "r": 3.4,
+          "h": 15
+        },
+        {
+          "x": 134,
+          "z": 88,
+          "r": 3.4,
+          "h": 15
+        },
+        {
+          "x": 134,
+          "z": 104,
+          "r": 3.4,
+          "h": 15
+        },
+        {
+          "x": 150,
+          "z": 72,
+          "r": 3.2,
+          "h": 13
+        },
+        {
+          "x": 150,
+          "z": 88,
+          "r": 3.2,
+          "h": 13
+        },
+        {
+          "x": 150,
+          "z": 104,
+          "r": 3.2,
+          "h": 13
+        }
+      ],
+      "trees": [
+        {
+          "x": -158,
+          "z": -146,
+          "style": "snow_pine",
+          "h": 8.5
+        },
+        {
+          "x": -172,
+          "z": -112,
+          "style": "snow_pine",
+          "h": 7.5
+        },
+        {
+          "x": -168,
+          "z": 32,
+          "style": "snow_pine",
+          "h": 8
+        },
+        {
+          "x": 162,
+          "z": 142,
+          "style": "snow_pine",
+          "h": 9
+        },
+        {
+          "x": 174,
+          "z": 98,
+          "style": "snow_pine",
+          "h": 7.2
+        },
+        {
+          "x": 168,
+          "z": -24,
+          "style": "snow_pine",
+          "h": 8.4
+        },
+        {
+          "x": -34,
+          "z": -158,
+          "style": "snow_pine",
+          "h": 7.8
+        },
+        {
+          "x": 38,
+          "z": 158,
+          "style": "snow_pine",
+          "h": 8.2
+        }
+      ],
+      "containers": [
+        {
+          "x": -14,
+          "z": 10,
+          "rot": 0,
+          "color": 2
+        },
+        {
+          "x": 14,
+          "z": -10,
+          "rot": 0,
+          "color": 3
+        },
+        {
+          "x": -58,
+          "z": 42,
+          "rot": 1.5707963267948966,
+          "color": 1
+        },
+        {
+          "x": 58,
+          "z": -42,
+          "rot": 1.5707963267948966,
+          "color": 0
+        }
+      ],
+      "sandbags": [
+        {
+          "x": -84,
+          "z": -64,
+          "len": 10
+        },
+        {
+          "x": -116,
+          "z": -64,
+          "len": 8
+        },
+        {
+          "x": 84,
+          "z": 64,
+          "len": 10
+        },
+        {
+          "x": 116,
+          "z": 64,
+          "len": 8
+        },
+        {
+          "x": -120,
+          "z": 114,
+          "len": 11
+        },
+        {
+          "x": 120,
+          "z": -114,
+          "len": 11
+        }
+      ],
+      "barriers": [
+        {
+          "x": -16,
+          "z": -44,
+          "len": 6
+        },
+        {
+          "x": 16,
+          "z": 44,
+          "len": 6
+        },
+        {
+          "x": -56,
+          "z": -12,
+          "len": 6,
+          "alongZ": true
+        },
+        {
+          "x": 56,
+          "z": 12,
+          "len": 6,
+          "alongZ": true
+        }
+      ],
+      "ewMasts": [
+        {
+          "x": -30,
+          "z": 54,
+          "color": 16730955
+        },
+        {
+          "x": 30,
+          "z": -54,
+          "color": 16757051
+        }
+      ],
+      "flares": [
+        {
+          "x": -110,
+          "z": 134,
+          "color": 6666495
+        },
+        {
+          "x": 0,
+          "z": 14,
+          "color": 16757051
+        },
+        {
+          "x": 110,
+          "z": -134,
+          "color": 16735067
+        }
+      ],
+      "crates": [
+        {
+          "x": -22,
+          "z": -8,
+          "stack": true
+        },
+        {
+          "x": 22,
+          "z": 8
+        },
+        {
+          "x": -124,
+          "z": 102,
+          "stack": true
+        },
+        {
+          "x": 124,
+          "z": -102
+        }
+      ],
+      "barrels": [
+        {
+          "x": -46,
+          "z": -26
+        },
+        {
+          "x": 46,
+          "z": 26
+        },
+        {
+          "x": -72,
+          "z": -86
+        },
+        {
+          "x": 72,
+          "z": 86
+        }
+      ],
+      "towers": [
+        {
+          "x": -158,
+          "z": -18
+        },
+        {
+          "x": 158,
+          "z": 18
+        },
+        {
+          "x": -14,
+          "z": -150
+        },
+        {
+          "x": 14,
+          "z": 150
+        }
+      ],
+      "attachments": [
+        {
+          "x": -6,
+          "z": 8,
+          "type": "heavy_barrel"
+        },
+        {
+          "x": 6,
+          "z": -8,
+          "type": "fmj"
+        },
+        {
+          "x": -94,
+          "z": -74,
+          "type": "scope"
+        },
+        {
+          "x": 94,
+          "z": 74,
+          "type": "muzzle_brake"
+        },
+        {
+          "x": -114,
+          "z": 124,
+          "type": "extmag"
+        },
+        {
+          "x": 114,
+          "z": -124,
+          "type": "grip"
+        },
+        {
+          "x": 28,
+          "z": -64,
+          "type": "laser"
+        },
+        {
+          "x": -28,
+          "z": 64,
+          "type": "angled_grip"
+        }
+      ],
+      "parkedSpots": [
+        {
+          "x": -92,
+          "z": 156,
+          "heading": 0,
+          "color": 6055020,
+          "style": "tank"
+        },
+        {
+          "x": -152,
+          "z": 120,
+          "heading": 1.5707963267948966,
+          "color": 5002828,
+          "style": "humvee"
+        },
+        {
+          "x": -84,
+          "z": 118,
+          "heading": 0.7853981633974483,
+          "color": 6844536,
+          "style": "armored"
+        },
+        {
+          "x": 92,
+          "z": -156,
+          "heading": 3.141592653589793,
+          "color": 5063486,
+          "style": "tank"
+        },
+        {
+          "x": 152,
+          "z": -120,
+          "heading": -1.5707963267948966,
+          "color": 4542018,
+          "style": "armored"
+        },
+        {
+          "x": 84,
+          "z": -118,
+          "heading": -2.356194490192345,
+          "color": 5397072,
+          "style": "humvee"
+        },
+        {
+          "x": -62,
+          "z": -78,
+          "heading": 1.5707963267948966,
+          "color": 6581364,
+          "style": "humvee"
+        },
+        {
+          "x": 62,
+          "z": 78,
+          "heading": -1.5707963267948966,
+          "color": 5659746,
+          "style": "tank"
+        }
+      ],
+      "vehicleSpots": [],
+      "spawn": {
+        "player": {
+          "x": -120,
+          "z": 138
+        },
+        "enemy": {
+          "x": 120,
+          "z": -138
+        }
+      }
+    },
+    "guam": {
+      "id": "guam",
+      "name": "GUAM AIRFIELD STRIKE",
+      "tag": "AIRFIELD ASSAULT",
+      "blurb": "Jets, helis & armor · 5 sectors",
+      "seed": 7829,
+      "size": 540,
+      "bounds": 230,
+      "limit": 248,
+      "mmExtent": 248,
+      "tickets": 185,
+      "noVehicles": false,
+      "hilliness": 1.8,
+      "groundColor": 4021298,
+      "groundColorAlt": 5008186,
+      "minimapBg": "#152418",
+      "wallHeight": 3,
+      "runway": {
+        "x": 0,
+        "z": 0,
+        "w": 32,
+        "d": 340
+      },
+      "roads": [
+        {
+          "x1": -210,
+          "z1": 0,
+          "x2": 210,
+          "z2": 0,
+          "w": 14
+        },
+        {
+          "x1": -140,
+          "z1": -160,
+          "x2": -140,
+          "z2": 160,
+          "w": 12
+        },
+        {
+          "x1": 140,
+          "z1": -160,
+          "x2": 140,
+          "z2": 160,
+          "w": 12
+        }
+      ],
+      "zones": [
+        {
+          "code": "A",
+          "name": "MAIN RUNWAY",
+          "label": "AIRSTRIP CENTRE",
+          "x": 0,
+          "z": 0,
+          "radius": 20
+        },
+        {
+          "code": "B",
+          "name": "HANGAR ROW",
+          "label": "WEST APRON",
+          "x": -118,
+          "z": -50,
+          "radius": 17
+        },
+        {
+          "code": "C",
+          "name": "RADAR DOME",
+          "label": "EAST RIDGE",
+          "x": 124,
+          "z": 52,
+          "radius": 17
+        },
+        {
+          "code": "D",
+          "name": "SOUTH APRON",
+          "label": "COALITION FOB",
+          "x": -138,
+          "z": 156,
+          "owner": "player",
+          "radius": 17,
+          "color": 4886745
+        },
+        {
+          "code": "E",
+          "name": "NORTH BEACHHEAD",
+          "label": "OPFOR LANDING",
+          "x": 138,
+          "z": -156,
+          "owner": "enemy",
+          "radius": 17,
+          "color": 14240330
+        }
+      ],
+      "buildings": [
+        {
+          "x": -118,
+          "z": -50,
+          "w": 36,
+          "d": 28,
+          "h": 12,
+          "style": "metal",
+          "doors": [
+            "east",
+            "south"
+          ],
+          "doorW": 12
+        },
+        {
+          "x": -168,
+          "z": -48,
+          "w": 22,
+          "d": 20,
+          "h": 9,
+          "style": "metal",
+          "doors": [
+            "east"
+          ],
+          "doorW": 8
+        },
+        {
+          "x": 124,
+          "z": 20,
+          "w": 24,
+          "d": 18,
+          "h": 9,
+          "style": "concrete",
+          "doors": [
+            "west",
+            "south"
+          ],
+          "doorW": 6
+        },
+        {
+          "x": 170,
+          "z": -30,
+          "w": 22,
+          "d": 18,
+          "h": 8,
+          "style": "concrete",
+          "doors": [
+            "west"
+          ],
+          "doorW": 6
+        }
+      ],
+      "helipads": [
+        {
+          "x": -72,
+          "z": 152
+        },
+        {
+          "x": 72,
+          "z": -152
+        }
+      ],
+      "radomes": [
+        {
+          "x": 124,
+          "z": 92,
+          "r": 6.5
+        },
+        {
+          "x": 160,
+          "z": 68,
+          "r": 5.2
+        }
+      ],
+      "trees": [
+        {
+          "x": -194,
+          "z": -160,
+          "style": "palm",
+          "h": 9
+        },
+        {
+          "x": -200,
+          "z": 100,
+          "style": "palm",
+          "h": 8.4
+        },
+        {
+          "x": 196,
+          "z": 168,
+          "style": "palm",
+          "h": 8.8
+        },
+        {
+          "x": 198,
+          "z": -90,
+          "style": "palm",
+          "h": 9.2
+        },
+        {
+          "x": -50,
+          "z": -188,
+          "style": "palm",
+          "h": 8.2
+        },
+        {
+          "x": 52,
+          "z": 188,
+          "style": "palm",
+          "h": 8.5
+        }
+      ],
+      "craters": [
+        {
+          "x": -34,
+          "z": -42,
+          "r": 4.5
+        },
+        {
+          "x": 36,
+          "z": 46,
+          "r": 4.2
+        },
+        {
+          "x": 42,
+          "z": -92,
+          "r": 5
+        }
+      ],
+      "containers": [
+        {
+          "x": -54,
+          "z": 24,
+          "rot": 0,
+          "color": 1
+        },
+        {
+          "x": 54,
+          "z": -24,
+          "rot": 0,
+          "color": 0
+        },
+        {
+          "x": -90,
+          "z": -92,
+          "rot": 1.5707963267948966,
+          "color": 2
+        },
+        {
+          "x": 92,
+          "z": 96,
+          "rot": 1.5707963267948966,
+          "color": 3
+        }
+      ],
+      "sandbags": [
+        {
+          "x": -28,
+          "z": 0,
+          "len": 10,
+          "alongZ": true
+        },
+        {
+          "x": 28,
+          "z": 0,
+          "len": 10,
+          "alongZ": true
+        },
+        {
+          "x": -118,
+          "z": -26,
+          "len": 10
+        },
+        {
+          "x": 124,
+          "z": 74,
+          "len": 9
+        },
+        {
+          "x": -138,
+          "z": 132,
+          "len": 11
+        },
+        {
+          "x": 138,
+          "z": -132,
+          "len": 11
+        }
+      ],
+      "barriers": [
+        {
+          "x": -48,
+          "z": -64,
+          "len": 6
+        },
+        {
+          "x": 48,
+          "z": 64,
+          "len": 6
+        },
+        {
+          "x": -62,
+          "z": 102,
+          "len": 6,
+          "alongZ": true
+        },
+        {
+          "x": 62,
+          "z": -102,
+          "len": 6,
+          "alongZ": true
+        }
+      ],
+      "ewMasts": [
+        {
+          "x": 44,
+          "z": -62,
+          "color": 16730955
+        },
+        {
+          "x": -44,
+          "z": 62,
+          "color": 3725567
+        }
+      ],
+      "flares": [
+        {
+          "x": -128,
+          "z": 152,
+          "color": 6666495
+        },
+        {
+          "x": 20,
+          "z": 12,
+          "color": 16757051
+        },
+        {
+          "x": 128,
+          "z": -152,
+          "color": 16735067
+        }
+      ],
+      "crates": [
+        {
+          "x": -40,
+          "z": 12,
+          "stack": true
+        },
+        {
+          "x": 40,
+          "z": -12
+        },
+        {
+          "x": -108,
+          "z": -20
+        },
+        {
+          "x": 108,
+          "z": 36,
+          "stack": true
+        }
+      ],
+      "barrels": [
+        {
+          "x": -92,
+          "z": -40
+        },
+        {
+          "x": 94,
+          "z": 42
+        },
+        {
+          "x": -44,
+          "z": 118
+        },
+        {
+          "x": 44,
+          "z": -118
+        }
+      ],
+      "towers": [
+        {
+          "x": -190,
+          "z": 12
+        },
+        {
+          "x": 190,
+          "z": -12
+        },
+        {
+          "x": -58,
+          "z": -196
+        },
+        {
+          "x": 58,
+          "z": 196
+        }
+      ],
+      "attachments": [
+        {
+          "x": 22,
+          "z": 10,
+          "type": "scope"
+        },
+        {
+          "x": -22,
+          "z": -10,
+          "type": "heavy_barrel"
+        },
+        {
+          "x": -108,
+          "z": -34,
+          "type": "extmag"
+        },
+        {
+          "x": 112,
+          "z": 44,
+          "type": "fmj"
+        },
+        {
+          "x": -130,
+          "z": 142,
+          "type": "grip"
+        },
+        {
+          "x": 130,
+          "z": -142,
+          "type": "muzzle_brake"
+        },
+        {
+          "x": -56,
+          "z": 138,
+          "type": "laser"
+        },
+        {
+          "x": 56,
+          "z": -138,
+          "type": "angled_grip"
+        }
+      ],
+      "parkedSpots": [
+        {
+          "x": -104,
+          "z": 182,
+          "heading": 0,
+          "color": 5135170,
+          "style": "tank"
+        },
+        {
+          "x": -172,
+          "z": 142,
+          "heading": 1.5707963267948966,
+          "color": 4148796,
+          "style": "humvee"
+        },
+        {
+          "x": -110,
+          "z": 122,
+          "heading": 0.7853981633974483,
+          "color": 6054990,
+          "style": "armored"
+        },
+        {
+          "x": 104,
+          "z": -182,
+          "heading": 3.141592653589793,
+          "color": 4994868,
+          "style": "tank"
+        },
+        {
+          "x": 172,
+          "z": -142,
+          "heading": -1.5707963267948966,
+          "color": 4080696,
+          "style": "humvee"
+        },
+        {
+          "x": 110,
+          "z": -122,
+          "heading": -2.356194490192345,
+          "color": 5523004,
+          "style": "armored"
+        },
+        {
+          "x": -80,
+          "z": -22,
+          "heading": 1.5707963267948966,
+          "color": 6185548,
+          "style": "humvee"
+        },
+        {
+          "x": 80,
+          "z": 22,
+          "heading": -1.5707963267948966,
+          "color": 5264964,
+          "style": "tank"
+        }
+      ],
+      "vehicleSpots": [
+        {
+          "x": -72,
+          "z": 152,
+          "heading": 0,
+          "type": "heli",
+          "color": 3886392
+        },
+        {
+          "x": 72,
+          "z": -152,
+          "heading": 3.141592653589793,
+          "type": "heli",
+          "color": 4863282
+        },
+        {
+          "x": 0,
+          "z": 128,
+          "heading": 0,
+          "type": "plane",
+          "color": 6056052
+        },
+        {
+          "x": 0,
+          "z": -128,
+          "heading": 3.141592653589793,
+          "type": "plane",
+          "color": 6439998
+        }
+      ],
+      "spawn": {
+        "player": {
+          "x": -138,
+          "z": 156
+        },
+        "enemy": {
+          "x": 138,
+          "z": -156
+        }
+      }
+    },
+    "yellow_sea": {
+      "id": "yellow_sea",
+      "name": "BLACKOUT SERVER CITADEL",
+      "tag": "AMPHIBIOUS RAID",
+      "blurb": "Boats, helis & cyber core · 5 sectors",
+      "seed": 9104,
+      "size": 560,
+      "bounds": 240,
+      "limit": 256,
+      "mmExtent": 256,
+      "tickets": 190,
+      "noVehicles": false,
+      "hilliness": 1.5,
+      "coastalWaterX": -162,
+      "groundColor": 4475988,
+      "groundColorAlt": 3554886,
+      "minimapBg": "#141c24",
+      "wallHeight": 3.2,
+      "roads": [
+        {
+          "x1": -146,
+          "z1": 0,
+          "x2": 220,
+          "z2": 0,
+          "w": 16
+        },
+        {
+          "x1": 20,
+          "z1": -210,
+          "x2": 20,
+          "z2": 210,
+          "w": 16
+        },
+        {
+          "x1": -136,
+          "z1": -170,
+          "x2": -136,
+          "z2": 170,
+          "w": 12
+        }
+      ],
+      "zones": [
+        {
+          "code": "A",
+          "name": "BLACKOUT CORE",
+          "label": "SERVER CITADEL",
+          "x": 20,
+          "z": 0,
+          "radius": 19
+        },
+        {
+          "code": "B",
+          "name": "HARBOR PIER",
+          "label": "WEST QUAY",
+          "x": -124,
+          "z": 0,
+          "radius": 17
+        },
+        {
+          "code": "C",
+          "name": "COOLING PLANT",
+          "label": "EAST REACTOR",
+          "x": 130,
+          "z": 0,
+          "radius": 17
+        },
+        {
+          "code": "D",
+          "name": "SOUTH PIERHEAD",
+          "label": "ALLIED BEACHHEAD",
+          "x": 126,
+          "z": 162,
+          "owner": "player",
+          "radius": 17,
+          "color": 4886745
+        },
+        {
+          "code": "E",
+          "name": "NORTH COMMAND",
+          "label": "OPFOR CITADEL",
+          "x": 126,
+          "z": -162,
+          "owner": "enemy",
+          "radius": 17,
+          "color": 14240330
+        }
+      ],
+      "buildings": [
+        {
+          "x": 130,
+          "z": 0,
+          "w": 30,
+          "d": 28,
+          "h": 12,
+          "style": "concrete",
+          "doors": [
+            "west",
+            "north",
+            "south"
+          ],
+          "doorW": 8
+        },
+        {
+          "x": -110,
+          "z": -48,
+          "w": 22,
+          "d": 20,
+          "h": 9,
+          "style": "metal",
+          "doors": [
+            "east",
+            "south"
+          ],
+          "doorW": 7
+        },
+        {
+          "x": -110,
+          "z": 48,
+          "w": 22,
+          "d": 20,
+          "h": 9,
+          "style": "metal",
+          "doors": [
+            "east",
+            "north"
+          ],
+          "doorW": 7
+        },
+        {
+          "x": 176,
+          "z": -56,
+          "w": 22,
+          "d": 18,
+          "h": 8,
+          "style": "concrete",
+          "doors": [
+            "west"
+          ],
+          "doorW": 6
+        },
+        {
+          "x": 176,
+          "z": 56,
+          "w": 22,
+          "d": 18,
+          "h": 8,
+          "style": "concrete",
+          "doors": [
+            "west"
+          ],
+          "doorW": 6
+        }
+      ],
+      "serverTowers": [
+        {
+          "x": -6,
+          "z": -26,
+          "h": 14
+        },
+        {
+          "x": 46,
+          "z": -26,
+          "h": 14
+        },
+        {
+          "x": -6,
+          "z": 26,
+          "h": 14
+        },
+        {
+          "x": 46,
+          "z": 26,
+          "h": 14
+        }
+      ],
+      "helipads": [
+        {
+          "x": -70,
+          "z": 146
+        },
+        {
+          "x": -70,
+          "z": -146
+        }
+      ],
+      "containers": [
+        {
+          "x": -142,
+          "z": -30,
+          "rot": 0,
+          "color": 0
+        },
+        {
+          "x": -142,
+          "z": 30,
+          "rot": 0,
+          "color": 1
+        },
+        {
+          "x": -40,
+          "z": -64,
+          "rot": 1.5707963267948966,
+          "color": 2
+        },
+        {
+          "x": -40,
+          "z": 64,
+          "rot": 1.5707963267948966,
+          "color": 3
+        },
+        {
+          "x": 78,
+          "z": -44,
+          "rot": 0,
+          "color": 1
+        },
+        {
+          "x": 78,
+          "z": 44,
+          "rot": 0,
+          "color": 0
+        }
+      ],
+      "sandbags": [
+        {
+          "x": 0,
+          "z": 0,
+          "len": 10,
+          "alongZ": true
+        },
+        {
+          "x": 40,
+          "z": 0,
+          "len": 10,
+          "alongZ": true
+        },
+        {
+          "x": -102,
+          "z": 0,
+          "len": 9,
+          "alongZ": true
+        },
+        {
+          "x": 104,
+          "z": 0,
+          "len": 9,
+          "alongZ": true
+        },
+        {
+          "x": 126,
+          "z": 136,
+          "len": 11
+        },
+        {
+          "x": 126,
+          "z": -136,
+          "len": 11
+        }
+      ],
+      "barriers": [
+        {
+          "x": 20,
+          "z": -56,
+          "len": 6
+        },
+        {
+          "x": 20,
+          "z": 56,
+          "len": 6
+        },
+        {
+          "x": -56,
+          "z": 14,
+          "len": 6,
+          "alongZ": true
+        },
+        {
+          "x": 72,
+          "z": -14,
+          "len": 6,
+          "alongZ": true
+        }
+      ],
+      "ewMasts": [
+        {
+          "x": 20,
+          "z": -46,
+          "color": 16730955
+        },
+        {
+          "x": 20,
+          "z": 46,
+          "color": 3725567
+        }
+      ],
+      "flares": [
+        {
+          "x": 116,
+          "z": 158,
+          "color": 6666495
+        },
+        {
+          "x": -136,
+          "z": 14,
+          "color": 16757051
+        },
+        {
+          "x": 116,
+          "z": -158,
+          "color": 16735067
+        }
+      ],
+      "crates": [
+        {
+          "x": -24,
+          "z": 8,
+          "stack": true
+        },
+        {
+          "x": 64,
+          "z": -8
+        },
+        {
+          "x": -94,
+          "z": -16
+        },
+        {
+          "x": -94,
+          "z": 16,
+          "stack": true
+        }
+      ],
+      "barrels": [
+        {
+          "x": -128,
+          "z": -20
+        },
+        {
+          "x": -128,
+          "z": 20
+        },
+        {
+          "x": 96,
+          "z": 28
+        },
+        {
+          "x": 96,
+          "z": -28
+        }
+      ],
+      "towers": [
+        {
+          "x": -144,
+          "z": 110
+        },
+        {
+          "x": -144,
+          "z": -110
+        },
+        {
+          "x": 196,
+          "z": 0
+        },
+        {
+          "x": -10,
+          "z": 192
+        }
+      ],
+      "attachments": [
+        {
+          "x": 12,
+          "z": 8,
+          "type": "fmj"
+        },
+        {
+          "x": 28,
+          "z": -8,
+          "type": "heavy_barrel"
+        },
+        {
+          "x": -116,
+          "z": 10,
+          "type": "silencer"
+        },
+        {
+          "x": 116,
+          "z": -10,
+          "type": "scope"
+        },
+        {
+          "x": 118,
+          "z": 148,
+          "type": "extmag"
+        },
+        {
+          "x": 118,
+          "z": -148,
+          "type": "muzzle_brake"
+        },
+        {
+          "x": -64,
+          "z": 128,
+          "type": "laser"
+        },
+        {
+          "x": -64,
+          "z": -128,
+          "type": "angled_grip"
+        }
+      ],
+      "parkedSpots": [
+        {
+          "x": 88,
+          "z": 184,
+          "heading": 0,
+          "color": 4937544,
+          "style": "tank"
+        },
+        {
+          "x": 162,
+          "z": 146,
+          "heading": 1.5707963267948966,
+          "color": 4147524,
+          "style": "armored"
+        },
+        {
+          "x": 88,
+          "z": 136,
+          "heading": 0.7853981633974483,
+          "color": 5528912,
+          "style": "humvee"
+        },
+        {
+          "x": 88,
+          "z": -184,
+          "heading": 3.141592653589793,
+          "color": 4994611,
+          "style": "tank"
+        },
+        {
+          "x": 162,
+          "z": -146,
+          "heading": -1.5707963267948966,
+          "color": 4404530,
+          "style": "armored"
+        },
+        {
+          "x": 88,
+          "z": -136,
+          "heading": -2.356194490192345,
+          "color": 5390650,
+          "style": "humvee"
+        },
+        {
+          "x": -114,
+          "z": 76,
+          "heading": 0,
+          "color": 5923158,
+          "style": "humvee"
+        },
+        {
+          "x": -114,
+          "z": -76,
+          "heading": 3.141592653589793,
+          "color": 5388853,
+          "style": "tank"
+        }
+      ],
+      "vehicleSpots": [
+        {
+          "x": -198,
+          "z": 112,
+          "heading": 0,
+          "type": "boat",
+          "color": 3886426
+        },
+        {
+          "x": -198,
+          "z": -112,
+          "heading": 3.141592653589793,
+          "type": "boat",
+          "color": 4994871
+        },
+        {
+          "x": -70,
+          "z": 146,
+          "heading": 0,
+          "type": "heli",
+          "color": 3886392
+        },
+        {
+          "x": -70,
+          "z": -146,
+          "heading": 3.141592653589793,
+          "type": "heli",
+          "color": 4994611
+        }
+      ],
+      "spawn": {
+        "player": {
+          "x": 126,
+          "z": 162
+        },
+        "enemy": {
+          "x": 126,
+          "z": -162
+        }
+      }
+    }
+  },
+  "bf_maps": [
+    {
+      "id": "north_sea",
+      "name": "NORTH SEA SPY SHIP",
+      "tag": "CLOSE QUARTERS",
+      "blurb": "Boarding deck · Infantry · 5 sectors",
+      "vehicles": false,
+      "tickets": 95,
+      "limit": 96,
+      "mmExtent": 96
+    },
+    {
+      "id": "quarry",
+      "name": "CINDER QUARRY",
+      "tag": "CLOSE QUARTERS",
+      "blurb": "No vehicles · 5 sectors",
+      "vehicles": false,
+      "tickets": 90,
+      "limit": 104,
+      "mmExtent": 104
+    },
+    {
+      "id": "crossroads",
+      "name": "RIVERBEND CROSSROADS",
+      "tag": "MID RANGE",
+      "blurb": "Mechanized · 5 sectors",
+      "vehicles": true,
+      "tickets": 140,
+      "limit": 194,
+      "mmExtent": 194
+    },
+    {
+      "id": "kharkiv",
+      "name": "KHARKIV WINTER FRONT",
+      "tag": "WINTER ARMOR",
+      "blurb": "Snow trenches · Tanks · 5 sectors",
+      "vehicles": true,
+      "tickets": 155,
+      "limit": 210,
+      "mmExtent": 210
+    },
+    {
+      "id": "guam",
+      "name": "GUAM AIRFIELD STRIKE",
+      "tag": "AIRFIELD ASSAULT",
+      "blurb": "Jets, helis & armor · 5 sectors",
+      "vehicles": true,
+      "tickets": 185,
+      "limit": 248,
+      "mmExtent": 248
+    },
+    {
+      "id": "yellow_sea",
+      "name": "BLACKOUT SERVER CITADEL",
+      "tag": "AMPHIBIOUS RAID",
+      "blurb": "Boats, helis & cyber core · 5 sectors",
+      "vehicles": true,
+      "tickets": 190,
+      "limit": 256,
+      "mmExtent": 256
+    },
+    {
+      "id": "heartland",
+      "name": "MISSOURI RIVERFRONT",
+      "tag": "FULL SCALE",
+      "blurb": "Combined arms · 6 sectors",
+      "vehicles": true,
+      "tickets": 200,
+      "limit": 340,
+      "mmExtent": 262
+    }
+  ],
+  "mp_modes": [
+    {
+      "id": "tdm",
+      "name": "TEAM DEATHMATCH",
+      "shortName": "TDM",
+      "desc": "Eliminate opposing squad members to reach the score limit.",
+      "scoreLabel": "KILLS",
+      "targetScore": 50
+    },
+    {
+      "id": "ctf",
+      "name": "CAPTURE THE FLAG",
+      "shortName": "CTF",
+      "desc": "Infiltrate the enemy base, steal their flag, and return it home.",
+      "scoreLabel": "CAPTURES",
+      "targetScore": 3
+    },
+    {
+      "id": "conquest",
+      "name": "CONQUEST",
+      "shortName": "CONQUEST",
+      "desc": "Capture and hold strategic sectors to bleed enemy tickets.",
+      "scoreLabel": "TICKETS",
+      "targetScore": 200
+    },
+    {
+      "id": "base_defense",
+      "name": "BASE DEFENSE",
+      "shortName": "DEFENSE",
+      "desc": "Hold the fortified stronghold against escalating assault waves.",
+      "scoreLabel": "WAVES",
+      "targetScore": 5
+    }
+  ],
+  "mp_maps": [
+    {
+      "id": "gtb",
+      "name": "GTB — URBAN GRID",
+      "tag": "CITY · 81 BLOCKS",
+      "blurb": "Downtown streets, contracts, interiors & vehicles",
+      "worldMode": "gtb",
+      "vehicles": true,
+      "tickets": 150,
+      "limit": 260,
+      "mmExtent": 262
+    },
+    {
+      "id": "north_sea",
+      "name": "NORTH SEA SPY SHIP",
+      "tag": "CLOSE QUARTERS",
+      "blurb": "Boarding deck · Infantry · 5 sectors",
+      "vehicles": false,
+      "tickets": 95,
+      "limit": 96,
+      "mmExtent": 96,
+      "worldMode": "bf"
+    },
+    {
+      "id": "quarry",
+      "name": "CINDER QUARRY",
+      "tag": "CLOSE QUARTERS",
+      "blurb": "No vehicles · 5 sectors",
+      "vehicles": false,
+      "tickets": 90,
+      "limit": 104,
+      "mmExtent": 104,
+      "worldMode": "bf"
+    },
+    {
+      "id": "crossroads",
+      "name": "RIVERBEND CROSSROADS",
+      "tag": "MID RANGE",
+      "blurb": "Mechanized · 5 sectors",
+      "vehicles": true,
+      "tickets": 140,
+      "limit": 194,
+      "mmExtent": 194,
+      "worldMode": "bf"
+    },
+    {
+      "id": "kharkiv",
+      "name": "KHARKIV WINTER FRONT",
+      "tag": "WINTER ARMOR",
+      "blurb": "Snow trenches · Tanks · 5 sectors",
+      "vehicles": true,
+      "tickets": 155,
+      "limit": 210,
+      "mmExtent": 210,
+      "worldMode": "bf"
+    },
+    {
+      "id": "guam",
+      "name": "GUAM AIRFIELD STRIKE",
+      "tag": "AIRFIELD ASSAULT",
+      "blurb": "Jets, helis & armor · 5 sectors",
+      "vehicles": true,
+      "tickets": 185,
+      "limit": 248,
+      "mmExtent": 248,
+      "worldMode": "bf"
+    },
+    {
+      "id": "yellow_sea",
+      "name": "BLACKOUT SERVER CITADEL",
+      "tag": "AMPHIBIOUS RAID",
+      "blurb": "Boats, helis & cyber core · 5 sectors",
+      "vehicles": true,
+      "tickets": 190,
+      "limit": 256,
+      "mmExtent": 256,
+      "worldMode": "bf"
+    },
+    {
+      "id": "heartland",
+      "name": "MISSOURI RIVERFRONT",
+      "tag": "FULL SCALE",
+      "blurb": "Combined arms · 6 sectors",
+      "vehicles": true,
+      "tickets": 200,
+      "limit": 340,
+      "mmExtent": 262,
+      "worldMode": "bf"
+    }
+  ]
+}

@@ -14,22 +14,22 @@ The Godot project now owns the primary native implementation of the character, w
 
 ### 1.1 Playable modes
 
-- **Freeroam / open-world:** Explore Kansas City, run roleplay contracts, customize a character, enter vehicles, collect stashes, use vendors, and equip street weapons.
-- **Single-player campaign:** Act I: *Shattered Grid* is staged in Kansas City. The campaign uses mission scenes, objectives, dialogue, checkpoints, and death rewind.
-- **Battlefield multiplayer:** Conquest and other battlefield rules use Kansas City or theatre maps, AI squads, capture sectors, vehicles, and faction/team presentation.
-- **Arena multiplayer:** Tactical arena maps provide smaller infantry and combined-arms sessions.
-- **Air/vehicle content:** Battlefield and arena worlds support drivable ground vehicles and some aircraft/vehicle systems. The browser implementation is vehicle-oriented rather than a fully finished fixed-wing flight product.
+- **Freeroam / open-world:** Explore Kansas City, run contracts, customize a character, trigger wanted-star police pursuits, enter vehicles, and equip street weapons (`godot/` Freeroam; vendors, stashes, and enterable interiors remain legacy/pending in Godot).
+- **Single-player campaign:** Act I: *Shattered Grid* (*HEARTLAND*) is staged in Kansas City in Godot 4 with 4 scenes, opening 5-shot cinematics, fast-rope helicopters, militia/USMC allies, RPG-7 gunship encounter, mission objectives, dialogue subtitles, `user://` checkpoint save/continue persistence, and death rewind.
+- **Battlefield multiplayer:** Conquest, Team Deathmatch (+HVT), Capture the Flag, Base Defense, and EW Blackout Jammers run across Kansas City (`gtb` Urban Grid), Missouri Riverfront (`heartland`), and tactical theatres with AI squads, sectors/objectives, and vehicles.
+- **Arena multiplayer:** 6 tactical arena maps (`north_sea`, `quarry`, `crossroads`, `kharkiv`, `guam`, `yellow_sea`) support smaller infantry and combined-arms sessions.
+- **Air/vehicle content:** Godot 4 supports 7 drivable/piloted vehicle types (`car`, `police`, `humvee`/`armored`, `tank`, `heli`, `plane`, `boat`) with turret/gun weapons; fixed-wing flight combat remains arcade/partial.
 
 ### 1.2 Supported platforms and multiplayer
 
-- Browser controls support mouse and keyboard plus gamepad input.
-- Multiplayer supports a Node/WebSocket host, WebRTC/P2P fallback, LAN, public tunnels, and static-hosted peer session discovery.
-- Proximity voice chat is integrated with the multiplayer transport.
-- Multiplayer state synchronizes player position, stance, aiming/firing, lean, vehicle state, health, and match objectives through the browser networking layer.
+- Godot 4 supports keyboard and mouse plus gamepad bindings (movement, jump, sprint, fire/aim triggers, crouch, reload, interact, shoulder-button lean, and right-stick look).
+- Godot 4 native multiplayer uses `ENetMultiplayerPeer` for LAN / Direct IP hosting and joining (`MenuUI` + CLI `--host` / `--join`), alongside the legacy Three.js Node/WebSocket/WebRTC transport.
+- Legacy proximity voice chat exists in the browser build only (not yet ported to Godot `MultiplayerManager`).
+- Godot ENet multiplayer synchronizes match configuration, player position, yaw/pitch, crouch/prone/slide, cover state, lean, aiming/firing/reloading, weapon slots, hit damage, and 3P 2-bone IK rigs (vehicle occupancy sync in ENet remains pending).
 
 ### 1.3 Current weapons and equipment
 
-The browser implementation has separate street and Battlefield weapon pools. Battlefield loadouts include assault rifles, pistols, rocket launchers, SMGs, shotguns, LMGs, DMRs, attachments, grenades, and field equipment. The player can draw, holster, reload, aim down sights, switch optics, inspect attachments, and use melee or a flashlight.
+Godot 4 implements both separate weapon pools (`STREET_WEAPONS` 6 slots, `BF_WEAPONS` 9 slots): pistols, carbines/assault rifles, SMGs, shotguns, sniper rifles, LMGs, DMRs, and RPG-7 rocket launchers, with dedicated 1P viewmodels and 3P IK rigs. The player can draw/holster (`U`), switch slots (`1`–`9`), reload (`R`), aim down sights, cycle optics (`P`), cycle zoom (`B`), throw grenades (`G`), melee (`X`), toggle flashlight (`L`), and bandage in cover (`H`).
 
 ## 2. Cover and Lean System
 
@@ -58,36 +58,38 @@ Tucked state currently requires that the player remain in cover, is not aiming, 
 Cover also contributes to gameplay behavior:
 
 - Crouched and tucked positions reduce AI hit chance and enemy targeting exposure.
-- Hard cover is checked for shrapnel, explosions, and gunfire line of sight.
-- The player can crouch and bandage while in cover.
-- AI troops seek nearby hard cover, duck in cover, peek out to attack, and bound from cover to cover.
-- Vehicles serve as hard cover and are included in player and AI cover selection.
+- Hard cover is checked for shrapnel, explosions, and gunfire line of sight (plus thin-wall penetration up to `0.48m` in Godot `ProjectileManager`).
+- The player can crouch and bandage (`H`) while in cover (`+35 HP`).
+- AI troops in Godot query `get_hit_heights()` for target LOS, aim height, and tucked/prone spread penalties; full AI cover-seeking, duck/peek, and suppression flinch remain backlog targets in Godot.
+- Vehicles are included in Godot's `collision_mask = 1 | 2` cover rays for player cover selection.
+
+*(Godot 4 runtime verification: `tests/tactical_infantry_check.gd` verifies `0.5`–`1.5m` barrier snap, tucked `0.95/0.65` vs peek `1.62/1.40` hit heights, crouch-bandage healing, and stand exit.)*
 
 ### 2.2 Lean
 
 Lean is independent of the cover state and does not require cover. The player can lean left or right at any supported stance.
 
 - **Keyboard:** `Q` leans left and `E` leans right.
-- **Gamepad:** the lean buttons are bound to the shoulder button inputs.
+- **Gamepad:** the lean buttons are bound to the shoulder button inputs (`JoypadButton` 9 / 10 in `godot/project.godot`).
 - Lean has a smoothed range of `-1` (left) to `+1` (right).
-- Lean moves the camera sideways by up to 0.42 units.
-- Lean applies a small camera roll and weapon cant to communicate the exposed position.
-- Lean is blocked when the intended lean position would collide with a wall or solid surface.
+- Lean moves the camera sideways by up to 0.42 units (`LEAN_MAX_OFFSET := 0.42`).
+- Lean applies a small camera roll (`0.10` in 1P, `0.06` in 3P) and weapon cant to communicate the exposed position.
+- Lean is blocked when the intended lean position would collide with a wall or solid surface (`compute_allowed_lean()` in `player.gd`).
 - The standing/crouching/prone stance system remains active while leaning.
-- Multiplayer sends the smoothed lean value to peers for 1P/3P animation synchronization.
+- Godot ENet multiplayer sends the smoothed `lean` value to peers for 3P animation synchronization.
 
-`E` is also the default interact key in some states. It retains interaction behavior unless the player is currently aiming, in which case it is prioritized for leaning. Lean left/right HUD status appears as `LEAN L` or `LEAN R`.
+`E` leans right (vehicle/interact is bound to `F` in `godot/project.godot`). Lean left/right HUD status appears as `LEAN L` or `LEAN R`.
 
 ### 2.3 Stances
 
-- **Crouch:** tap C/Ctrl on keyboard or the crouch gamepad button. A tap from standing enters crouch; a tap while crouched returns to standing.
-- **Prone:** hold crouch for approximately 0.34 seconds while starting from standing or crouch.
-- **Stand:** from prone, press crouch once to step to crouch; hold longer to stand.
-- **Slide:** sprint at sufficient speed and tap crouch to initiate a timed tactical slide.
-- **Jump / vault:** jump over qualifying low obstacles or stand up after crouching.
-- **Prone movement:** slow movement and a lower eye/body profile.
+- **Crouch:** tap `C`/`Ctrl` on keyboard or the crouch gamepad button. A tap from standing enters crouch; a tap while crouched returns to standing.
+- **Prone:** hold crouch (`C`/`Ctrl`) for `0.34` seconds (`PRONE_HOLD_TIME`) while starting from standing or crouch, or toggle directly via `Z`.
+- **Stand:** from prone, tap crouch once to step to crouch; hold crouch (`0.34s`) to stand.
+- **Slide:** sprint at sufficient speed (`> 5.5`) and tap crouch to initiate a timed tactical slide (`0.55s`).
+- **Jump / vault:** jump or vault over qualifying low obstacles (`_try_vault()`).
+- **Prone movement:** slow movement (`1.2`) and a lower eye/body profile (`0.55`/`0.35`).
 
-Stance changes affect movement speed, eye height, weapon spread, recoil, AI hit chance, and player hit-height calculation.
+Stance changes affect movement speed, eye height, weapon spread (`0.72x` crouch, `0.50x` prone), recoil (`0.78x` crouch, `0.62x` prone), AI hit chance/spread, and player hit-height calculation.
 
 ## 3. Campaign
 
@@ -140,24 +142,24 @@ The active Battlefield implementation is a team-based sector-control mode. Playe
 - Capturing sectors changes team ownership and objective flow.
 - AI squads rally toward high-priority sectors.
 - Vehicles, infantry, and armor share the same world and combat systems.
-- The browser HUD tracks tickets, sector ownership, capture state, minimap indicators, team status, and reinforcements.
+- Godot HUD (`hud.gd`) tracks tickets/kills/captures/waves/Core HP, sector ownership, EW Jammer status, ENet peer count, minimap indicators, compass bearing, and directional incoming damage.
 
 ### 5.2 Additional modes
 
-The UI and match configuration include Conquest, Team Deathmatch, Capture the Flag, and Base Defense. These modes are implemented through the browser match/mode state and should be tracked by their live behavior as the living implementation is expanded.
+All four multiplayer modes (**Conquest**, **Team Deathmatch** with promotable `+3` HVT, **Capture the Flag** with 3D pickup/carry/drop/capture flags, and **Base Defense** with 5 waves, 1,000 HP Command Core, Resupply Crate, Wave 5 Boss, and EW Blackout Jammers) are implemented and verified in Godot (`scripts/modes_manager.gd`, `tests/multiplayer_check.gd`) across all 8 maps (`gtb`, `heartland`, `north_sea`, `quarry`, `crossroads`, `kharkiv`, `guam`, `yellow_sea`).
 
 ### 5.3 Multiplayer fidelity
 
-Peers synchronize:
+Godot ENet peers (`scripts/multiplayer_manager.gd`) synchronize:
 
 - Position and movement
-- Camera mode
+- Camera mode (`third_person`)
 - Crouch/prone/slide state
-- Cover state
-- Lean state
-- Aim/firing/reload state
-- Health and respawn state
-- Vehicle and weapon state where applicable
+- Cover state (`in_cover`)
+- Lean state (`lean`)
+- Aim/firing/reload/weapon slot & tracers
+- Health & remote hit damage
+- Vehicle occupancy (`in_vehicle`, `vehicle_kind`) & match config (`mode`, `map`, `ruleset`)
 
 ## 6. Arsenal
 
@@ -179,17 +181,19 @@ The visual style is low-poly realistic with high-contrast tactical information.
 
 ### 7.1 Infantry HUD
 
-- Compass/objective markers
-- Real downtown Kansas City or Battlefield minimap
-- Stance, camera, flashlight, and zoom status
-- Weapon silhouette, ammunition, attachments, and fire mode
-- Capture-sector and ticket feedback
-- Hitmarkers and directional damage indicators
-- Hardcore presentation should remove nonessential HUD elements
+- Heading compass (`N..NW  deg°`) and objective markers
+- Real downtown Kansas City or Battlefield minimap (jammed during EW Blackout)
+- Stance, camera, flashlight, grenade, and optic/zoom status
+- Weapon name and ammunition counter
+- Capture-sector, ticket, TDM/CTF score, Base Defense wave/Core HP, and ENet peer feedback
+- Hitmarkers and directional incoming damage indicators (`▲ FRONT`, `▼ REAR`, `◀ LEFT`, `▶ RIGHT`)
+- Hardcore mode (`ruleset == "hardcore"`) strips nonessential HUD elements (`minimap`, `health_bar`, `armor_bar`, `ammo_label`, `compass_label`, `crosshair`)
+
+*(Pending in Godot: weapon silhouette icons and selector fire-mode indicator.)*
 
 ### 7.2 Stance/status presentation
 
-The status pill reflects the current stance and camera mode:
+The status pill (`player.get_stance_pill()`) reflects the current stance and camera mode:
 
 - `STAND · 1P/3P`
 - `CROUCH · 1P/3P`
@@ -225,11 +229,11 @@ Attachment effects may alter recoil, spread, damage range, bullet velocity, wall
 
 Ground vehicles use hull and subsystem damage models in the Battlefield design:
 
-- MBT: 1,000 HP
-- IFV: 500 HP
-- Light tactical/MRAP: 250 HP
+- MBT (`tank`): 1,000 HP
+- IFV (`armored`): 500 HP
+- Light tactical/MRAP (`humvee`, `car`, `suv`, `police`, `boat`): 250 HP
 
-Directional armor, track damage, turret damage, APS, smoke, repair, and repair-torch roles are intended systems. Implemented/verified behavior should be recorded here only after its browser or Godot runtime is tested.
+Godot `vehicle.gd` implements the `1000 / 500 / 250 HP` tiers, directional armor (`0.55x` front / `1.0x` side / `1.65x` rear), track subsystem damage (`track_hp` slowing vehicle movement to `40%`), and `repair()`. APS, smoke, and handheld repair-torch equipment remain pending.
 
 ## 10. Air Combat
 
@@ -249,6 +253,7 @@ These remain aspirational or partial until each mechanic has browser/Godot runti
 The Kansas City experience combines combat, roleplay, traffic, landmarks, and contracts:
 
 - Explore a streamed low-poly downtown world.
+  - **Godot, partial:** OSM-derived road classes use small tiled markings/sidewalk hints; the station-area road extract, Washington Square Park, Crown Center fountain, rail strips and Missouri Riverbank are represented. `3030` low-poly buildings include `1339` southern OSM building ways. OSM `bridge=yes` roads have elevated collision decks and terrain-following approaches, using approximate class-based clearance rather than surveyed elevations. Water levels, road/intersection details, several requested sites and some parcels remain incomplete. No matching Washington Lake feature was confirmed in the queried OSM place results, so no lake was invented; legacy landmark anchors remain approximate. See `godot/README.md` for sources, texture budget and limitations.
 - Drive or enter vehicles.
 - Complete roleplay contracts and recoveries.
 - Purchase or collect street equipment.
@@ -259,13 +264,14 @@ The Kansas City experience combines combat, roleplay, traffic, landmarks, and co
 
 ## 12. Backlog and Next Implementation Targets
 
-- [ ] Finish cover transitions when entering/leaving crouch, aiming, or firing.
-- [ ] Validate lean wall collision consistently across both browser and Godot implementations.
-- [ ] Add and document tests for cover hit heights and lean camera offsets.
+- [x] Finish cover transitions when entering/leaving crouch, aiming, or firing (Godot `player.gd`: contextual `0.5`–`1.5m` cover, tucked vs peek, crouch-bandage, verified in `tactical_infantry_check.gd`).
+- [x] Validate lean wall collision consistently across both browser and Godot implementations (Godot `compute_allowed_lean()` + `0.42` camera offset + ENet `lean` sync verified).
+- [x] Add and document tests for cover hit heights and lean camera offsets (`godot/tests/tactical_infantry_check.gd`).
 - [ ] Finish complete Act II and Act III campaign scenes.
 - [ ] Finish fixed-wing flight control and lock-on loops.
-- [ ] Finish directional vehicle armor and repair/subsystem damage.
-- [ ] Complete faction progression and unlock economy.
-- [ ] Expand map roster: Kansas City, Eastern Europe, Pacific, Arctic.
-- [ ] Expand AI doctrine differences and squad tactics.
-- [ ] Finalize map and match-mode verification in automated tests.
+- [ ] Finish directional vehicle armor and repair/subsystem damage (`vehicle.gd` now implements 1000/500/250 HP, front/rear multipliers, track damage, and `repair()`; APS/smoke/repair-torch pending).
+- [ ] Complete faction progression and unlock economy (plus Freeroam vendors/stashes; `user://` campaign checkpoint & profile persistence are now implemented).
+- [x] Expand map roster: Kansas City (`kc_downtown`/`gtb`/`heartland`), Eastern Europe (`crossroads`, `kharkiv`), Pacific (`guam`, `yellow_sea`), Arctic/Maritime (`north_sea`, `quarry`).
+- [x] Expand AI doctrine differences and squad tactics in Godot (`npc_actor.gd` implements `coalition`/`dprk`/`russia`/`pla` doctrines, suppression cover-seeking, and wounded retreat; verified in `menu_and_launch_check.gd`).
+- [x] Finalize map and match-mode verification in automated tests (`godot/tests/multiplayer_check.gd`, `godot/tests/full_port_check.gd`, & `godot/tests/menu_and_launch_check.gd`).
+- [ ] Port proximity voice chat to Godot (`multiplayer_manager.gd` now syncs health/camera/vehicle, and `menu_ui.gd` exposes full character + 5-slot gunsmith UI).

@@ -1,107 +1,86 @@
-# HEARTLAND 26 — Godot 4 port
+# HEARTLAND — Godot 4.0 Port
 
-Port of the browser build (`heartland-kc/js/*.js`) to **Godot 4.0**. The goal is
-parity of data and behaviour, not a redesign: the same real Kansas City map,
-the same campaign acts, the same weapon handling.
+This directory contains the native **Godot 4.0** port of Heartland KC, ported from the browser implementation in [`../js/`](../js/).
 
-Open `godot/project.godot` in Godot 4.0+ and press Play.
+## Implemented Systems
 
-## What is ported
+### Character Rig, Weapons & Viewmodels
+- **`scripts/weapons_data.gd`**: Street (`STREET_WEAPONS`, 6 weapons) and Battlefield (`BF_WEAPONS`, 9 weapons) weapon specs, `OPTICS`, `OPTIC_POOL`, `WEAPON_FINISHES`, `WEAPON_ATTACHMENTS`, `MP_RULESETS`, ballistic helpers, and 24-bit RGB `hex(rgb, alpha)` color conversion.
+- **`scripts/character_rig.gd`**: Articulated 3P humanoid rig (`CharacterRig`) with fixed 24-bit hex colors, civilian & military outfits/hair/accessories, hitbox `Area3D`s (layer 8), all 9 3P weapon meshes (`SLOT_PISTOL` through `SLOT_AK`) with visual attachments and muzzle flash, plus 2-bone analytical arm IK (`_solve_arms_to_weapon()` / `_grip_arm()`) so both hands grip `weapon_anchor`.
+- **`scripts/weapon_viewmodel.gd`**: Dedicated 1P weapon viewmodels (`WeaponViewmodel`) for all 6 street weapons and 9 Battlefield weapons, complete with arms/sleeves, 3D see-through optics, attachments, muzzle flash, ADS, sway, lean, sprint, and reload animations.
+- **`scripts/player.gd`**: First-person and over-shoulder third-person (`V`) controller (`Head/Camera3D/Viewmodel` + 3P `Rig`), stances (stand/`C`/`Ctrl` crouch/`0.34s`-hold or `Z` prone/slide/vault), contextual crouch cover (`0.5`–`1.5m`) with tucked vs peek hit heights & crouch-bandage (`H`), wall-checked lean (`Q`/`E` & shoulder buttons, `0.42` offset), stance spread/recoil modifiers, holster/draw (`U` / `1`-`9`), grenade throw (`G`), melee (`X`), flashlight (`L`), optic/zoom cycling, thin-wall bullet penetration & rockets (`scripts/projectiles.gd`), and vehicle entry/exit (`F`).
 
-| Browser source | Godot target | Status |
-|---|---|---|
-| `js/world.js` (`KC.buildCity`) | `scripts/kc_world.gd` | **Done** — real footprints, terrain, roads, parks, collision, streaming |
-| `js/kc-downtown-data.js` | `data/kc_downtown.json` | **Done** — 1,691 buildings, 2,495 roads, 180 parks, 17 landmarks |
-| `js/game.js` (player, weapons) | `scripts/player.gd` | **Partial** — movement, sprint/crouch/prone, 6-weapon arsenal, reload, hitscan, holstering |
-| `js/campaign.js` | `scripts/campaign.gd` | **Partial** — the four Act I scenes, objectives, subtitles, checkpoint rewind |
-| `js/audio.js` | `scripts/audio_manager.gd` | **Partial** — streamed samples + 3D positional playback; procedural synthesis not ported |
-| `index.html` HUD | `scripts/hud.gd` | **Partial** — objective, subtitle, health, ammo |
-| `js/multiplayer.js` (rig) | not yet ported | **Pending** |
-| `js/landmarks.js`, `js/props.js` | not yet ported | **Pending** — anchors exist as `Marker3D`s |
+### Maps, Landmarks & Props
+- **`scripts/kc_world.gd`** (`data/kc_downtown.json`): Kansas City downtown world (`3030` chunked buildings seated on terrain with single-`StaticBody3D` chunk colliders; this includes `1339` added southern OSM building ways, `2495` original roads plus `362` sourced Union Station/Crown Center road fragments, terrain-draped parks, trees, `CHUNK_SIZE = 220.0`, spawn/pedestrian/traffic/vehicle spots, neighbourhood builder, plus `build_mp_zones()` / `clear_mp_zones()` for the `gtb` Urban Grid MP map with 5 sectors). Roads use five batched kind surfaces with repeating markings/sidewalk and shoulder hints; OSM rail strips and water polygons include a clipped Missouri Riverbank. Major shared-vertex intersections and selected OSM place records receive larger, high-contrast chunk-streamed labels and instanced signposts; schematic zebra markings are batched at qualifying shared street vertices.
+- **`scripts/landmarks_builder.gd`**: KC skyline and neighborhood landmarks seated on terrain (Power & Light, Kauffman Center, Union Station, Liberty Memorial + flame, T-Mobile Center, River Market, 18th & Vine + smoke, Crossroads Arts, Crown Center, Bartle Hall, West Bottoms, East Crossroads DC-3 airplane, etc.).
+- **`scripts/props_builder.gd`**: Street furniture (hydrants, benches, dumpsters, KC Streetcar shelters) and drifting clouds.
+- **`scripts/arena_world.gd`** (`data/arena_maps.json`): Arena map builder covering all 6 tactical arenas (`north_sea`, `quarry`, `crossroads`, `kharkiv`, `guam`, `yellow_sea`).
+- **`scripts/bf_world.gd`**: Missouri Riverfront (`heartland`) Battlefield conquest map builder (6 sectors, river & piers, airfield, helipads, bunkers, attachment caches, full vehicle roster).
+- **`scripts/world_manager.gd`**: Map and environment switcher across `kc_downtown`, `gtb`, `heartland`, and all 6 Arena maps.
 
-## Layout
 
+#### Downtown data and visual budget
+- Geographic geometry and the new place records are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0; terrain also uses Open-Elevation. The river is OSM multipolygon relation `18039550`, clipped to the existing terrain bounds and split along terrain mesh triangles. Added place records retain their OSM IDs. The southern road import retains source way IDs and filters overlap with the original extract; Washington Square Park uses way `132573664`, the Crown Center Square Fountain uses way `50902100`, and the square label uses relation `15011532`. `tools/import_kc_station_roads.py` and `tools/import_kc_south_buildings.py` document the road/building imports and projection. Existing legacy landmark anchors/models are approximate and have not all been independently verified.
+- Five procedural road textures and one rail texture are each **64×64 RGBA8**, mipmapped and shared by class (about 128 KiB total with mipmaps). No reference-map image or new texture asset is shipped. Street/place labels use Godot `Label3D` and its engine-managed font glyph atlas, not per-sign image files; labels are distance-limited and attached to streamed 220 m chunks.
+- This is a partial geographic representation: roads/rails/river follow simplified terrain and water levels are not surveyed. OSM `bridge=yes` roads now use elevated decks with static collision and terrain-following approaches; clearance is an approximate `2.4`–`4.8m` by road class with roughly `10:1` ramp length, not surveyed bridge elevation/grade, and untagged overpasses remain terrain-draped. Road stripes, sidewalks and shoulders are visual texture hints; crosswalks are schematic shared-vertex estimates, not a surveyed inventory, and stop bars and highway barriers are missing. Overlapping road fragments can flicker. Washington Square is a park; no matching Washington Lake feature was confirmed in the queried OSM place results, so no lake was invented. The four original small water features remain unnamed. The southern extension now contains `1339` sourced OSM building-way footprints represented as oriented low-poly boxes; exact footprint detail and some parcels remain absent. Legacy landmark models/anchors can be misplaced. Penn Valley Park, the Federal Reserve/Money Museum and Kemper/Hale arenas extend outside the terrain. Labels can overlap or be occluded; signs are approximate, not surveyed curb placements.
+
+### Multiplayer Modes, Networking, NPCs, Vehicles & UI
+- **`scripts/modes_manager.gd`**: Free-Roam Downtown KC (`freeroam`) plus all 4 Multiplayer/Skirmish modes (`conquest`, `tdm`, `ctf`, `base_defense`) with TDM High-Value Target (`★ HVT +3`), 3D CTF pickup/carry/drop/capture flags, 5-wave Base Defense Command Core + Resupply Crate + Wave 5 Boss, and destroyable 3D Electronic Warfare (EW) Blackout Jammer beacons.
+- **`scripts/multiplayer_manager.gd`**: Native Godot 4 `ENetMultiplayerPeer` networking (`HOST MATCH`, `JOIN MATCH`, `DISCONNECT`, 15 Hz state sync with remote `CharacterRig` 2-bone weapon IK, match config broadcast `_rpc_sync_match`, tracer broadcast `_rpc_weapon_fire`, and reliable remote hit damage `_rpc_player_hit`).
+- **`scripts/npc_actor.gd` & `scripts/npc_manager.gd`**: Armed civilian/militia/squad/enemy NPCs using `CharacterRig` with weapon IK, combat/AI states, tactical objective routing, and hitbox damage.
+- **`scripts/vehicle.gd` & `scripts/vehicle_manager.gd`**: Drivable vehicles (cars, police cruisers, humvees, tanks, helicopters, jets, boats) with player enter/exit (`F`).
+- **`scripts/campaign.gd` & `scripts/cinematic_camera.gd`**: Act I campaign progression, mission objectives, rewind support, and letterboxed cinematic camera sequences.
+- **`scripts/day_night_weather.gd`**: Dynamic time-of-day lighting, weather/rain particle effects, and NVG / thermal vision toggles.
+- **`scripts/audio_manager.gd`** (`assets/audio/sfx/`): 25 WAV/MP3 SFX assets with a 16-player 3D audio pool.
+- **`scripts/hud.gd`, `scripts/menu_ui.gd`, `scripts/game.gd`**: Full HUD (minimap with EW jamming, compass, directional incoming damage, scope overlay, hitmarkers, stance pills, Hardcore HUD stripping, objectives/banners, mode-specific BF scoreboard), 4-tab Main/Pause Menu (`Campaign`, `Multiplayer`, `Loadout` with full character + 5-slot Gunsmith, `Settings` with FOV/sens/profile persistence), and CLI quick-launch flags (`scenes/main.tscn`).
+
+## Running the Game & Multiplayer
+
+### Interactive Menu (`Tab` / `Esc`)
+```bash
+~/Downloads/Godot_v4.0-stable_linux.x86_64 --path godot
 ```
-godot/
-  project.godot          input map mirrors the web bindings (WASD, U to holster, ...)
-  scenes/main.tscn       Main > KCWorld, Player, Campaign, HUD, AudioManager
-  scripts/
-    game.gd              bootstrap: build world, place player, start Act I
-    kc_world.gd          real Downtown KC map builder
-    player.gd            CharacterBody3D controller + weapons
-    campaign.gd          Act I scenes and checkpoints
-    hud.gd               CanvasLayer HUD
-    audio_manager.gd     streamed weapon audio
-  data/kc_downtown.json  generated map dataset
-  assets/audio/          CC0 / CC-BY weapon samples (see LICENSES.md)
-  tests/                 headless checks (see below)
+Press `Tab` or `Esc` in-game to choose any of the **4 Multiplayer Modes** (`CONQUEST`, `TDM`, `CTF`, `BASE_DEFENSE`), **8 Maps** (`gtb`, `heartland`, `north_sea`, `quarry`, `crossroads`, `kharkiv`, `guam`, `yellow_sea`), **Ruleset** (`Core 100 HP` / `Hardcore 30 HP`), **Team** (`BLUEFOR` / `OPFOR`), and **Host / Join Match** over LAN or Direct IP (default port `7777`).
+
+### Direct CLI Quick-Launch (For Hosting / Joining / Testing Modes & Maps)
+Launch straight into a Multiplayer mode & map (host + second local client):
+```bash
+# Terminal 1 — Host CTF on Quarry (Core ruleset, port 7777):
+~/Downloads/Godot_v4.0-stable_linux.x86_64 --path godot -- --mp-mode=ctf --mp-map=quarry --mp-ruleset=core --team=blue --host --port=7777 --callsign=HOST
+
+# Terminal 2 — Join localhost as OPFOR:
+~/Downloads/Godot_v4.0-stable_linux.x86_64 --path godot -- --join=127.0.0.1 --port=7777 --team=red --callsign=P2
 ```
 
-## Coordinate system
+Supported CLI flags after `--`:
+- `--mp-mode=<conquest|tdm|ctf|base_defense>`
+- `--mp-map=<gtb|heartland|north_sea|quarry|crossroads|kharkiv|guam|yellow_sea>`
+- `--mp-ruleset=<core|hardcore>`
+- `--team=<blue|red>`
+- `--host` or `--join=<ip>`
+- `--port=<port>` (default `7777`)
+- `--callsign=<name>`
 
-Identical to the web build so data and level design transfer unchanged:
-
-- **+X = east, +Z = south**, 1 unit = 1 metre.
-- Origin is the midpoint of the landmark bounding box (39.0939 N, 94.5825 W).
-- Elevation is real: 80 m of relief from the river valley to the bluffs.
-- The generated grid stores rows south→north; `kc_world.gd` reverses once at
-  load so the mesh and the height sampler share one convention.
-
-`get_terrain_height(x, z)` is the single source of truth for ground height and
-is verified against the dataset — all 1,691 buildings sample their own recorded
-ground base with zero error.
-
-## Verification
-
-Run the headless checks (no display needed):
+## Headless Verification Suite
 
 ```bash
-GODOT=~/Downloads/Godot_v4.0-stable_linux.x86_64
-
-# Project loads, map builds, campaign starts
-$GODOT --headless --path godot --script res://tests/smoke.gd
-
-# Terrain sampler matches every building's ground base
-$GODOT --headless --path godot --script res://tests/terrain_check.gd
-
-# Player settles on the terrain instead of falling through
-$GODOT --headless --path godot --script res://tests/spawn_check.gd
+for t in rig_check terrain_check spawn_check smoke play_check audit full_port_check map_check multiplayer_check tactical_infantry_check menu_and_launch_check; do
+  timeout 30 ~/Downloads/Godot_v4.0-stable_linux.x86_64 --headless --path godot --script "res://tests/${t}.gd"
+done
 ```
 
-Render a frame to `/tmp/godot_city.png` (needs a display; use `xvfb-run` on a
-headless box):
+| Test Script | Coverage |
+|---|---|
+| `tests/rig_check.gd` | 3P rig 9 weapon slots, fixed 24-bit skin color, 2-bone arm IK error (`0.0`), 1P street (6) + BF (9) viewmodels |
+| `tests/terrain_check.gd` | All 3030 downtown + southern OSM buildings seated cleanly on terrain (`worst_err=0.0`); verifies count metadata |
+| `tests/spawn_check.gd` | Player spawn terrain alignment and floor contact (`on_floor=true`) |
+| `tests/smoke.gd` | Main scene boot, landmarks (`17`), campaign Act I active, unarmed campaign start |
+| `tests/play_check.gd` | Runtime floor grounding, weapon draw & firing ammo consumption (`12 -> 11`) |
+| `tests/audit.gd` | World mesh/collider counts (currently `318` meshes / `148` static bodies; rail and water add two meshes), NPCs, vehicles, viewmodels |
+| `tests/full_port_check.gd` | End-to-end 1P/3P weapon switching (6 street + 9 BF), all 7 BF/Arena maps, armed NPC damage & IK, 7/7 vehicles, campaign scenes & rewind, Freeroam & Conquest |
+| `tests/map_check.gd` | Road surfaces/texture budget, 1339+ southern OSM buildings, bridge deck collision/raycast, station roads, Washington Square, fountain, crosswalk mesh, river, anchors and streamed labels |
+| `tests/multiplayer_check.gd` | All 8 MP maps (`gtb` 5 sectors + `heartland` + 6 arenas), all 4 MP modes (Conquest, TDM + HVT, CTF flags, Base Defense + Resupply), EW Blackout jammer, and live 2-peer `127.0.0.1` ENet networking |
+| `tests/tactical_infantry_check.gd` | Contextual crouch cover & tucked hit heights (`0.95/0.65`), crouch-bandage (`+35 HP`), lean `0.42` & wall collision block (`0.000`), stances (`0.55/0.35` prone & `SLIDING`), thin-wall penetration, Hardcore HUD stripping, compass, directional damage, and ENet lean/cover/slide sync |
+| `tests/menu_and_launch_check.gd` | 4-tab Main Menu (`Campaign`, `Multiplayer`, `Loadout`, `Settings`), Campaign `user://` checkpoint save/continue, Free-Roam + all 4 MP mode UI launches, 5-slot Gunsmith & profile save/reload, AI doctrines & suppression, Vehicle `1000/500/250` HP/directional armor/tracks/repair, and ENet health/camera/vehicle sync |
 
-```bash
-xvfb-run -a $GODOT --path godot --script res://tests/screenshot.gd
-```
-
-Current results:
-
-```
-CHECK buildings=1691  landmarks=17  campaign_active=true  player_armed=false
-TERRAIN matched=1691/1691 worst_err=0.0
-SPAWN pos=(-227.8, 21.14, 974.6)  terrain=21.54  on_floor=true
-```
-
-## Deliberate differences from the web build
-
-- **Rendering**: Godot's Forward+ pipeline replaces the custom WebGL PS1 shader
-  (Bayer dither, 15-bit quantisation, scanlines). The palette and low-poly
-  silhouettes are preserved; add a post-process shader to restore the CRT look.
-- **Buildings** are one `MultiMesh` per facade tint rather than per-chunk merged
-  geometry — the same draw-call economy using an engine feature the browser
-  lacks. `update_streaming()` still hides whole chunks by distance.
-- **Collision** uses a `HeightMapShape3D` sampled from the same grid the
-  renderer uses, plus one `StaticBody3D` box per building.
-- **Audio** streams the existing CC0/CC-BY samples instead of synthesising
-  gunshots in a WebAudio graph.
-
-## Next steps
-
-1. Port `multiplayer.js` — the articulated character rig, pose engine and
-   weapon-finish system. The rig is the largest remaining piece.
-2. Port `landmarks.js` / `props.js` so the 17 anchored icons get their models.
-3. Bring over the campaign cinematics (keyframed camera + letterbox) and the
-   helicopter rappel insertion.
-4. Re-add the PS1 post-process shader as a `CompositorEffect` or a
-   `CanvasLayer` shader pass.
+For graphical inspection with a display or Xvfb, run `godot --rendering-method gl_compatibility --path godot --script res://tests/map_screenshot.gd`; seven PNGs are written to `/tmp/kc_map_*.png`.
