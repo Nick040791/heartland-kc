@@ -1,6 +1,7 @@
 extends Node3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
 const MuzzleFlashFX = preload("res://scripts/muzzle_flash_fx.gd")
+const DebrisPool = preload("res://scripts/debris_pool.gd")
 ## Ballistic bullets, RPG-7 rockets, frag grenades, tracers, and explosion FX.
 ##
 ## Port of spawnBallisticBullet, launchPlayerRocket, throwGrenade,
@@ -21,6 +22,14 @@ var _rockets: Array = []
 var _grenades: Array = []
 var _fx: Array = []
 var _fx_root: Node3D = null
+var _debris_pool: Node3D = null
+
+func spawn_fracture(at: Vector3, size: Vector3, count: int = 4) -> void:
+	if not is_instance_valid(_debris_pool):
+		_debris_pool = DebrisPool.new()
+		_debris_pool.name = "VehicleDebrisPool"
+		add_child(_debris_pool)
+	_debris_pool.burst(at, size, count, true)
 
 const FIREBALL_COLORS := [0xfff2a6, 0xff8a24, 0xd9381e]
 
@@ -63,6 +72,8 @@ func clear_all() -> void:
 	_rockets.clear()
 	_grenades.clear()
 	_fx.clear()
+	if is_instance_valid(_debris_pool):
+		_debris_pool.clear_pool()
 	if is_instance_valid(_fx_root):
 		_fx_root.queue_free()
 		_fx_root = null
@@ -244,6 +255,10 @@ func _step_bullets(dt: float) -> void:
 							if is_instance_valid(bm):
 								bm.position = b["pos"]
 							continue
+			if collider is StaticBody3D and float((b["weapon"] as Dictionary).get("building_damage", 0.0)) > 0.0:
+				for city in get_tree().get_nodes_in_group("city_destruction"):
+					if city.can_process() and is_instance_valid(collider.get_parent()) and collider.get_parent().get_parent() == city.chunk_root:
+						city.damage_building_shape(collider, int(hit["shape"]), float(b["weapon"]["building_damage"]), hp)
 			_on_bullet_hit(b, collider, hp, total_dist)
 			_cleanup_bullet(i)
 			continue
@@ -420,6 +435,9 @@ func _step_grenades(dt: float) -> void:
 
 func _detonate(at: Vector3, radius: float, damage: float, shooter, team: String) -> void:
 	spawn_explosion(at, maxf(1.0, radius / 6.0))
+	for city in get_tree().get_nodes_in_group("city_destruction"):
+		if city.can_process():
+			city.damage_buildings_blast(at, radius, damage)
 	if modes_manager and modes_manager.has_method("check_ew_jammer_blast"):
 		modes_manager.check_ew_jammer_blast(at, radius, damage)
 	# Splash damage to all damageable nodes in tree groups "damageable" or "npc" or "vehicle".

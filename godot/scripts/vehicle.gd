@@ -38,6 +38,9 @@ var _interior: Node3D = null
 var _steering_wheel: Node3D = null
 var _heli_lift := 0.0
 var _ai_stuck_time := 0.0
+var _wreck_flame: MeshInstance3D
+var _wreck_smoke: MeshInstance3D
+var _wreck_fx_time := 0.0
 
 var _speed := 0.0
 var _plane_throttle := 0.0
@@ -519,6 +522,12 @@ func has_native_weapons() -> bool:
 
 func _physics_process(delta: float) -> void:
 	_phase += delta
+	if _wreck_fx_time > 0.0:
+		_wreck_fx_time = maxf(0.0, _wreck_fx_time - delta)
+		_wreck_flame.visible = _wreck_fx_time > 0.0
+		_wreck_smoke.visible = _wreck_fx_time > 0.0
+		_wreck_flame.scale.y = 0.8 + 0.2 * sin(_phase * 9.0)
+		_wreck_smoke.position.y = _bounds_for_kind().y + 0.8 + fmod(_phase * 0.5, 1.0)
 	_fire_cd = maxf(0.0, _fire_cd - delta)
 	_alt_fire_cd = maxf(0.0, _alt_fire_cd - delta)
 	_cam_idle_t += delta
@@ -817,6 +826,7 @@ func _fire_vehicle_weapon(alt: bool = false) -> void:
 		var spec := WeaponsData.get_weapon(true, 1)
 		var vspec := spec.duplicate()
 		vspec["damage"] = 36.0
+		vspec["building_damage"] = 18.0
 		vspec["damage_tiers"] = [[1e9, 36.0]]
 		projectiles.spawn_bullet({
 			"origin": origin, "dir": dir, "weapon": vspec,
@@ -859,6 +869,8 @@ func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "
 		disembark_passengers()
 		if projectiles and projectiles.has_method("spawn_explosion"):
 			projectiles.spawn_explosion(global_position + Vector3(0, 1.0, 0), 1.8)
+		_fracture_wreck_parts()
+		_spawn_wreck_effects()
 		if audio and audio.has_method("crash"):
 			audio.crash(global_position)
 		_speed = 0.0
@@ -874,6 +886,39 @@ func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "
 				(mesh as MeshInstance3D).material_override = burnt_material
 		return true
 	return false
+
+
+func _fracture_wreck_parts() -> void:
+	if not is_instance_valid(_visual):
+		return
+	var count := 0
+	var bounds := _bounds_for_kind()
+	var max_volume := bounds.x * bounds.y * bounds.z * 0.32
+	var kept_hull := false
+	for child in _visual.get_children():
+		if not (child is MeshInstance3D) or not child.visible or child.mesh == null:
+			continue
+		if not kept_hull:
+			kept_hull = true
+			continue
+		var size: Vector3 = child.mesh.get_aabb().size
+		if size.x * size.y * size.z > max_volume:
+			continue
+		child.visible = false
+		if projectiles and projectiles.has_method("spawn_fracture"):
+			projectiles.spawn_fracture(child.global_position, Vector3(clampf(size.x, 0.15, 1.2), clampf(size.y, 0.12, 0.7), clampf(size.z, 0.15, 1.2)), 1)
+		count += 1
+		if count >= 3:
+			break
+
+
+func _spawn_wreck_effects() -> void:
+	# Two animated low-poly meshes, no lights or unbounded particle emitters.
+	_wreck_fx_time = 12.0
+	_wreck_flame = _box(self, Vector3(0.35, 0.8, 0.35), _mat(0xe65a19, 1.0, 0.0, 1.0, 0xc84410), Vector3(0, _bounds_for_kind().y, 0))
+	_wreck_flame.name = "WreckFlame"
+	_wreck_smoke = _box(self, Vector3(0.65, 0.7, 0.65), _mat(0x45413c, 1.0, 0.0), Vector3(0, _bounds_for_kind().y + 0.8, 0))
+	_wreck_smoke.name = "WreckSmoke"
 
 
 func repair(amount: float) -> bool:

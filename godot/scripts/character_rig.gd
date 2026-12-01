@@ -71,6 +71,10 @@ var weapon_original_cols: Array = []   # index -> Array[Color]
 var weapon_attachments: Array = []     # index -> Dictionary[name -> Node3D]
 var carried_slots: Array = []
 var back_slot := SLOT_RIFLE
+var chest_holster: Node3D
+var chest_grenade: Node3D
+var chest_utility: Node3D
+var _weapon_transitions: Array = []
 var _draw_blend := 1.0
 var muzzle: Node3D
 var muzzle_flash: Node3D
@@ -102,13 +106,15 @@ func build(opts: Dictionary = {}) -> void:
 	military = bool(opts.get("military", false))
 	militia = bool(opts.get("militia", false))
 	owner_actor = opts.get("owner", owner_actor)
+	_weapon_transitions.clear()
 	carried_slots = opts.get("carriedSlots", [int(opts.get("weaponIndex", SLOT_PISTOL))] if bool(opts.get("drawn", false)) else []).duplicate()
 	back_slot = int(opts.get("weaponIndex", SLOT_RIFLE))
-	if back_slot == SLOT_PISTOL:
+	if back_slot == SLOT_PISTOL or back_slot == SLOT_RPG:
 		back_slot = SLOT_RIFLE if carried_slots.has(SLOT_RIFLE) else -1
 	var cfg := _config_for(opts)
 	var mats := _materials(cfg)
 	_build_body(mats, cfg)
+	_build_chest_holster(mats, int(opts.get("grenades", 0)))
 	_build_arms(mats)
 	_build_legs(mats)
 	_build_weapons(mats, cfg)
@@ -655,6 +661,31 @@ func _build_muzzle() -> void:
 	muzzle_flash = MuzzleFlashFX.create_3d_flash(muzzle, Vector3.ZERO, 0.85, false)
 
 
+func _build_chest_holster(m: Dictionary, grenade_count: int) -> void:
+	chest_holster = Node3D.new()
+	chest_holster.name = "ChestHolster"
+	chest.add_child(chest_holster)
+	chest_utility = Node3D.new()
+	chest_utility.name = "ChestUtilityPouch"
+	chest_utility.position = Vector3(-0.19, 0.20, -0.22)
+	chest.add_child(chest_utility)
+	_box(chest_utility, Vector3(0.13, 0.17, 0.08), m["dark"], Vector3.ZERO)
+	_box(chest_utility, Vector3(0.14, 0.035, 0.09), m["armor"], Vector3(0, 0.035, -0.005))
+	chest_utility.visible = military or militia
+	chest_grenade = Node3D.new()
+	chest_grenade.name = "ChestGrenade"
+	chest_grenade.position = Vector3(0.13, 0.30, -0.21)
+	chest_holster.add_child(chest_grenade)
+	_cyl(chest_grenade, 0.035, 0.045, 0.12, m["dark"], Vector3.ZERO, 6)
+	_box(chest_grenade, Vector3(0.025, 0.025, 0.025), m["metal"] if m.has("metal") else m["dark"], Vector3(0, 0.07, 0))
+	set_grenade_count(grenade_count)
+
+
+func set_grenade_count(count: int) -> void:
+	if is_instance_valid(chest_grenade):
+		chest_grenade.visible = count > 0
+
+
 func _build_hitboxes() -> void:
 	_add_hitbox(head_pivot, "head", 0.22, Vector3(0, 0.18, 0))
 	_add_hitbox(chest, "torso", 0.34, Vector3(0, 0.36, 0))
@@ -703,26 +734,38 @@ func set_weapon(index: int, drawn: bool = true) -> void:
 	armed = drawn
 	if drawn and not carried_slots.has(next_slot):
 		carried_slots.append(next_slot)
-	if next_slot != SLOT_PISTOL and carried_slots.has(next_slot):
+	if next_slot != SLOT_PISTOL and next_slot != SLOT_RPG and carried_slots.has(next_slot):
 		back_slot = next_slot
+	if changed:
+		_weapon_transitions.clear()
 	for i in range(weapon_models.size()):
 		var w: Node3D = weapon_models[i]
 		if w == null:
 			continue
 		var held := drawn and i == weapon_index
-		var holstered := carried_slots.has(i) and not held and (i == SLOT_PISTOL or i == back_slot)
-		var parent := weapon_anchor if held or not holstered else chest
+		var holstered := carried_slots.has(i) and not held and (i == SLOT_PISTOL or i == SLOT_RPG or i == back_slot)
+		var was_visible := w.visible and w.is_inside_tree() and w.is_visible_in_tree()
+		var old_global := w.global_position if was_visible else Vector3.ZERO
+		var parent := weapon_anchor if held or not holstered else (chest_holster if i == SLOT_RPG else chest)
 		if w.get_parent() != parent:
 			w.get_parent().remove_child(w)
 			parent.add_child(w)
 		w.visible = held or holstered
-		if held or not holstered:
-			w.position = Vector3.ZERO
-			w.rotation = Vector3.ZERO
-		else:
-			w.position = Vector3(0.20, 0.06, 0.02) if i == SLOT_PISTOL else Vector3(-0.09, 0.42, 0.27)
-			w.rotation = Vector3(PI * 0.5, 0.0, -0.15 if i != SLOT_PISTOL else 0.0)
+		var target := Vector3.ZERO
+		if holstered:
+			if i == SLOT_PISTOL:
+				target = Vector3(0.20, 0.06, 0.02)
+			elif i == SLOT_RPG:
+				target = Vector3(-0.15, 0.38, -0.24)
+			else:
+				target = Vector3(-0.09, 0.42, 0.27)
+		w.position = target
+		w.rotation = Vector3(PI * 0.5, 0.0, -0.15 if i != SLOT_PISTOL else 0.0) if holstered else Vector3.ZERO
 		w.scale = Vector3.ONE
+		if changed and was_visible and w.visible and parent.is_inside_tree():
+			var start := parent.to_local(old_global)
+			w.position = start
+			_weapon_transitions.append({"node": w, "from": start, "to": target, "time": 0.0})
 	if changed and drawn:
 		_draw_blend = 0.65
 	if weapon_anchor:
@@ -745,6 +788,13 @@ func set_body_visible(vis: bool) -> void:
 ## Drive the skeleton and lock both hands onto the weapon with 2-bone IK.
 func set_pose(pose: Dictionary) -> void:
 	var dt := float(pose.get("dt", 0.016))
+	for i in range(_weapon_transitions.size() - 1, -1, -1):
+		var transition: Dictionary = _weapon_transitions[i]
+		transition["time"] = minf(1.0, float(transition["time"]) + dt / 0.22)
+		var w: Node3D = transition["node"]
+		w.position = (transition["from"] as Vector3).lerp(transition["to"], float(transition["time"]))
+		if float(transition["time"]) >= 1.0:
+			_weapon_transitions.remove_at(i)
 	_draw_blend = minf(1.0, _draw_blend + dt * 2.5)
 	if armed and weapon_models.size() > weapon_index:
 		(weapon_models[weapon_index] as Node3D).scale = Vector3.ONE * _draw_blend

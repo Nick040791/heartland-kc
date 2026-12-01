@@ -264,6 +264,7 @@ func _rebuild_rig() -> void:
 	opts["owner"] = self
 	opts["drawn"] = armed
 	opts["weaponIndex"] = int(current_weapon_spec()["rig_slot"])
+	opts["grenades"] = grenades
 	opts["carriedSlots"] = []
 	for spec in current_weapons_list():
 		var slot := int(spec["rig_slot"])
@@ -1034,6 +1035,7 @@ func _update_camera_and_rig(dt: float) -> void:
 		_rig_yaw = wrapf(_rig_yaw + yaw_diff * (1.0 - exp(-dt * 12.0)), -PI, PI)
 		rig.rotation.y = _rig_yaw
 		var rel_strafe := wrapf(raw_move_yaw - _rig_yaw, -PI, PI) if horiz_spd > 0.35 else 0.0
+		rig.set_grenade_count(grenades)
 		rig.set_pose({
 			"dt": dt,
 			"walkPhase": _bob_phase,
@@ -1281,6 +1283,7 @@ func _leave_body() -> void:
 	opts["military"] = bf_mode
 	opts["drawn"] = armed
 	opts["weaponIndex"] = int(current_weapon_spec()["rig_slot"])
+	opts["grenades"] = grenades
 	opts["carriedSlots"] = []
 	for spec in current_weapons_list():
 		var slot := int(spec["rig_slot"])

@@ -125,6 +125,7 @@ func setup(opts: Dictionary) -> void:
 	rig_opts["owner"] = self
 	rig_opts["drawn"] = armed
 	rig_opts["weaponIndex"] = weapon_slot
+	rig_opts["grenades"] = int(opts.get("grenades", 1 if military or militia else 0))
 	if actor_type == "cop":
 		rig_opts["outfit"] = "field_jacket"
 		rig_opts["shirtColor"] = 0x243b5a
