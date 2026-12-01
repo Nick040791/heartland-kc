@@ -19,6 +19,8 @@ var multiplayer_manager: Node = null
 
 var _bullets: Array = []
 var _rockets: Array = []
+const ROCKET_TRAIL_INTERVAL := 0.035
+const ROCKET_TRAIL_LIFE := 1.1
 var _grenades: Array = []
 var _fx: Array = []
 var _fx_root: Node3D = null
@@ -152,11 +154,28 @@ func spawn_rocket(origin: Vector3, dir: Vector3, weapon: Dictionary, shooter = n
 	tip.rotation.x = -PI * 0.5
 	tip.position.z = -0.40
 	mesh.add_child(tip)
+	var flame := MeshInstance3D.new()
+	var flame_mesh := CylinderMesh.new()
+	flame_mesh.top_radius = 0.05
+	flame_mesh.bottom_radius = 0.0
+	flame_mesh.height = 0.5
+	flame_mesh.radial_segments = 6
+	flame.mesh = flame_mesh
+	var flame_mat := StandardMaterial3D.new()
+	flame_mat.albedo_color = WeaponsData.hex(0xffa02a, 0.9)
+	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame.material_override = flame_mat
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flame.rotation.x = -PI * 0.5
+	flame.position.z = 0.55
+	mesh.add_child(flame)
 	mesh.position = origin
 	mesh.look_at_from_position(origin, origin + d, Vector3.UP)
 	add_child(mesh)
 
 	_rockets.append({
+		"trail_t": 0.0,
 		"pos": origin,
 		"vel": d * float(weapon.get("velocity", 58.0)),
 		"damage": float(weapon.get("damage", 340.0)),
@@ -381,6 +400,15 @@ func _step_rockets(dt: float) -> void:
 		r["pos"] = next
 		r["vel"] = vel
 		var m: Node3D = r["mesh"]
+		r["trail_t"] = float(r["trail_t"]) - dt
+		if float(r["trail_t"]) <= 0.0 and vel.length_squared() > 0.01:
+			r["trail_t"] = ROCKET_TRAIL_INTERVAL
+			_ensure_fx_root()
+			_spawn_smoke_puff(next - vel.normalized() * 0.5, randf_range(0.16, 0.26), false)
+			var puff: Dictionary = _fx.back()
+			puff["life"] = ROCKET_TRAIL_LIFE
+			puff["max"] = ROCKET_TRAIL_LIFE
+			puff["vel"] = Vector3(randf_range(-0.15, 0.15), randf_range(0.2, 0.5), randf_range(-0.15, 0.15))
 		if is_instance_valid(m):
 			m.position = next
 			if vel.length_squared() > 0.01:
