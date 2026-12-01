@@ -9,6 +9,7 @@ const CinematicCamera = preload("res://scripts/cinematic_camera.gd")
 const ModesManager = preload("res://scripts/modes_manager.gd")
 const MultiplayerManager = preload("res://scripts/multiplayer_manager.gd")
 const MenuUI = preload("res://scripts/menu_ui.gd")
+const JoypadMapper = preload("res://scripts/joypad_mapper.gd")
 ## Entry point for the Godot 4 port of HEARTLAND 26.
 ##
 ## Bootstraps KCWorld, WorldManager, Player (1P Viewmodel + 3P IK Rig),
@@ -29,6 +30,7 @@ var day_weather: DayNightWeather
 var cinematic: CinematicCamera
 var hud: CanvasLayer
 var menu_ui: MenuUI
+var joypad_mapper: Node
 var audio: Node
 
 
@@ -78,6 +80,10 @@ func _ready() -> void:
 	menu_ui = MenuUI.new()
 	menu_ui.name = "MenuUI"
 	add_child(menu_ui)
+
+	joypad_mapper = JoypadMapper.new()
+	joypad_mapper.name = "JoypadMapper"
+	add_child(joypad_mapper)
 
 	# Wire cross-system references.
 	projectiles.audio = audio
@@ -129,6 +135,7 @@ func _ready() -> void:
 	menu_ui.day_weather = day_weather
 	menu_ui.audio = audio
 	menu_ui.campaign = campaign
+	menu_ui.joypad_mapper = joypad_mapper
 
 	# Signal wiring.
 	campaign.objective_changed.connect(hud.show_objective)
@@ -156,24 +163,55 @@ func _ready() -> void:
 	# Restore persisted player profile if present.
 	if player.has_method("load_profile"):
 		player.load_profile()
+	if joypad_mapper and player and player.get("pad_axis_mode") != null:
+		joypad_mapper.set_mode(String(player.get("pad_axis_mode")))
 
 	# Initial downtown vehicles + start Act I (or Main Menu in windowed launch / CLI MP args).
 	_place_player()
 	vehicle_manager.spawn_from_world(world)
 	_sync_ammo_hud()
 
+	var launch := String(get_tree().root.get_meta("heartland_launch", ""))
+	if get_tree().root.has_meta("heartland_launch"):
+		get_tree().root.remove_meta("heartland_launch")
 	if not _apply_cli_mp_args():
-		campaign.start_act1()
-		await get_tree().physics_frame
-		_snap_player_to_ground()
-		await get_tree().physics_frame
-		await get_tree().physics_frame
-		_snap_player_to_ground()
-		if DisplayServer.get_name() != "headless":
-			menu_ui.open_menu("campaign")
+		if launch == "play_custom":
+			var map_name := String(get_tree().root.get_meta("heartland_map", ""))
+			get_tree().root.remove_meta("heartland_map")
+			start_freeroam()
+			var loader = load("res://scripts/custom_map_loader.gd").new()
+			var data: Dictionary = loader.load_map(map_name)
+			if not data.is_empty():
+				loader.populate(world, data)
+				var spawn: Variant = loader.player_spawn(data)
+				if spawn is Vector3:
+					player.global_position = spawn + Vector3(0, 1.2, 0)
+					player.velocity = Vector3.ZERO
+			else:
+				push_error("Custom map load failed: " + loader.error)
+			menu_ui.close_menu()
+		elif launch == "multiplayer" or launch == "settings":
+			menu_ui.open_menu(launch)
+		else:
+			campaign.start_act1()
+			await get_tree().physics_frame
+			_snap_player_to_ground()
+			await get_tree().physics_frame
+			await get_tree().physics_frame
+			_snap_player_to_ground()
+			if DisplayServer.get_name() != "headless":
+				menu_ui.open_menu("campaign")
+
+
+func _clear_custom_map() -> void:
+	var custom := world.get_node_or_null("CustomMap") if world else null
+	if custom:
+		world.remove_child(custom)
+		custom.queue_free()
 
 
 func start_campaign() -> void:
+	_clear_custom_map()
 	projectiles.clear_all()
 	var w := world_manager.switch_map("kc_downtown")
 	campaign.world = w
@@ -187,6 +225,7 @@ func start_campaign() -> void:
 
 
 func continue_campaign() -> void:
+	_clear_custom_map()
 	projectiles.clear_all()
 	var w := world_manager.switch_map("kc_downtown")
 	campaign.world = w
@@ -205,6 +244,7 @@ func _on_quit_requested() -> void:
 
 
 func start_freeroam() -> void:
+	_clear_custom_map()
 	projectiles.clear_all()
 	var w := world_manager.switch_map("kc_downtown")
 	player.world = w
@@ -214,6 +254,7 @@ func start_freeroam() -> void:
 
 
 func start_battlefield(mode_id: String, map_id: String, ruleset_id: String, team: String = "blue") -> void:
+	_clear_custom_map()
 	projectiles.clear_all()
 	var w := world_manager.switch_map(map_id)
 	player.world = w
@@ -376,7 +417,8 @@ func _process(delta: float) -> void:
 	var near_veh := vehicle_manager.find_nearest(player.global_position) if (vehicle_manager and player.active_vehicle == null) else null
 	var hint := "[F] ENTER %s" % near_veh.kind.to_upper() if near_veh != null else ("[F] EXIT VEHICLE" if player.active_vehicle != null else "")
 	var clock_txt := day_weather.get_clock_text() if day_weather else ""
-	hud.update_tactical(stance_txt, player.grenades, player.flashlight_on, String(optic.get("name", "IRON")), clock_txt, show_scope, player.active_vehicle == null and not cinematic.active, hint)
+	var show_crosshair: bool = player.active_vehicle == null and not cinematic.active and (player.third_person or player.ads_blend < 0.55)
+	hud.update_tactical(stance_txt, player.grenades, player.flashlight_on, String(optic.get("name", "IRON")), clock_txt, show_scope, show_crosshair, hint)
 
 	var active_w := world_manager.active_world
 	var lms: Dictionary = active_w.landmarks if (active_w and active_w.get("landmarks") != null) else {}

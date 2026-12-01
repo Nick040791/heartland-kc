@@ -34,6 +34,14 @@ This directory contains the native **Godot 4.0** port of Heartland KC, ported fr
 - **`scripts/audio_manager.gd`** (`assets/audio/sfx/`): 25 WAV/MP3 SFX assets with a 16-player 3D audio pool.
 - **`scripts/hud.gd`, `scripts/menu_ui.gd`, `scripts/game.gd`**: Full HUD (minimap with EW jamming, compass, directional incoming damage, scope overlay, hitmarkers, stance pills, Hardcore HUD stripping, objectives/banners, mode-specific BF scoreboard), 4-tab Main/Pause Menu (`Campaign`, `Multiplayer`, `Loadout` with full character + 5-slot Gunsmith, `Settings` with FOV/sens/profile persistence), and CLI quick-launch flags (`scenes/main.tscn`).
 
+### Startup menu and custom KC maps (partial)
+- The startup menu offers Campaign, Multiplayer, Map Editor, Settings and Quit; keyboard arrows/Enter, mouse, and Godot UI gamepad navigation select entries. Campaign uses the existing campaign menu; Multiplayer and Settings open the existing in-game tabs. Direct loading `scenes/main.tscn` still boots Act I. CLI multiplayer flags bypass the startup menu.
+- The editor uses the downtown KC terrain. Hold right mouse and use WASD, Space/C to fly; move the mouse to look. Select a type and **Place at aim** (the center +), click a collider or use **Select next** (also for markers). I/J/K/L move, Page Up/Down change height, Q/E rotate, +/- uniformly scale, Delete removes; Ctrl-Z/Y undo/redo. Grid toggle controls 1 m placement/movement; **Terrain snap** resets height. Movement in X/Z also resets height to terrain. The selected object has a label.
+- Name a map using letters, numbers, `_` or `-`; Save/Load uses `user://maps/<name>.json`. Play saves and starts downtown free-roam with those objects; the first spawn marker sets the player start. Without a spawn marker, the normal free-roam spawn is used. Reload an existing map in the editor and press Play to select it again. There is no in-game return-to-editor shortcut; quit and reopen the editor to continue editing.
+- Walls, crates, sandbags, boxes/buildings and existing hydrant/bench/dumpster props have layer-1 static collision; cover depends on actual object height and existing player cover rules. Spawn and sector markers are non-colliding; sector markers are visual only and **do not create Conquest objectives**. Placement is terrain-height snapped, not rooftop/bridge snapped. Objects are not streamed individually; large maps can be expensive.
+- **Multiplayer limitation:** custom maps cannot currently be selected for multiplayer: the host does not send map JSON or its identity, and clients do not load/sync custom objects or marker/spawn state. Do not expect matching collision across peers. Only the existing built-in map/mode selection is networked; custom-map multiplayer is unimplemented and unverified.
+- Headless `menu_editor_check` verifies menu construction/focus, editing/undo, JSON round-trip, a layer-1 physics ray, custom free-roam loading/spawn, and the multiplayer tab route. Keyboard navigation into the editor was exercised under Xvfb; controller navigation, visual editing/cover, multiplayer custom maps, and broader interactive play remain unverified. The requested Godot 4.0 headless checks passed without script or parse errors, but the dummy renderer emits `mesh_get_surface_count` shutdown errors; `play_check` also reports resources still in use on exit.
+
 ## Running the Game & Multiplayer
 
 ### Interactive Menu (`Tab` / `Esc`)
@@ -64,13 +72,14 @@ Supported CLI flags after `--`:
 ## Headless Verification Suite
 
 ```bash
-for t in rig_check terrain_check spawn_check smoke play_check audit full_port_check map_check multiplayer_check tactical_infantry_check menu_and_launch_check; do
+for t in rig_check terrain_check spawn_check smoke play_check audit full_port_check map_check multiplayer_check tactical_infantry_check menu_and_launch_check menu_editor_check; do
   timeout 30 ~/Downloads/Godot_v4.0-stable_linux.x86_64 --headless --path godot --script "res://tests/${t}.gd"
 done
 ```
 
 | Test Script | Coverage |
 |---|---|
+| `tests/menu_editor_check.gd` | Startup menu, editing/undo, saved map/collision physics, custom play and multiplayer-tab routing |
 | `tests/rig_check.gd` | 3P rig 9 weapon slots, fixed 24-bit skin color, 2-bone arm IK error (`0.0`), 1P street (6) + BF (9) viewmodels |
 | `tests/terrain_check.gd` | All 3030 downtown + southern OSM buildings seated cleanly on terrain (`worst_err=0.0`); verifies count metadata |
 | `tests/spawn_check.gd` | Player spawn terrain alignment and floor contact (`on_floor=true`) |

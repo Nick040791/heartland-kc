@@ -17,6 +17,10 @@ signal quit_game_requested
 
 const FOV_CHOICES := [65.0, 70.0, 80.0, 90.0]
 const SENS_CHOICES := [0.0014, 0.0022, 0.0034]
+const AIM_ASSIST_OPTS := ["standard", "precision", "focusing", "off"]
+const AIM_CURVE_OPTS := ["standard", "linear", "dynamic"]
+const DEADZONE_OPTS := [0.05, 0.10, 0.15, 0.20]
+const PAD_AXIS_OPTS := ["auto", "xpad", "alt"]
 const BARREL_OPTS := ["none", "heavy_barrel"]
 const MUZZLE_OPTS := ["none", "silencer", "muzzle_brake"]
 const UNDER_OPTS := ["none", "grip", "angled_grip", "laser"]
@@ -30,6 +34,7 @@ var player: Node = null
 var day_weather: Node = null
 var audio: Node = null
 var campaign: Node = null
+var joypad_mapper: Node = null
 
 var active_tab := "campaign"
 var tab_containers: Dictionary = {}
@@ -58,6 +63,10 @@ var _under_idx := 0
 var _mag_idx := 0
 var _fov_idx := 1
 var _sens_idx := 1
+var _aim_assist_idx := 0
+var _aim_curve_idx := 0
+var _deadzone_idx := 1
+var _pad_axis_idx := 0
 
 var _status_label: Label
 var _net_status_label: Label
@@ -87,6 +96,15 @@ func open_menu(tab_id: String = "campaign") -> void:
 	visible = true
 	switch_tab(tab_id)
 	refresh_campaign_save_state()
+	if player:
+		if buttons.has("aim_assist"):
+			(buttons["aim_assist"] as Button).text = "AIM ASSIST: %s" % String(player.get("aim_assist_preset")).to_upper()
+		if buttons.has("aim_curve"):
+			(buttons["aim_curve"] as Button).text = "CURVE: %s" % String(player.get("aim_response_curve")).to_upper()
+		if buttons.has("deadzone"):
+			(buttons["deadzone"] as Button).text = "DEADZONE: %.2f" % float(player.get("stick_deadzone"))
+		if buttons.has("pad_axes"):
+			(buttons["pad_axes"] as Button).text = "PAD AXES: %s" % String(player.get("pad_axis_mode")).to_upper()
 	if tab_buttons.has(active_tab):
 		(tab_buttons[active_tab] as Button).grab_focus()
 	if DisplayServer.get_name() != "headless":
@@ -331,6 +349,13 @@ func _build_ui() -> void:
 	buttons["sens"] = _btn(set_row2, "SENS: 0.0022", Callable(self, "_cycle_sens"))
 	buttons["save_settings"] = _btn(set_row2, "SAVE PROFILE", Callable(self, "_save_profile"))
 
+	var set_row3 := HBoxContainer.new()
+	set_vb.add_child(set_row3)
+	buttons["aim_assist"] = _btn(set_row3, "AIM ASSIST: STANDARD", Callable(self, "_cycle_aim_assist"))
+	buttons["aim_curve"] = _btn(set_row3, "CURVE: STANDARD", Callable(self, "_cycle_aim_curve"))
+	buttons["deadzone"] = _btn(set_row3, "DEADZONE: 0.10", Callable(self, "_cycle_deadzone"))
+	buttons["pad_axes"] = _btn(set_row3, "PAD AXES: AUTO", Callable(self, "_cycle_pad_axes"))
+
 	# ------------------------------------------------------------------ FOOTER
 	var foot_row := HBoxContainer.new()
 	root_vb.add_child(foot_row)
@@ -556,6 +581,48 @@ func _cycle_sens() -> void:
 		player.mouse_sensitivity = sv
 	if buttons.has("sens"):
 		(buttons["sens"] as Button).text = "SENS: %.4f" % sv
+	_refresh_status()
+
+
+func _cycle_aim_assist() -> void:
+	_aim_assist_idx = (_aim_assist_idx + 1) % AIM_ASSIST_OPTS.size()
+	var aid := String(AIM_ASSIST_OPTS[_aim_assist_idx])
+	if player:
+		player.aim_assist_preset = aid
+	if buttons.has("aim_assist"):
+		(buttons["aim_assist"] as Button).text = "AIM ASSIST: %s" % aid.to_upper()
+	_refresh_status()
+
+
+func _cycle_aim_curve() -> void:
+	_aim_curve_idx = (_aim_curve_idx + 1) % AIM_CURVE_OPTS.size()
+	var cid := String(AIM_CURVE_OPTS[_aim_curve_idx])
+	if player:
+		player.aim_response_curve = cid
+	if buttons.has("aim_curve"):
+		(buttons["aim_curve"] as Button).text = "CURVE: %s" % cid.to_upper()
+	_refresh_status()
+
+
+func _cycle_deadzone() -> void:
+	_deadzone_idx = (_deadzone_idx + 1) % DEADZONE_OPTS.size()
+	var dz := float(DEADZONE_OPTS[_deadzone_idx])
+	if player:
+		player.stick_deadzone = dz
+	if buttons.has("deadzone"):
+		(buttons["deadzone"] as Button).text = "DEADZONE: %.2f" % dz
+	_refresh_status()
+
+
+func _cycle_pad_axes() -> void:
+	_pad_axis_idx = (_pad_axis_idx + 1) % PAD_AXIS_OPTS.size()
+	var pmode := String(PAD_AXIS_OPTS[_pad_axis_idx])
+	if player:
+		player.pad_axis_mode = pmode
+	if joypad_mapper and joypad_mapper.has_method("set_mode"):
+		joypad_mapper.set_mode(pmode)
+	if buttons.has("pad_axes"):
+		(buttons["pad_axes"] as Button).text = "PAD AXES: %s" % pmode.to_upper()
 	_refresh_status()
 
 

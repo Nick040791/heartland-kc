@@ -20,6 +20,11 @@ The Godot project now owns the primary native implementation of the character, w
 - **Arena multiplayer:** 6 tactical arena maps (`north_sea`, `quarry`, `crossroads`, `kharkiv`, `guam`, `yellow_sea`) support smaller infantry and combined-arms sessions.
 - **Air/vehicle content:** Godot 4 supports 7 drivable/piloted vehicle types (`car`, `police`, `humvee`/`armored`, `tank`, `heli`, `plane`, `boat`) with turret/gun weapons; fixed-wing flight combat remains arcade/partial.
 
+### Godot startup menu and custom map editor (partial)
+- The Godot launch scene presents Campaign, Multiplayer, Map Editor, Settings and Quit. Existing `main.tscn` direct loads retain the campaign boot; Multiplayer and Settings reuse its menu tabs.
+- The downtown KC editor places collision-backed cover, boxes/buildings and selected street props, plus spawn and visual sector markers. It provides terrain/grid snapping, transforms, undo/redo, and JSON save/load under `user://maps`. Play loads the saved objects into downtown free-roam and uses the first spawn marker. `godot/tests/menu_editor_check.gd` covers the menu/editor round-trip, collision ray and play route; keyboard entry to the editor was checked under Xvfb.
+- **Partial:** sector markers are not Conquest objectives; no custom-map multiplayer selection, host transmission, client synchronization, or network collision agreement exists. Editor controls, cover gameplay and controller use have not received full interactive verification. See `godot/README.md` for controls and limitations.
+
 ### 1.2 Supported platforms and multiplayer
 
 - Godot 4 supports keyboard and mouse plus gamepad bindings (movement, jump, sprint, fire/aim triggers, crouch, reload, interact, shoulder-button lean, and right-stick look).
