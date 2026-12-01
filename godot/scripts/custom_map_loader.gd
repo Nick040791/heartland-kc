@@ -106,6 +106,7 @@ func create_object(parent: Node3D, object: Dictionary) -> Node3D:
 	var size: Vector3 = SIZES[kind]
 	var body := StaticBody3D.new()
 	body.name = "CollisionBody"
+	body.set_meta("surface_type", {"wall": "concrete", "crate": "wood", "sandbags": "sandbags", "building": "concrete", "hydrant": "steel", "bench": "wood", "dumpster": "sheet_metal"}[kind])
 	body.collision_layer = 1
 	body.collision_mask = 1
 	root.add_child(body)

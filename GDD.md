@@ -16,7 +16,7 @@ The Godot project now owns the primary native implementation of the character, w
 
 - **Freeroam / open-world:** Explore Kansas City, run contracts, customize a character, trigger wanted-star police pursuits, enter vehicles, and equip street weapons (`godot/` Freeroam; vendors, stashes, and enterable interiors remain legacy/pending in Godot).
 - **Single-player campaign:** Act I: *Shattered Grid* (*HEARTLAND*) is staged in Kansas City in Godot 4 with 4 scenes, opening 5-shot cinematics, fast-rope helicopters, militia/USMC allies, RPG-7 gunship encounter, mission objectives, dialogue subtitles, `user://` checkpoint save/continue persistence, and death rewind.
-- **Battlefield multiplayer:** Conquest, Team Deathmatch (+HVT), Capture the Flag, Base Defense, and EW Blackout Jammers run across Kansas City (`gtb` Urban Grid), Missouri Riverfront (`heartland`), and tactical theatres with AI squads, sectors/objectives, and vehicles.
+- **Battlefield modes (Godot partial):** local Conquest, Team Deathmatch (+HVT), Capture the Flag, Base Defense and EW jammers run on built-in maps with AI and vehicles. ENet match configuration and players synchronize, but objectives, AI and vehicle state are not authoritative/replicated.
 - **Arena multiplayer:** 6 tactical arena maps (`north_sea`, `quarry`, `crossroads`, `kharkiv`, `guam`, `yellow_sea`) support smaller infantry and combined-arms sessions.
 - **Air/vehicle content:** Godot 4 supports 7 drivable/piloted vehicle types (`car`, `police`, `humvee`/`armored`, `tank`, `heli`, `plane`, `boat`) with turret/gun weapons; fixed-wing flight combat remains arcade/partial.
 
@@ -63,9 +63,9 @@ Tucked state currently requires that the player remain in cover, is not aiming, 
 Cover also contributes to gameplay behavior:
 
 - Crouched and tucked positions reduce AI hit chance and enemy targeting exposure.
-- Hard cover is checked for shrapnel, explosions, and gunfire line of sight (plus thin-wall penetration up to `0.48m` in Godot `ProjectileManager`).
+- **Godot partial:** gunfire line of sight is checked, and bullets can penetrate one qualifying surface up to `0.48m`; blast damage currently uses distance, not a hard-cover LOS check. Shrapnel occlusion is not implemented.
 - The player can crouch and bandage (`H`) while in cover (`+35 HP`).
-- AI troops in Godot query `get_hit_heights()` for target LOS, aim height, and tucked/prone spread penalties; full AI cover-seeking, duck/peek, and suppression flinch remain backlog targets in Godot.
+- AI troops in Godot query `get_hit_heights()` for target LOS, aim height, and tucked/prone spread penalties; suppression makes them crouch and move to a calculated offset, not a verified cover location. Duck/peek and suppression flinch remain pending.
 - Vehicles are included in Godot's `collision_mask = 1 | 2` cover rays for player cover selection.
 
 *(Godot 4 runtime verification: `tests/tactical_infantry_check.gd` verifies `0.5`–`1.5m` barrier snap, tucked `0.95/0.65` vs peek `1.62/1.40` hit heights, crouch-bandage healing, and stand exit.)*
@@ -133,9 +133,7 @@ Crouching and ADS tighten weapon spread and recoil. Movement and firing increase
 
 ### 4.2 AI cover behavior
 
-NPC squads use sight checks, suppression, fireteam roles, and hard-cover searches. AI can seek cover, crouch behind it, reload, suppress positions, step sideways to expose themselves, pursue targets, retreat, or maneuver around the player's flank.
-
-Suppressive impacts make nearby troops flinch and seek cover. Wounded AI units can sprint for cover and change their immediate combat state.
+**Godot partial:** NPCs use sight checks, firing bursts, distance-based approach/retreat and strafing. Suppression adds spread, crouching and movement to an offset away/sideways from the impact; low health also causes crouching. This is not a hard-cover search, reload simulation, purposeful peek/flinch, or verified flank planning. NPC LOS treats light cover as opaque, even though their fired bullets use the shared penetration code. Richer cover behavior is a design/legacy target.
 
 ## 5. Multiplayer and Match Modes
 
@@ -151,7 +149,7 @@ The active Battlefield implementation is a team-based sector-control mode. Playe
 
 ### 5.2 Additional modes
 
-All four multiplayer modes (**Conquest**, **Team Deathmatch** with promotable `+3` HVT, **Capture the Flag** with 3D pickup/carry/drop/capture flags, and **Base Defense** with 5 waves, 1,000 HP Command Core, Resupply Crate, Wave 5 Boss, and EW Blackout Jammers) are implemented and verified in Godot (`scripts/modes_manager.gd`, `tests/multiplayer_check.gd`) across all 8 maps (`gtb`, `heartland`, `north_sea`, `quarry`, `crossroads`, `kharkiv`, `guam`, `yellow_sea`).
+**Godot partial:** four local mode implementations exist: Conquest, Team Deathmatch with HVT, CTF and Base Defense with five-wave logic and EW jammers. `tests/multiplayer_check.gd` loads all eight maps with one selected mode/ruleset per map and separately checks representative objectives; it does not test the full map × mode × ruleset matrix. Match configuration and player state are sent over ENet, but objective/score state and AI are not authoritative or replicated, so synchronized multiplayer mode outcomes are not established.
 
 ### 5.3 Multiplayer fidelity
 
@@ -164,7 +162,7 @@ Godot ENet peers (`scripts/multiplayer_manager.gd`) synchronize:
 - Lean state (`lean`)
 - Aim/firing/reload/weapon slot & tracers
 - Health & remote hit damage
-- Vehicle occupancy (`in_vehicle`, `vehicle_kind`) & match config (`mode`, `map`, `ruleset`)
+- Vehicle occupancy metadata (`in_vehicle`, `vehicle_kind`) & match config (`mode`, `map`, `ruleset`); actual vehicles, seats, damage and authority are **not** replicated
 
 ## 6. Arsenal
 
@@ -175,6 +173,10 @@ The arsenal supports US, UK, Ukrainian, German, Russian, Chinese, and North Kore
 Implemented browser weapon families include pistols, assault rifles, carbines/SMGs, DMRs, LMGs, shotguns, and rocket launchers. The native data layer also carries Battlefield weapon names and specifications.
 
 ### 6.2 Ground and air vehicles
+
+**Godot partial:** vehicles have first-person low-poly interiors and type-specific HUDs in both views. Ground gear/RPM are estimates, aircraft altitude is world Y, helicopter LIFT is signed collective input (not simulated throttle), and tank ammunition is unlimited with fixed sight zoom. Aircraft and vehicle combat remain arcade/partial. Rotor shadows are disabled and the cockpit camera excludes its solid exterior; a synthetic stationary Forward+ rotor-frame check passed, but the reported strobe has not been reproduced during real flight.
+
+Offline NPCs can board same-team vehicles as invisible passengers and military AI with distant assigned objectives can drive eligible ground vehicles directly toward them. Drivers leave on arrival or after getting stuck; there is no pathfinding, seated animation, passenger firing or seat selection. AI boarding is disabled in network matches, and vehicles/seats/damage are not network authoritative. Player/NPC bodies and vehicle wrecks persist until manager/mode cleanup; they are static, not ragdolls, and may accumulate in long sessions. Explosions do not destroy city buildings; distance streaming can hide building chunks. See `godot/README.md` for capacity, ejection and test limitations.
 
 The native port exposes drivable vehicle classes and Battlefield/arena vehicle setup. Ground vehicles include tactical cars/trucks and armored vehicles; aircraft and helicopter systems are represented across vehicle, camera, HUD, and audio infrastructure.
 
@@ -191,7 +193,7 @@ The visual style is low-poly realistic with high-contrast tactical information.
 - Stance, camera, flashlight, grenade, and optic/zoom status
 - Weapon name and ammunition counter
 - Capture-sector, ticket, TDM/CTF score, Base Defense wave/Core HP, and ENet peer feedback
-- Hitmarkers and directional incoming damage indicators (`▲ FRONT`, `▼ REAR`, `◀ LEFT`, `▶ RIGHT`)
+- Hitmarkers, directional incoming-damage labels and screen-edge arc plus red vignette; bullet direction uses launch position and blast direction uses explosion position
 - Hardcore mode (`ruleset == "hardcore"`) strips nonessential HUD elements (`minimap`, `health_bar`, `armor_bar`, `ammo_label`, `compass_label`, `crosshair`)
 
 *(Pending in Godot: weapon silhouette icons and selector fire-mode indicator.)*
@@ -261,22 +263,29 @@ The Kansas City experience combines combat, roleplay, traffic, landmarks, and co
   - **Godot, partial:** OSM-derived road classes use small tiled markings/sidewalk hints; the station-area road extract, Washington Square Park, Crown Center fountain, rail strips and Missouri Riverbank are represented. `3030` low-poly buildings include `1339` southern OSM building ways. OSM `bridge=yes` roads have elevated collision decks and terrain-following approaches, using approximate class-based clearance rather than surveyed elevations. Water levels, road/intersection details, several requested sites and some parcels remain incomplete. No matching Washington Lake feature was confirmed in the queried OSM place results, so no lake was invented; legacy landmark anchors remain approximate. See `godot/README.md` for sources, texture budget and limitations.
 - Drive or enter vehicles.
 - Complete roleplay contracts and recoveries.
-- Purchase or collect street equipment.
+- Purchase or collect street equipment (**legacy/planned for Godot**: vendors and stashes are not ported).
 - Switch between civilian roleplay and Battlefield loadouts.
-- Enter landmarks and interiors.
+- Enter landmarks and interiors (**legacy/planned for Godot**; most Godot landmarks are exterior geometry).
 - Use the weather/time-of-day, flashlight, NVG, or vehicle systems.
 - Join multiplayer sessions or continue a local campaign save.
 
 ## 12. Backlog and Next Implementation Targets
 
 - [x] Finish cover transitions when entering/leaving crouch, aiming, or firing (Godot `player.gd`: contextual `0.5`–`1.5m` cover, tucked vs peek, crouch-bandage, verified in `tactical_infantry_check.gd`).
-- [x] Validate lean wall collision consistently across both browser and Godot implementations (Godot `compute_allowed_lean()` + `0.42` camera offset + ENet `lean` sync verified).
+- [ ] Validate lean wall collision consistently across both implementations (Godot `compute_allowed_lean()` + `0.42` camera offset and ENet lean sync have headless coverage; browser parity not verified here).
 - [x] Add and document tests for cover hit heights and lean camera offsets (`godot/tests/tactical_infantry_check.gd`).
 - [ ] Finish complete Act II and Act III campaign scenes.
 - [ ] Finish fixed-wing flight control and lock-on loops.
 - [ ] Finish directional vehicle armor and repair/subsystem damage (`vehicle.gd` now implements 1000/500/250 HP, front/rear multipliers, track damage, and `repair()`; APS/smoke/repair-torch pending).
 - [ ] Complete faction progression and unlock economy (plus Freeroam vendors/stashes; `user://` campaign checkpoint & profile persistence are now implemented).
 - [x] Expand map roster: Kansas City (`kc_downtown`/`gtb`/`heartland`), Eastern Europe (`crossroads`, `kharkiv`), Pacific (`guam`, `yellow_sea`), Arctic/Maritime (`north_sea`, `quarry`).
-- [x] Expand AI doctrine differences and squad tactics in Godot (`npc_actor.gd` implements `coalition`/`dprk`/`russia`/`pla` doctrines, suppression cover-seeking, and wounded retreat; verified in `menu_and_launch_check.gd`).
-- [x] Finalize map and match-mode verification in automated tests (`godot/tests/multiplayer_check.gd`, `godot/tests/full_port_check.gd`, & `godot/tests/menu_and_launch_check.gd`).
+- [x] Expand AI doctrine differences and squad tactics in Godot (`npc_actor.gd` implements `coalition`/`dprk`/`russia`/`pla` doctrines, suppression offset movement, and wounded crouching; verified in `menu_and_launch_check.gd`).
+- [ ] Complete map and match-mode verification: existing checks sample the maps and local modes but do not cover the full combination matrix or replicated objective outcomes.
 - [ ] Port proximity voice chat to Godot (`multiplayer_manager.gd` now syncs health/camera/vehicle, and `menu_ui.gd` exposes full character + 5-slot gunsmith UI).
+
+## 13. Destruction, cover materials and carried weapons
+
+- **Destruction — planned/partial (Godot):** vehicles already take bullet/blast damage and become persistent collidable burnt wrecks; wreck meshes now share one material per wreck. There is no vehicle part fracture, pooled debris, building health/chunk destruction or destruction replication. Downtown buildings remain MultiMesh instances with per-building shapes in a chunk body. A bounded debris pool, streaming-safe instance/shape identity, durable damage state and collision updates remain to be designed and tested. No debris budget is implemented yet.
+- **Light cover — partial (Godot):** `surface_type` collider metadata defines wood, sheet metal, drywall, glass, foliage and sandbags versus impenetrable concrete, brick and steel. One layer at most, maximum `0.48m` along the ray; weapon penetration, FMJ, material resistance and measured thickness affect whether it passes and remaining damage/speed. Known editor objects and downtown building bodies are tagged; untagged static bodies retain the old generic thin-wall behavior for compatibility, so material coverage is incomplete. Impact colors vary by surface; only glass has a distinct sound (other surfaces share the existing metal impact). The same projectile path serves NPCs and players, but NPC LOS still prevents intentional firing through cover. Remote hit damage includes penetration falloff; networked cover state is not synchronized. Reverse-ray exit detection conservatively fails when another collider blocks the probe. `light_cover_check` covers representative physics cases; `tactical_infantry_check` covers a target behind an untagged thin wall.
+- **Holsters — partial (Godot):** the 3P rig reuses its weapon models for a hip sidearm and last-selected long gun on the back; the held model leaves its holster. Draw uses a brief scale blend, not a hand-to-holster animation. Player slots are derived from the available weapon pool; an NPC defaults to its equipped slot, and remote loadouts are not replicated. No separate chest utility, sling mesh, or independent loadout/inventory representation exists. `holster_check` covers rig state, not graphical fit or all modes.
+- **Audit scope:** this document contains intended design and a mixture of prior test claims; the cover, NPC, vehicle, map-editor and multiplayer distinctions above were reviewed in code in this pass. A complete line-by-line audit of every status claim remains outstanding; older verification statements should not be read as a new comprehensive audit.

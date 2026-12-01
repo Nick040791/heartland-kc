@@ -305,6 +305,7 @@ func _build_buildings() -> void:
 		# Single StaticBody3D per chunk holding one CollisionShape3D per building.
 		var body := StaticBody3D.new()
 		body.name = "BuildingBody"
+		body.set_meta("surface_type", "concrete")
 		body.collision_layer = 1
 		body.collision_mask = 1
 		cnode.add_child(body)

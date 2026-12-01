@@ -1,9 +1,14 @@
 extends Node3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
+const MuzzleFlashFX = preload("res://scripts/muzzle_flash_fx.gd")
 ## Ballistic bullets, RPG-7 rockets, frag grenades, tracers, and explosion FX.
 ##
 ## Port of spawnBallisticBullet, launchPlayerRocket, throwGrenade,
 ## addTracer, addImpactFlash, spawnExplosion (js/game.js:2136-2310, 8358-8880).
+## spawn_explosion is the layered PS1 low-poly blast: faceted fireball shells,
+## dark smoke plumes, a ground shockwave ring, an additive flash quad, ember
+## and smoke particle bursts, a brief flash light, and distance-scaled
+## camera shake on the player (js/game.js:2242-2273).
 
 var audio: Node = null
 var world_manager: Node = null
@@ -15,6 +20,30 @@ var _bullets: Array = []
 var _rockets: Array = []
 var _grenades: Array = []
 var _fx: Array = []
+var _fx_root: Node3D = null
+
+const FIREBALL_COLORS := [0xfff2a6, 0xff8a24, 0xd9381e]
+
+# Approximate resistance per metre; untagged static cover retains legacy behavior.
+const SURFACES := {
+	"legacy": [1.0, 0xffd08a], "wood": [1.0, 0xba8852],
+	"sheet_metal": [2.4, 0xd5d9de], "drywall": [0.65, 0xddd4bd],
+	"glass": [0.3, 0x98d9ea], "foliage": [0.25, 0x6a9c52],
+	"sandbags": [1.7, 0xc3ac78], "concrete": [0.0, 0xaaa9a1],
+	"brick": [0.0, 0xa6644b], "steel": [0.0, 0xd0d5dd],
+}
+const MAX_COVER_DEPTH := 0.48
+
+
+func _surface_type(collider: Object) -> String:
+	var name := String(collider.get_meta("surface_type", "legacy"))
+	return name if SURFACES.has(name) else "concrete"
+
+
+func _cover_impact(at: Vector3, surface: String) -> void:
+	_spawn_impact(at, int(SURFACES[surface][1]), 0.35)
+	if audio and audio.has_method("impact"):
+		audio.impact(at, surface == "glass")
 
 
 func clear_all() -> void:
@@ -34,6 +63,9 @@ func clear_all() -> void:
 	_rockets.clear()
 	_grenades.clear()
 	_fx.clear()
+	if is_instance_valid(_fx_root):
+		_fx_root.queue_free()
+		_fx_root = null
 
 
 func spawn_bullet(params: Dictionary) -> void:
@@ -70,6 +102,7 @@ func spawn_bullet(params: Dictionary) -> void:
 
 	_bullets.append({
 		"pos": origin,
+		"origin": origin,
 		"vel": dir * speed,
 		"weapon": weapon,
 		"attachments": attachments,
@@ -179,26 +212,38 @@ func _step_bullets(dt: float) -> void:
 			var hp: Vector3 = hit["position"]
 			var collider = hit["collider"]
 			var total_dist := float(b["traveled"]) + prev.distance_to(hp)
-			# Thin-wall penetration check (up to 0.48m static cover once per bullet)
-			if collider is StaticBody3D and not bool(b.get("penetrated", false)):
+			# One layer per bullet. Reverse trace identifies the actual exit of the
+			# same shape; never jump an arbitrary distance past nearby targets.
+			if collider is StaticBody3D and not bool(b.get("penetrated", false)) and step.length_squared() > 0.0001:
+				var surface := _surface_type(collider)
+				var resistance := float(SURFACES[surface][0])
 				var wep: Dictionary = b["weapon"]
-				if float(wep.get("penetration", 0.5)) >= 0.45 and step.length_squared() > 0.0001:
+				var power := float(wep.get("penetration", 0.5))
+				if (b["attachments"] as Array).has("fmj"):
+					power = minf(0.95, power + 0.25)
+				if resistance > 0.0 and power >= 0.45:
 					var sdir := step.normalized()
-					var exit_pt := hp + sdir * 0.48
-					var rev_q := PhysicsRayQueryParameters3D.create(exit_pt, hp + sdir * 0.04)
+					var probe := hp + sdir * (MAX_COVER_DEPTH + 0.02)
+					var rev_q := PhysicsRayQueryParameters3D.create(probe, hp + sdir * 0.001)
 					rev_q.collision_mask = 1
 					rev_q.exclude = b["exclude"]
 					var rev_hit := space.intersect_ray(rev_q)
-					if not rev_hit.is_empty():
-						b["penetrated"] = true
-						_spawn_impact(hp, 0xffd08a, 0.35)
-						b["pos"] = exit_pt
-						b["vel"] = vel * 0.78
-						b["traveled"] = float(b["traveled"]) + prev.distance_to(exit_pt)
-						var bm: Node3D = b["mesh"]
-						if is_instance_valid(bm):
-							bm.position = exit_pt
-						continue
+					if not rev_hit.is_empty() and rev_hit["collider"] == collider and int(rev_hit["shape"]) == int(hit["shape"]):
+						var exit_pos: Vector3 = rev_hit["position"]
+						var thickness := hp.distance_to(exit_pos)
+						var cost := thickness * resistance
+						if thickness <= MAX_COVER_DEPTH and cost < power:
+							var retained := clampf(1.0 - 0.55 * cost / power, 0.35, 0.95)
+							_cover_impact(hp, surface)
+							b["penetrated"] = true
+							b["cover_retained"] = retained
+							b["pos"] = exit_pos + sdir * 0.002
+							b["vel"] = vel * retained
+							b["traveled"] = float(b["traveled"]) + prev.distance_to(b["pos"])
+							var bm: Node3D = b["mesh"]
+							if is_instance_valid(bm):
+								bm.position = b["pos"]
+							continue
 			_on_bullet_hit(b, collider, hp, total_dist)
 			_cleanup_bullet(i)
 			continue
@@ -235,9 +280,9 @@ func _on_bullet_hit(b: Dictionary, collider, hit_pos: Vector3, distance: float) 
 	if collider is Area3D and collider.has_meta("remote_peer_id"):
 		var peer_id := int(collider.get_meta("remote_peer_id", 0))
 		var rpart := String(collider.get_meta("hit_part", "torso"))
-		var pdmg := WeaponsData.compute_weapon_damage(weapon, distance, rpart, atts, false, stopping)
+		var pdmg := WeaponsData.compute_weapon_damage(weapon, distance, rpart, atts, bool(b.get("penetrated", false)), stopping) * float(b.get("cover_retained", 1.0))
 		if multiplayer_manager and multiplayer_manager.has_method("send_player_hit") and peer_id > 0:
-			multiplayer_manager.send_player_hit(peer_id, pdmg, hit_pos, rpart)
+			multiplayer_manager.send_player_hit(peer_id, pdmg, hit_pos, rpart, b["origin"])
 		if shooter and is_instance_valid(shooter) and shooter.has_method("on_hit_confirmed"):
 			shooter.on_hit_confirmed(false)
 		_spawn_impact(hit_pos, 0xff4b3a, 0.35)
@@ -255,16 +300,23 @@ func _on_bullet_hit(b: Dictionary, collider, hit_pos: Vector3, distance: float) 
 			var base_y := (target as Node3D).global_position.y if target is Node3D else hit_pos.y - 1.0
 			var crouching := bool(target.get("crouching")) if target.get("crouching") != null else false
 			var zone := WeaponsData.resolve_hit_zone(raw_part, hit_pos.y, base_y, crouching)
-			var dmg := WeaponsData.compute_weapon_damage(weapon, distance, zone, atts, bool(b.get("penetrated", false)), stopping)
-			var killed := bool(target.take_damage(dmg, hit_pos, zone))
+			var dmg := WeaponsData.compute_weapon_damage(weapon, distance, zone, atts, bool(b.get("penetrated", false)), stopping) * float(b.get("cover_retained", 1.0))
+			var killed := false
+			if target.is_in_group("player_group") or target.is_in_group("vehicle"):
+				killed = bool(target.take_damage(dmg, hit_pos, zone, b["origin"]))
+			else:
+				killed = bool(target.take_damage(dmg, hit_pos, zone))
 			if shooter and is_instance_valid(shooter) and shooter.has_method("on_hit_confirmed"):
 				shooter.on_hit_confirmed(killed)
 			_spawn_impact(hit_pos, 0xff4b3a, 0.35)
 			return
 
-	_spawn_impact(hit_pos, 0xffd08a, 0.45)
-	if audio and audio.has_method("impact"):
-		audio.impact(hit_pos, false)
+	if collider is StaticBody3D:
+		_cover_impact(hit_pos, _surface_type(collider))
+	else:
+		_spawn_impact(hit_pos, 0xffd08a, 0.45)
+		if audio and audio.has_method("impact"):
+			audio.impact(hit_pos, false)
 	var bteam := String(b["team"])
 	for n in get_tree().get_nodes_in_group("npc"):
 		if is_instance_valid(n) and n is Node3D and n.has_method("suppress"):
@@ -371,9 +423,15 @@ func _detonate(at: Vector3, radius: float, damage: float, shooter, team: String)
 	if modes_manager and modes_manager.has_method("check_ew_jammer_blast"):
 		modes_manager.check_ew_jammer_blast(at, radius, damage)
 	# Splash damage to all damageable nodes in tree groups "damageable" or "npc" or "vehicle".
-	for grp_name in ["npc", "vehicle", "player_group", "damageable"]:
+	var affected := {}
+	for grp_name in ["vehicle", "npc", "player_group", "damageable"]:
 		for n in get_tree().get_nodes_in_group(grp_name):
 			if not (n is Node3D) or not is_instance_valid(n):
+				continue
+			if affected.has(n.get_instance_id()):
+				continue
+			affected[n.get_instance_id()] = true
+			if n.get("active_vehicle") != null:
 				continue
 			var d := (n as Node3D).global_position.distance_to(at)
 			if d > radius:
@@ -410,24 +468,205 @@ func _spawn_impact(at: Vector3, col_hex: int, scale: float) -> void:
 func spawn_explosion(at: Vector3, scale: float = 1.0) -> void:
 	if audio and audio.has_method("explosion"):
 		audio.explosion(at, scale < 0.9)
-	var mi := MeshInstance3D.new()
+	var center := Vector3(at.x, maxf(0.3, at.y), at.z)
+	_ensure_fx_root()
+
+	# Inner hot core & outer faceted fireball (dodecahedron shells).
+	for i in range(3):
+		var mi := MeshInstance3D.new()
+		var geo := SphereMesh.new() if i == 0 else _dodeca_mesh()
+		if i == 0:
+			geo.radius = (0.55 + i * 0.35) * scale
+			geo.height = (1.1 + i * 0.7) * scale
+			geo.radial_segments = 6
+			geo.rings = 4
+		else:
+			mi.scale = Vector3.ONE * (0.55 + i * 0.35) * scale
+		var m := StandardMaterial3D.new()
+		m.albedo_color = WeaponsData.hex(FIREBALL_COLORS[i], 0.92 - i * 0.14)
+		m.emission_enabled = true
+		m.emission = WeaponsData.hex(FIREBALL_COLORS[i])
+		m.emission_energy_multiplier = 2.4
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(
+			at.x + randf_range(-0.4, 0.4) * scale,
+			center.y + randf_range(0.0, 0.5) * scale,
+			at.z + randf_range(-0.4, 0.4) * scale)
+		_fx_root.add_child(mi)
+		_fx.append({
+			"kind": "fireball", "node": mi, "mat": m,
+			"life": (0.42 + i * 0.14) * scale, "max": (0.42 + i * 0.14) * scale,
+			"grow": (1.6 + i * 0.7) * scale, "base_scale": (0.55 + i * 0.35) * scale})
+
+	# Billowing dark smoke plumes.
+	for i in range(6):
+		_spawn_smoke_puff(Vector3(
+			at.x + randf_range(-1.2, 1.2) * scale,
+			center.y + randf_range(0.2, 1.0) * scale,
+			at.z + randf_range(-1.2, 1.2) * scale), randf_range(0.55, 0.95) * scale, true)
+
+	# Ground shockwave ring.
+	_spawn_shockwave(at, scale)
+	# Hot additive flash quad facing up/outward.
+	_spawn_flash(center, scale)
+	# Ember and dark debris particle bursts.
+	_spawn_particles(at, center.y, 0xff9e38, 22, 9.5 * scale, 0.75, 14.0)
+	_spawn_particles(at, center.y + 0.3, 0x2b2826, 14, 6.2 * scale, 0.95, 6.0)
+
+	# Brief point light flash.
+	var light := OmniLight3D.new()
+	light.name = "ExplosionFlashLight"
+	light.light_color = WeaponsData.hex(0xffb84d)
+	light.light_energy = 30.0 * scale
+	light.omni_range = 14.0 * scale
+	light.omni_attenuation = 1.6
+	light.position = center + Vector3(0.0, 1.2, 0.0)
+	light.shadow_enabled = false
+	_fx_root.add_child(light)
+	_fx.append({"kind": "light", "node": light, "life": 0.22, "max": 0.22, "grow": 0.0})
+
+	# Distance-scaled camera shake on the local player.
+	for p in get_tree().get_nodes_in_group("player_group"):
+		if p is Node3D and p.has_method("add_blast_shake"):
+			var d := Vector2((p as Node3D).global_position.x - at.x, (p as Node3D).global_position.z - at.z).length()
+			if d < 48.0:
+				var k := clampf(1.0 - d / 48.0, 0.12, 1.0)
+				p.add_blast_shake(0.55 * k * scale)
+
+
+func _ensure_fx_root() -> void:
+	if not is_instance_valid(_fx_root):
+		_fx_root = Node3D.new()
+		_fx_root.name = "ExplosionFX"
+		add_child(_fx_root)
+
+
+func _dodeca_mesh() -> Mesh:
+	# Lowest-detail icosphere approximates the faceted PS1 dodeca shells.
 	var sp := SphereMesh.new()
-	sp.radius = 1.2 * scale
-	sp.height = 2.4 * scale
-	sp.radial_segments = 8
-	sp.rings = 5
-	mi.mesh = sp
+	sp.radius = 1.0
+	sp.height = 2.0
+	sp.radial_segments = 5
+	sp.rings = 3
+	return sp
+
+
+func _spawn_smoke_puff(pos: Vector3, s: float, dark: bool) -> void:
+	var mi := MeshInstance3D.new()
+	var geo := _dodeca_mesh()
+	mi.mesh = geo
+	mi.scale = Vector3.ONE * s
 	var m := StandardMaterial3D.new()
-	m.albedo_color = WeaponsData.hex(0xff7b2a, 0.9)
-	m.emission_enabled = true
-	m.emission = WeaponsData.hex(0xffb13b)
-	m.emission_energy_multiplier = 2.6
+	m.albedo_color = WeaponsData.hex(0x262426 if dark else 0xc6c2bc, 0.52 if dark else 0.34)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = m
-	mi.position = at
-	add_child(mi)
-	_fx.append({"node": mi, "life": 0.45, "max": 0.45, "grow": 3.0})
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	_fx_root.add_child(mi)
+	_fx.append({
+		"kind": "smoke", "node": mi, "mat": m,
+		"life": 1.15 if dark else 0.55, "max": 1.15 if dark else 0.55, "grow": 2.1,
+		"base_scale": s,
+		"vel": Vector3(randf_range(-0.35, 0.35), randf_range(1.4, 2.6) if dark else randf_range(0.55, 1.1), randf_range(-0.35, 0.35)),
+		"base_opacity": 0.52 if dark else 0.34})
+
+
+func _spawn_shockwave(at: Vector3, scale: float) -> void:
+	var mi := MeshInstance3D.new()
+	var ring := CylinderMesh.new()
+	ring.top_radius = 0.8
+	ring.bottom_radius = 1.0
+	ring.height = 0.06
+	ring.radial_segments = 24
+	mi.mesh = ring
+	var m := StandardMaterial3D.new()
+	m.albedo_color = WeaponsData.hex(0xff7b33, 0.55)
+	m.emission_enabled = true
+	m.emission = WeaponsData.hex(0xff5b3a)
+	m.emission_energy_multiplier = 1.8
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var gy := _ground_y(at)
+	mi.position = Vector3(at.x, gy + 0.12, at.z)
+	mi.scale = Vector3.ONE * 0.4 * 4.2 * scale
+	_fx_root.add_child(mi)
+	_fx.append({
+		"kind": "shockwave", "node": mi, "mat": m,
+		"life": 0.5, "max": 0.5, "grow": 1.5, "grow_scale": 4.2 * scale, "base_scale": 0.4 * 4.2 * scale})
+
+
+func _spawn_flash(center: Vector3, scale: float) -> void:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	var s := 3.2 * scale
+	q.size = Vector2(s, s)
+	mi.mesh = q
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = MuzzleFlashFX.get_starburst_texture()
+	mat.albedo_color = WeaponsData.hex(0xffb84d, 0.9)
+	mat.emission_enabled = true
+	mat.emission_texture = MuzzleFlashFX.get_starburst_texture()
+	mat.emission = WeaponsData.hex(0xffb84d)
+	mat.emission_energy_multiplier = 2.8
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = center
+	_fx_root.add_child(mi)
+	_fx.append({
+		"kind": "flash", "node": mi, "mat": mat,
+		"life": 0.2, "max": 0.2, "grow": 0.8, "base_scale": s, "billboard": true})
+
+
+func _spawn_particles(at: Vector3, y: float, col_hex: int, count: int, speed: float, life: float, gravity: float) -> void:
+	var base_col := WeaponsData.hex(col_hex)
+	for i in range(count):
+		var mi := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		var s := randf_range(0.05, 0.11)
+		box.size = Vector3(s, s, s)
+		mi.mesh = box
+		var m := StandardMaterial3D.new()
+		var tint := randf_range(0.78, 1.22)
+		m.albedo_color = Color(clampf(base_col.r * tint, 0.0, 1.0), clampf(base_col.g * tint, 0.0, 1.0), clampf(base_col.b * tint, 0.0, 1.0), 0.95)
+		m.emission_enabled = true
+		m.emission = m.albedo_color
+		m.emission_energy_multiplier = 1.6
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var theta := randf_range(0.0, TAU)
+		var phi := acos(randf_range(-1.0, 1.0))
+		var spd := speed * randf_range(0.25, 1.0)
+		mi.position = Vector3(at.x + randf_range(-0.12, 0.12), y + randf_range(-0.12, 0.12), at.z + randf_range(-0.12, 0.12))
+		_fx_root.add_child(mi)
+		_fx.append({
+			"kind": "particle", "node": mi, "mat": m,
+			"life": life * randf_range(0.55, 1.25), "max": life * randf_range(0.55, 1.25), "grow": 0.0,
+			"vel": Vector3(sin(phi) * cos(theta) * spd, absf(cos(phi)) * spd * randf_range(0.7, 1.35), sin(phi) * sin(theta) * spd),
+			"gravity": gravity,
+			"spin": Vector3(randf_range(-9.0, 9.0), randf_range(-9.0, 9.0), randf_range(-9.0, 9.0))})
+
+
+func _ground_y(at: Vector3) -> float:
+	if world_manager and world_manager.has_method("get_terrain_height"):
+		return float(world_manager.get_terrain_height(at.x, at.z))
+	return 0.0
 
 
 func _step_fx(dt: float) -> void:
@@ -440,6 +679,52 @@ func _step_fx(dt: float) -> void:
 				n.queue_free()
 			_fx.remove_at(i)
 			continue
-		var p := 1.0 - float(f["life"]) / float(f["max"])
-		var s := 1.0 + p * float(f["grow"])
-		n.scale = Vector3.ONE * s
+		var kind: String = String(f.get("kind", "grow"))
+		var p := 1.0 - float(f["life"]) / maxf(0.0001, float(f["max"]))
+		match kind:
+			"fireball":
+				var s := 0.4 + pow(p, 0.45) * float(f["grow"])
+				n.scale = Vector3.ONE * s
+				n.rotate_y(dt * 3.5)
+				n.rotate_x(dt * 2.2)
+				(f["mat"] as BaseMaterial3D).albedo_color.a = (1.0 - p) * 0.92
+			"smoke":
+				n.position += (f["vel"] as Vector3) * dt
+				var ss := float(f["base_scale"]) * (1.0 + p * float(f["grow"]))
+				n.scale = Vector3.ONE * ss
+				n.rotate_y(dt * 1.4)
+				(f["mat"] as BaseMaterial3D).albedo_color.a = (1.0 - p) * float(f["base_opacity"])
+			"shockwave":
+				var ws := (0.4 + p * 1.5) * float(f["grow_scale"])
+				n.scale = Vector3(ws, 1.0, ws)
+				(f["mat"] as BaseMaterial3D).albedo_color.a = (1.0 - p) * 0.55
+			"flash":
+				var fs := float(f.get("base_scale", 1.0)) * (1.0 + p * float(f["grow"]))
+				if f.get("billboard", false) and is_instance_valid(get_viewport()):
+					var cam := get_viewport().get_camera_3d()
+					if cam != null:
+						n.look_at(cam.global_position, Vector3.UP)
+				n.scale = Vector3(fs, fs, fs)
+				(f["mat"] as BaseMaterial3D).albedo_color.a = (1.0 - p) * 0.9
+			"particle":
+				var vel: Vector3 = f["vel"]
+				vel.y -= float(f["gravity"]) * dt
+				f["vel"] = vel
+				n.position += vel * dt
+				n.rotate_x((f["spin"] as Vector3).x * dt)
+				n.rotate_y((f["spin"] as Vector3).y * dt)
+				n.rotate_z((f["spin"] as Vector3).z * dt)
+				var fy := _ground_y(n.position) + 0.04
+				if n.position.y < fy:
+					n.position.y = fy
+					vel.y = absf(vel.y) * 0.22
+					vel.x *= 0.72
+					vel.z *= 0.72
+					f["vel"] = vel
+				(f["mat"] as BaseMaterial3D).albedo_color.a = (1.0 - p) * 0.95
+			"light":
+				var lm := f["node"] as OmniLight3D
+				lm.light_energy = 30.0 * (1.0 - p)
+			_:
+				var s := 1.0 + p * float(f["grow"])
+				n.scale = Vector3.ONE * s

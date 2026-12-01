@@ -102,6 +102,7 @@ var _rig_yaw := 0.0
 var _pitch := 0.0
 var _gravity := 16.0
 var _bob_phase := 0.0
+var _blast_shake := 0.0
 var _cam_dist := 3.55
 var _cam_shoulder := 0.68
 var _slide_dir := Vector3.ZERO
@@ -263,8 +264,20 @@ func _rebuild_rig() -> void:
 	opts["owner"] = self
 	opts["drawn"] = armed
 	opts["weaponIndex"] = int(current_weapon_spec()["rig_slot"])
+	opts["carriedSlots"] = []
+	for spec in current_weapons_list():
+		var slot := int(spec["rig_slot"])
+		if not opts["carriedSlots"].has(slot):
+			opts["carriedSlots"].append(slot)
 	rig.build(opts)
+	_set_rig_hitboxes_enabled(active_vehicle == null)
 	rig.visible = third_person and active_vehicle == null
+
+
+func _set_rig_hitboxes_enabled(enabled: bool) -> void:
+	if rig:
+		for area in rig.find_children("*", "Area3D", true, false):
+			(area as Area3D).collision_layer = 8 if enabled else 0
 
 
 func _sync_weapon_visuals() -> void:
@@ -609,6 +622,7 @@ func _process(delta: float) -> void:
 		return
 
 	if active_vehicle != null:
+		_damage_cooldown = maxf(0.0, _damage_cooldown - delta)
 		if is_instance_valid(active_vehicle):
 			global_position = (active_vehicle as Node3D).global_position
 			var v_stick := _read_right_stick()
@@ -699,6 +713,10 @@ func _process(delta: float) -> void:
 		_fire()
 
 	_update_camera_and_rig(delta)
+
+
+func add_blast_shake(amount: float) -> void:
+	_blast_shake = maxf(_blast_shake, clampf(amount, 0.0, 2.1))
 
 
 func start_bandage() -> bool:
@@ -933,9 +951,15 @@ func _compute_aim_point() -> Vector3:
 
 
 func _update_camera_and_rig(dt: float) -> void:
-	var pitch_total := clampf(_pitch + recoil_pitch, -1.42, 1.42)
+	# Explosion blast shake decays like the JS player.shake (js/game.js:13751).
+	_blast_shake *= exp(-dt * 7.0)
+	if _blast_shake < 0.001:
+		_blast_shake = 0.0
+	var shake_x := randf_range(-0.5, 0.5) * _blast_shake * 0.028
+	var shake_y := randf_range(-0.5, 0.5) * _blast_shake * 0.022
+	var pitch_total := clampf(_pitch + recoil_pitch + shake_y * 0.5, -1.42, 1.42)
 	head.rotation.x = pitch_total
-	head.rotation.y = recoil_yaw
+	head.rotation.y = recoil_yaw + shake_x * 0.5
 	var horiz_spd := Vector2(velocity.x, velocity.z).length()
 	var speed_ratio := horiz_spd / WALK_SPEED
 	var turn_rate := wrapf(_yaw - _prev_yaw, -PI, PI) / maxf(dt, 0.001)
@@ -971,13 +995,13 @@ func _update_camera_and_rig(dt: float) -> void:
 			allowed = maxf(0.85, pivot_world.distance_to(hit["position"]) - 0.24)
 		var rate := 24.0 if allowed < _cam_dist else 9.0
 		_cam_dist = lerpf(_cam_dist, allowed, 1.0 - exp(-dt * rate))
-		camera.position = pivot + Vector3(0.0, 0.0, _cam_dist)
+		camera.position = pivot + Vector3(shake_x, shake_y, _cam_dist)
 	else:
 		var bob_amt := 0.0 if is_scoped_lens else (clampf(speed_ratio, 0.0, 1.3) * (0.35 if aiming else 1.0) if is_on_floor() else 0.0)
 		var bob_x := cos(_bob_phase * 0.5) * 0.018 * bob_amt
 		var bob_y := sin(_bob_phase) * 0.022 * bob_amt
-		camera.position = Vector3(lean_amount * LEAN_MAX_OFFSET + bob_x, bob_y, 0.0)
-		camera.rotation.z = -lean_amount * (0.06 if is_scoped_lens else 0.10)
+		camera.position = Vector3(lean_amount * LEAN_MAX_OFFSET + bob_x + shake_x, bob_y + shake_y, 0.0)
+		camera.rotation.z = -lean_amount * (0.06 if is_scoped_lens else 0.10) + shake_x * 0.35
 
 	_aim_world_pt = _compute_aim_point()
 
@@ -1188,6 +1212,8 @@ func on_hit_confirmed(killed: bool) -> void:
 
 
 func enter_vehicle(v: Node) -> void:
+	if not is_instance_valid(v) or not v.alive or is_instance_valid(v.driver) or (v.team != "" and v.team != team):
+		return
 	active_vehicle = v
 	reloading = false
 	aiming = false
@@ -1195,6 +1221,7 @@ func enter_vehicle(v: Node) -> void:
 		col_shape.disabled = true
 	if rig:
 		rig.visible = false
+	_set_rig_hitboxes_enabled(false)
 	if viewmodel:
 		viewmodel.visible = false
 	if v.has_method("on_driver_entered"):
@@ -1210,6 +1237,7 @@ func exit_vehicle() -> void:
 	if v.has_method("on_driver_exited"):
 		v.on_driver_exited()
 	active_vehicle = null
+	_set_rig_hitboxes_enabled(true)
 	if col_shape:
 		col_shape.disabled = false
 	global_position = exit_pos
@@ -1221,11 +1249,12 @@ func exit_vehicle() -> void:
 	camera.current = true
 
 
-func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "torso") -> bool:
+func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "torso", source = null) -> bool:
 	if cinematic_active:
 		return false
-	if point != Vector3.ZERO:
-		damaged_from.emit(point)
+	if amount <= 0.0:
+		return false
+	damaged_from.emit((global_position if point == Vector3.ZERO else point) if source == null else source)
 	_damage_cooldown = float(WeaponsData.MP_RULESETS.get(ruleset, WeaponsData.MP_RULESETS["core"])["regen_delay"])
 	if armor > 0.0:
 		var absorbed := minf(armor, amount * 0.75)
@@ -1239,9 +1268,33 @@ func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "
 	return false
 
 
+func _leave_body() -> void:
+	# The player respawns immediately; create a separate static rig at the death site.
+	var body := CharacterRig.new()
+	body.name = "PlayerBody"
+	var container := get_tree().current_scene if get_tree().current_scene else get_parent()
+	container.add_child(body)
+	body.global_position = global_position + Vector3(0, 0.08, 0)
+	body.global_rotation = Vector3(-PI * 0.48, rotation.y, 0)
+	body.add_to_group("player_bodies")
+	var opts := custom_cfg.duplicate(true)
+	opts["military"] = bf_mode
+	opts["drawn"] = armed
+	opts["weaponIndex"] = int(current_weapon_spec()["rig_slot"])
+	opts["carriedSlots"] = []
+	for spec in current_weapons_list():
+		var slot := int(spec["rig_slot"])
+		if not opts["carriedSlots"].has(slot):
+			opts["carriedSlots"].append(slot)
+	body.build(opts)
+	for area in body.find_children("*", "Area3D", true, false):
+		(area as Area3D).collision_layer = 0
+
+
 func die() -> void:
 	if active_vehicle != null:
 		exit_vehicle()
+	_leave_body()
 	var campaign = get_tree().get_first_node_in_group("campaign")
 	if campaign and campaign.get("active") and campaign.has_method("on_player_died"):
 		campaign.on_player_died()

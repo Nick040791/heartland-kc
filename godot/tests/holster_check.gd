@@ -1,0 +1,25 @@
+extends SceneTree
+const Rig = preload("res://scripts/character_rig.gd")
+
+func _init() -> void:
+	var r := Rig.new()
+	root.add_child(r)
+	r.build({"military": true, "drawn": true, "weaponIndex": Rig.SLOT_RIFLE, "carriedSlots": [Rig.SLOT_PISTOL, Rig.SLOT_RIFLE, Rig.SLOT_RPG]})
+	await physics_frame
+	assert(r.weapon_models[Rig.SLOT_RIFLE].get_parent() == r.weapon_anchor and r.weapon_models[Rig.SLOT_RIFLE].visible)
+	assert(r.weapon_models[Rig.SLOT_PISTOL].get_parent() == r.chest and r.weapon_models[Rig.SLOT_PISTOL].visible)
+	r.set_weapon(Rig.SLOT_PISTOL, true)
+	assert(r.weapon_models[Rig.SLOT_PISTOL].get_parent() == r.weapon_anchor)
+	assert(r.weapon_models[Rig.SLOT_RIFLE].get_parent() == r.chest and r.weapon_models[Rig.SLOT_RIFLE].visible)
+	r.set_weapon(Rig.SLOT_PISTOL, false)
+	assert(not r.weapon_anchor.visible and r.weapon_models[Rig.SLOT_PISTOL].get_parent() == r.chest)
+	r.set_weapon(Rig.SLOT_RPG, true)
+	r.set_weapon(Rig.SLOT_RPG, false)
+	assert(r.weapon_models[Rig.SLOT_RPG].get_parent() == r.chest and r.weapon_models[Rig.SLOT_RPG].visible)
+	var npc := Rig.new()
+	root.add_child(npc)
+	npc.build({"drawn": true, "weaponIndex": Rig.SLOT_RIFLE})
+	npc.set_weapon(Rig.SLOT_RIFLE, false)
+	assert(npc.weapon_models[Rig.SLOT_RIFLE].visible and not npc.weapon_models[Rig.SLOT_PISTOL].visible, "NPC must not invent a sidearm")
+	print("HOLSTER_CHECK held, back, hip, holster and NPC inventory OK")
+	quit()

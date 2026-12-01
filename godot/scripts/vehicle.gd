@@ -13,6 +13,7 @@ var track_max_hp := 250.0
 var tracks_damaged := false
 var alive := true
 var driver: Node = null
+var passengers: Array = []
 var team := ""
 
 var world_manager: Node = null
@@ -33,6 +34,10 @@ var _lightbar_blue: MeshInstance3D = null
 var _cam_pivot: Node3D = null
 var _cam: Camera3D = null
 var _cam_cockpit: Camera3D = null
+var _interior: Node3D = null
+var _steering_wheel: Node3D = null
+var _heli_lift := 0.0
+var _ai_stuck_time := 0.0
 
 var _speed := 0.0
 var _plane_throttle := 0.0
@@ -104,6 +109,7 @@ func setup(opts: Dictionary) -> void:
 
 	_build_model()
 	_build_cockpit_cam()
+	_build_interior()
 	_look_yaw = rotation.y
 
 
@@ -221,9 +227,12 @@ func _build_model() -> void:
 			_rotor_hub = Node3D.new()
 			_rotor_hub.position = Vector3(0, 2.66, 0)
 			_visual.add_child(_rotor_hub)
-			_box(_rotor_hub, Vector3(9.4, 0.055, 0.28), dark, Vector3.ZERO)
-			_box(_rotor_hub, Vector3(0.28, 0.055, 9.4), dark, Vector3.ZERO)
+			var blade1 := _box(_rotor_hub, Vector3(9.4, 0.055, 0.28), dark, Vector3.ZERO)
+			var blade2 := _box(_rotor_hub, Vector3(0.28, 0.055, 9.4), dark, Vector3.ZERO)
+			blade1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			blade2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_tail_rotor = _box(_visual, Vector3(0.08, 1.55, 0.18), dark, Vector3(0.28, 1.85, 5.45))
+			_tail_rotor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for sx in [-1.05, 1.05]:
 				_box(_visual, Vector3(0.12, 0.12, 4.4), dark, Vector3(sx, 0.30, 0.15))
 			_cyl(_visual, 0.04, 0.04, 1.1, 6, dark, Vector3(0, 0.55, -2.65), PI * 0.5)
@@ -301,17 +310,69 @@ func _build_cockpit_cam() -> void:
 		_visual.add_child(_cam_cockpit)
 
 
+func _build_interior() -> void:
+	# Exterior hulls are solid boxes. Exclude them from the cockpit camera rather
+	# than placing the near plane inside their faces; other cameras still see them.
+	_cam_cockpit.cull_mask = _cam_cockpit.cull_mask & ~2
+	_cam_cockpit.near = 0.05
+	_interior = Node3D.new()
+	_interior.name = "CockpitInterior"
+	_cam_cockpit.add_child(_interior)
+	var frame := _mat(0x263039, 0.9, 0.0)
+	var panel := _mat(0x192129, 0.9, 0.0)
+	var instrument := _mat(0x769a8d, 0.8, 0.0)
+	if kind == "tank":
+		_box(_interior, Vector3(1.7, 0.08, 0.08), frame, Vector3(0, -0.5, -1.0))
+	else:
+		_box(_interior, Vector3(1.4, 0.18, 0.45), panel, Vector3(0, -0.43, -0.8))
+		for x in [-0.38, -0.15, 0.08, 0.31]:
+			_box(_interior, Vector3(0.16, 0.05, 0.12), instrument, Vector3(x, -0.325, -0.78))
+		if kind == "heli" or kind == "plane":
+			for x in [-0.65, 0.65]:
+				_box(_interior, Vector3(0.055, 1.1, 0.06), frame, Vector3(x, 0.05, -1.1), 0.0, 0.0, -x * 0.2)
+			_box(_interior, Vector3(1.35, 0.05, 0.06), frame, Vector3(0, 0.57, -1.1))
+		else:
+			_steering_wheel = Node3D.new()
+			_steering_wheel.position = Vector3(0, -0.31, -0.57)
+			_interior.add_child(_steering_wheel)
+			var ring := MeshInstance3D.new()
+			var torus := TorusMesh.new()
+			torus.inner_radius = 0.13
+			torus.outer_radius = 0.17
+			ring.mesh = torus
+			ring.material_override = frame
+			ring.rotation.x = PI * 0.5
+			_steering_wheel.add_child(ring)
+			_box(_steering_wheel, Vector3(0.25, 0.025, 0.025), frame, Vector3.ZERO)
+	_interior.visible = false
+
+
 func _sync_cameras() -> void:
 	if _cam == null:
 		return
 	var use_3p := _third_person_cam or _cam_cockpit == null
+	if _interior:
+		_interior.visible = not use_3p
+	_set_exterior_layer(1 if use_3p else 2)
 	_cam.current = use_3p
 	if _cam_cockpit:
 		_cam_cockpit.current = not use_3p
 
 
+func _set_exterior_layer(layer: int) -> void:
+	if _visual == null:
+		return
+	for mesh in _visual.find_children("*", "MeshInstance3D", true, false):
+		if _interior and _interior.is_ancestor_of(mesh):
+			continue
+		(mesh as MeshInstance3D).layers = layer
+
+
 func on_driver_entered(p: Node) -> void:
+	if not alive or is_instance_valid(driver):
+		return
 	driver = p
+	_ai_stuck_time = 0.0
 	team = String(p.get("team") if p.get("team") != null else "player")
 	_look_yaw = rotation.y
 	_look_pitch = 0.04 if kind == "tank" else -0.06
@@ -319,11 +380,16 @@ func on_driver_entered(p: Node) -> void:
 	_mouse_roll = 0.0
 	_mouse_yaw = 0.0
 	_third_person_cam = true
-	_sync_cameras()
+	if p.is_in_group("player_group"):
+		_sync_cameras()
 
 
 func on_driver_exited() -> void:
+	disembark_passengers()
 	driver = null
+	if _interior:
+		_interior.visible = false
+	_set_exterior_layer(1)
 	_speed = 0.0
 	if kind == "plane":
 		_plane_throttle = 0.0
@@ -335,6 +401,58 @@ func on_driver_exited() -> void:
 		_cam_cockpit.current = false
 	if audio and audio.has_method("set_engine"):
 		audio.set_engine(false)
+
+
+func passenger_capacity() -> int:
+	return 0 if kind == "tank" or kind == "plane" else (3 if kind == "heli" or kind == "humvee" or kind == "armored" else 2)
+
+
+func board_passenger(actor: Node) -> bool:
+	if not alive or not is_instance_valid(driver) or not is_instance_valid(actor) or passengers.size() >= passenger_capacity():
+		return false
+	if String(actor.get("team")) != team or not actor.has_method("board_vehicle"):
+		return false
+	if not actor.board_vehicle(self, false):
+		return false
+	passengers.append(actor)
+	return true
+
+
+func disembark_passengers() -> void:
+	var exiting := passengers.duplicate()
+	for actor in exiting:
+		if is_instance_valid(actor) and actor.has_method("leave_vehicle"):
+			actor.leave_vehicle()
+	passengers.clear()
+
+
+func _step_ai_ground(delta: float) -> void:
+	if not is_instance_valid(driver) or not driver.has_method("leave_vehicle"):
+		return
+	var dest: Vector3 = driver.target_pos
+	var to_dest := dest - global_position
+	to_dest.y = 0.0
+	if to_dest.length() < 7.0:
+		driver.leave_vehicle()
+		return
+	var target_yaw := atan2(-to_dest.x, -to_dest.z)
+	rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 1.4))
+	var heading_error := absf(wrapf(target_yaw - rotation.y, -PI, PI))
+	_speed = move_toward(_speed, 10.0 if heading_error < 0.8 else 3.0, 7.0 * delta)
+	var forward := -global_transform.basis.z
+	velocity.x = forward.x * _speed
+	velocity.z = forward.z * _speed
+	if not is_on_floor():
+		velocity.y -= 18.0 * delta
+	var old_pos := global_position
+	move_and_slide()
+	_align_to_floor(delta)
+	if global_position.distance_to(old_pos) < 0.02:
+		_ai_stuck_time += delta
+	else:
+		_ai_stuck_time = 0.0
+	if _ai_stuck_time > 4.0 and is_instance_valid(driver):
+		driver.leave_vehicle()
 
 
 func handle_mouse_look(rel: Vector2, sens: float) -> void:
@@ -410,13 +528,16 @@ func _physics_process(delta: float) -> void:
 		if _muzzle_flash:
 			_muzzle_flash.visible = _muzzle_timer > 0.0
 
-	if kind == "police" and _lightbar_red and _lightbar_blue:
+	if alive and kind == "police" and _lightbar_red and _lightbar_blue:
 		var blink := fmod(_phase * 6.0, 2.0) < 1.0
 		_lightbar_red.visible = blink
 		_lightbar_blue.visible = not blink
 
 	if driver != null and is_instance_valid(driver):
-		_step_driven(delta)
+		if driver.is_in_group("npc"):
+			_step_ai_ground(delta)
+		else:
+			_step_driven(delta)
 	elif kind == "heli" or kind == "plane":
 		if not is_on_floor():
 			velocity.y = move_toward(velocity.y, -4.0, 9.8 * delta)
@@ -552,6 +673,7 @@ func _step_heli(delta: float) -> void:
 	var trigs := _gamepad_triggers()
 	var lift_kb := (1.0 if Input.is_action_pressed("jump") else 0.0) - (1.0 if Input.is_action_pressed("stance_crouch") else 0.0)
 	var lift_in := clampf(lift_kb + (trigs.y - trigs.x), -1.0, 1.0)
+	_heli_lift = lift_in
 	var yaw_l := 0.0 if (_any_joy_button(JOY_BUTTON_LEFT_SHOULDER) and not Input.is_key_pressed(KEY_Q)) else Input.get_action_strength("lean_left")
 	var yaw_r := 0.0 if (_any_joy_button(JOY_BUTTON_RIGHT_SHOULDER) and not Input.is_key_pressed(KEY_E)) else Input.get_action_strength("lean_right")
 	var yaw_keys := yaw_l - yaw_r
@@ -618,6 +740,8 @@ func _step_ground(delta: float) -> void:
 	var kb_th := 0.0 if (trigs_active and not (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_S))) else (Input.get_action_strength("move_forward") - Input.get_action_strength("move_back"))
 	var throttle := clampf(kb_th + (trigs.y - trigs.x), -1.0, 1.0)
 	var steer := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
+	if _steering_wheel:
+		_steering_wheel.rotation.z = lerpf(_steering_wheel.rotation.z, steer * 1.1, minf(1.0, delta * 8.0))
 	var braking := Input.is_action_pressed("jump")
 	var max_spd := 28.0 * (0.40 if tracks_damaged else 1.0)
 	if braking:
@@ -703,7 +827,7 @@ func _fire_vehicle_weapon(alt: bool = false) -> void:
 			audio.shoot("rifle", origin, false)
 
 
-func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "torso") -> bool:
+func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "torso", source = null) -> bool:
 	if not alive:
 		return false
 	var mult := 1.0
@@ -721,15 +845,33 @@ func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "
 			track_hp = maxf(0.0, track_hp - amount * 0.8)
 			if track_hp <= 0.0:
 				tracks_damaged = true
+	if amount > 0.0 and is_instance_valid(driver) and driver.has_signal("damaged_from"):
+		driver.damaged_from.emit((global_position if point == Vector3.ZERO else point) if source == null else source)
 	health -= amount * mult
 	if health <= 0.0:
 		health = 0.0
 		alive = false
-		if driver and driver.has_method("exit_vehicle"):
-			driver.exit_vehicle()
+		if is_instance_valid(driver):
+			if driver.has_method("exit_vehicle"):
+				driver.exit_vehicle()
+			elif driver.has_method("leave_vehicle"):
+				driver.leave_vehicle()
+		disembark_passengers()
 		if projectiles and projectiles.has_method("spawn_explosion"):
 			projectiles.spawn_explosion(global_position + Vector3(0, 1.0, 0), 1.8)
-		queue_free()
+		if audio and audio.has_method("crash"):
+			audio.crash(global_position)
+		_speed = 0.0
+		velocity = Vector3.ZERO
+		if _afterburner_l:
+			_afterburner_l.visible = false
+		if _afterburner_r:
+			_afterburner_r.visible = false
+		if _visual:
+			# A single material per wreck, not one allocation per mesh part.
+			var burnt_material := _mat(0x302e29, 1.0, 0.0)
+			for mesh in _visual.find_children("*", "MeshInstance3D", true, false):
+				(mesh as MeshInstance3D).material_override = burnt_material
 		return true
 	return false
 

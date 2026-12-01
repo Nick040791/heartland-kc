@@ -12,6 +12,7 @@ var audio: Node = null
 var allies: Array = []
 var hostiles: Array = []
 var peds: Array = []
+var corpses: Array = []
 
 const ALLY_NAMES := ["LCPL DIAZ", "RAY", "MILLER", "CPL HAYES", "PFC VANCE", "SGT COLE"]
 const HOSTILE_TAGS := ["KPASOF-1", "KPASOF-2", "KPASOF-3", "KPASOF-4", "KPASOF-5", "KPASOF-6", "KPASOF-7", "KPASOF-8"]
@@ -145,6 +146,8 @@ func count_allies() -> int:
 func clear_allies() -> void:
 	for a in allies:
 		if is_instance_valid(a):
+			if a.active_vehicle != null:
+				a.leave_vehicle()
 			(a as Node).queue_free()
 	allies.clear()
 
@@ -152,6 +155,8 @@ func clear_allies() -> void:
 func clear_hostiles() -> void:
 	for h in hostiles:
 		if is_instance_valid(h):
+			if h.active_vehicle != null:
+				h.leave_vehicle()
 			(h as Node).queue_free()
 	hostiles.clear()
 
@@ -164,12 +169,17 @@ func clear_peds() -> void:
 
 
 func clear_all() -> void:
+	for corpse in corpses:
+		if is_instance_valid(corpse):
+			corpse.queue_free()
+	corpses.clear()
 	clear_allies()
 	clear_hostiles()
 	clear_peds()
 
 
 func _on_actor_died(actor: NPCActor) -> void:
+	corpses.append(actor)
 	actor_killed.emit(actor)
 	allies.erase(actor)
 	hostiles.erase(actor)

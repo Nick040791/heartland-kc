@@ -13,6 +13,11 @@ var _counter := 0
 func clear_all() -> void:
 	for v in vehicles:
 		if is_instance_valid(v):
+			if is_instance_valid(v.driver) and v.driver.has_method("leave_vehicle"):
+				v.driver.leave_vehicle()
+			elif is_instance_valid(v.driver) and v.driver.has_method("exit_vehicle"):
+				v.driver.exit_vehicle()
+			v.disembark_passengers()
 			(v as Node).queue_free()
 	vehicles.clear()
 	_counter = 0
@@ -55,11 +60,11 @@ func spawn_from_world(w: Node) -> void:
 		spawn_vehicle(spot)
 
 
-func find_nearest(pos: Vector3, max_dist: float = 5.2) -> Vehicle:
+func find_nearest(pos: Vector3, max_dist: float = 5.2, vacant_only: bool = false) -> Vehicle:
 	var best: Vehicle = null
 	var best_d := max_dist
 	for v in vehicles:
-		if not is_instance_valid(v) or not (v as Vehicle).alive:
+		if not is_instance_valid(v) or not (v as Vehicle).alive or (vacant_only and is_instance_valid(v.driver)):
 			continue
 		var d := (v as Vehicle).global_position.distance_to(pos)
 		if d < best_d:
@@ -71,10 +76,40 @@ func find_nearest(pos: Vector3, max_dist: float = 5.2) -> Vehicle:
 func try_enter_nearest(player: Node) -> bool:
 	if player == null or not (player is Node3D):
 		return false
-	var v := find_nearest((player as Node3D).global_position)
-	if v == null:
+	var v := find_nearest((player as Node3D).global_position, 5.2, true)
+	if v == null or is_instance_valid(v.driver):
+		return false
+	if v.team != "" and v.team != String(player.get("team")):
 		return false
 	if player.has_method("enter_vehicle"):
 		player.enter_vehicle(v)
 		return true
 	return false
+
+
+var _boarding_timer := 0.0
+
+func _process(delta: float) -> void:
+	_boarding_timer -= delta
+	if _boarding_timer > 0.0 or not is_inside_tree():
+		return
+	_boarding_timer = 1.0
+	# Occupancy is local-only; do not run autonomous boarding in network matches.
+	var mp := get_parent().get_node_or_null("Multiplayer")
+	if mp and bool(mp.get("is_active")):
+		return
+	for actor in get_tree().get_nodes_in_group("npc"):
+		if not is_instance_valid(actor) or not actor.alive or actor.actor_type == "ped" or actor.active_vehicle != null or actor.insertion or actor.ai_state == "hold" or actor._vehicle_retry > 0.0:
+			continue
+		var v := find_nearest(actor.global_position, 7.0)
+		if v == null:
+			continue
+		if is_instance_valid(v.driver):
+			v.board_passenger(actor)
+		elif v.kind in ["car", "suv", "police", "humvee", "armored", "tank"] and actor.military and actor.has_vehicle_objective and actor.global_position.distance_to(actor.target_pos) > 40.0 and (v.team == "" or v.team == actor.team):
+			var player_near := false
+			for p in get_tree().get_nodes_in_group("player_group"):
+				if p.global_position.distance_to(v.global_position) < 25.0:
+					player_near = true
+			if not player_near:
+				actor.board_vehicle(v, true)

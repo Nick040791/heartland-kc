@@ -123,9 +123,9 @@ func broadcast_weapon_fire(origin: Vector3, dir: Vector3, color_hex: int = 0xffd
 		_rpc_weapon_fire.rpc(origin, dir, color_hex)
 
 
-func send_player_hit(target_peer_id: int, dmg: float, hit_pos: Vector3, zone: String) -> void:
+func send_player_hit(target_peer_id: int, dmg: float, hit_pos: Vector3, zone: String, source_pos: Vector3 = Vector3.ZERO) -> void:
 	if is_active and multiplayer and multiplayer.has_multiplayer_peer() and remote_peers.has(target_peer_id):
-		_rpc_player_hit.rpc_id(target_peer_id, dmg, hit_pos, zone)
+		_rpc_player_hit.rpc_id(target_peer_id, dmg, hit_pos, zone, source_pos)
 
 
 func _on_peer_connected(peer_id: int) -> void:
@@ -373,6 +373,9 @@ func _rpc_weapon_fire(origin: Vector3, dir: Vector3, color_hex: int) -> void:
 
 
 @rpc("any_peer", "reliable")
-func _rpc_player_hit(dmg: float, hit_pos: Vector3, zone: String) -> void:
+func _rpc_player_hit(dmg: float, hit_pos: Vector3, zone: String, source_pos: Vector3 = Vector3.ZERO) -> void:
 	if player and player.has_method("take_damage"):
-		player.take_damage(dmg, hit_pos, zone)
+		if player.has_signal("damaged_from"):
+			player.take_damage(dmg, hit_pos, zone, source_pos)
+		else:
+			player.take_damage(dmg, hit_pos, zone)

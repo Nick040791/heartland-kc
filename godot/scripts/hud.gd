@@ -60,6 +60,42 @@ class MinimapControl extends Control:
 		draw_colored_polygon(pts, Color(0.95, 0.98, 1.0))
 
 
+class TankSight extends Control:
+	func _draw() -> void:
+		var center := size * 0.5
+		var radius := minf(size.x, size.y) * 0.29
+		var col := Color(0.65, 1.0, 0.72, 0.9)
+		draw_arc(center, radius, 0.0, TAU, 64, col, 2.0, true)
+		draw_line(center + Vector2(-60, 0), center + Vector2(60, 0), col, 2.0)
+		draw_line(center + Vector2(0, -60), center + Vector2(0, 60), col, 2.0)
+		for i in range(-2, 3):
+			var x := float(i) * 20.0
+			draw_line(center + Vector2(x, -6), center + Vector2(x, 6), col, 1.5)
+
+
+class DamageOverlay extends Control:
+	var strength := 0.0
+	var bearing := 0.0
+	var has_direction := false
+
+	func _draw() -> void:
+		if strength <= 0.0:
+			return
+		var center := size * 0.5
+		# Translucent edge bands, fading inwards; independent of HUD mode.
+		for i in range(8):
+			var inset := float(i) * 7.0
+			var alpha := strength * 0.055 * (1.0 - float(i) / 8.0)
+			draw_rect(Rect2(Vector2(inset, inset), size - Vector2.ONE * inset * 2.0), Color(0.75, 0.0, 0.0, alpha), false, 14.0)
+		if has_direction:
+			var radii := center - Vector2(18, 18)
+			var points := PackedVector2Array()
+			for i in range(21):
+				var angle := bearing - 0.22 + 0.44 * float(i) / 20.0
+				points.append(center + Vector2(cos(angle) * radii.x, sin(angle) * radii.y))
+			draw_polyline(points, Color(1.0, 0.15, 0.10, strength), 7.0, true)
+
+
 var objective_box: PanelContainer
 var objective_label: Label
 var subtitle_label: Label
@@ -80,6 +116,10 @@ var clock_label: Label
 var compass_box: PanelContainer
 var compass_label: Label
 var damage_dir_label: Label
+var damage_overlay: DamageOverlay
+var vehicle_box: PanelContainer
+var vehicle_label: Label
+var tank_sight: TankSight
 var crosshair_root: Control
 var hitmarker_root: Control
 var scope_root: Control
@@ -377,8 +417,32 @@ func _ready() -> void:
 	subtitle_label.visible = false
 	root.add_child(subtitle_label)
 
+	vehicle_box = _make_badge(root)
+	vehicle_box.anchor_left = 1.0
+	vehicle_box.anchor_right = 1.0
+	vehicle_box.anchor_top = 1.0
+	vehicle_box.anchor_bottom = 1.0
+	vehicle_box.offset_left = -430.0
+	vehicle_box.offset_right = -18.0
+	vehicle_box.offset_top = -170.0
+	vehicle_box.offset_bottom = -92.0
+	vehicle_box.visible = false
+	vehicle_label = Label.new()
+	vehicle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	vehicle_label.add_theme_font_size_override("font_size", 16)
+	vehicle_box.add_child(vehicle_label)
 	_build_crosshair(root)
 	_build_scope(root)
+	tank_sight = TankSight.new()
+	tank_sight.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tank_sight.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tank_sight.visible = false
+	root.add_child(tank_sight)
+	damage_overlay = DamageOverlay.new()
+	damage_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	damage_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(damage_overlay)
+
 
 
 func _build_crosshair(root: Control) -> void:
@@ -437,6 +501,9 @@ func _process(delta: float) -> void:
 			hitmarker_root.visible = false
 	if _damage_dir_timer > 0.0:
 		_damage_dir_timer -= delta
+		if damage_overlay:
+			damage_overlay.strength = clampf(_damage_dir_timer / 0.7, 0.0, 1.0)
+			damage_overlay.queue_redraw()
 		if _damage_dir_timer <= 0.0 and damage_dir_label:
 			damage_dir_label.visible = false
 
@@ -461,13 +528,20 @@ func show_damage_direction(player_pos: Vector3, player_yaw: float, source_pos: V
 	if damage_dir_label == null:
 		return
 	var to_src := Vector2(source_pos.x - player_pos.x, source_pos.z - player_pos.z)
-	if to_src.length_squared() < 0.01:
+	_damage_dir_timer = 0.70
+	damage_overlay.strength = 1.0
+	damage_overlay.has_direction = to_src.length_squared() >= 0.01
+	damage_overlay.queue_redraw()
+	if not damage_overlay.has_direction:
+		damage_dir_label.visible = false
 		return
 	to_src = to_src.normalized()
 	var fwd := Vector2(-sin(player_yaw), -cos(player_yaw))
 	var right := Vector2(cos(player_yaw), -sin(player_yaw))
 	var fdot := to_src.dot(fwd)
 	var rdot := to_src.dot(right)
+	damage_overlay.bearing = atan2(-fdot, rdot)
+	damage_overlay.queue_redraw()
 	if absf(fdot) >= absf(rdot):
 		damage_dir_label.text = "▲ INCOMING FRONT ▲" if fdot >= 0.0 else "▼ INCOMING REAR ▼"
 	else:
@@ -569,3 +643,25 @@ func update_minimap(pos: Vector3, yaw: float, landmarks: Dictionary, allies: Arr
 	minimap.allies = allies
 	minimap.hostiles = hostiles
 	minimap.queue_redraw()
+
+
+func update_vehicle(v: Node) -> void:
+	var active := is_instance_valid(v) and bool(v.get("alive"))
+	vehicle_box.visible = active
+	tank_sight.visible = active and String(v.get("kind")) == "tank" and not bool(v.get("_third_person_cam"))
+	if not active:
+		return
+	var kind := String(v.get("kind"))
+	var speed := Vector3(v.velocity).length() * 3.6
+	var hp := int(v.get("health"))
+	var max_hp := int(v.get("max_health"))
+	if kind == "heli" or kind == "plane":
+		var throttle: float = v._plane_throttle if kind == "plane" else v._heli_lift
+		var hdg := int(round(fposmod(rad_to_deg(-v.global_rotation.y), 360.0))) % 360
+		vehicle_label.text = "%s  HP %d/%d\nALT %.0f m  SPD %.0f km/h\nPITCH %+.0f°  %s %+.0f%%  HDG %03d°" % [kind.to_upper(), hp, max_hp, v.global_position.y, speed, rad_to_deg(v.global_rotation.x + v._visual.rotation.x), "THR" if kind == "plane" else "LIFT", throttle * 100.0, hdg]
+	elif kind == "tank":
+		vehicle_label.text = "TANK  HP %d/%d  SPD %.0f km/h\nTURRET %+.0f°  MAIN: UNLIMITED  ZOOM %.1fx" % [hp, max_hp, speed, rad_to_deg(v._turret.rotation.y), 70.0 / v._cam_cockpit.fov if not v._third_person_cam else 1.0]
+	else:
+		var gear := "R" if v._speed < -0.5 else ("N" if absf(v._speed) < 0.5 else str(mini(4, 1 + int(absf(v._speed) / 7.0))))
+		var rpm := 800 + int(absf(v._speed) * 115.0)
+		vehicle_label.text = "%s  HP %d/%d\n%.0f km/h  GEAR %s  RPM ~%d" % [kind.to_upper(), hp, max_hp, speed, gear, rpm]

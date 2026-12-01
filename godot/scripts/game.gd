@@ -210,7 +210,13 @@ func _clear_custom_map() -> void:
 		custom.queue_free()
 
 
+func _clear_player_bodies() -> void:
+	for body in get_tree().get_nodes_in_group("player_bodies"):
+		body.queue_free()
+
+
 func start_campaign() -> void:
+	_clear_player_bodies()
 	_clear_custom_map()
 	projectiles.clear_all()
 	var w := world_manager.switch_map("kc_downtown")
@@ -225,6 +231,7 @@ func start_campaign() -> void:
 
 
 func continue_campaign() -> void:
+	_clear_player_bodies()
 	_clear_custom_map()
 	projectiles.clear_all()
 	var w := world_manager.switch_map("kc_downtown")
@@ -244,6 +251,7 @@ func _on_quit_requested() -> void:
 
 
 func start_freeroam() -> void:
+	_clear_player_bodies()
 	_clear_custom_map()
 	projectiles.clear_all()
 	var w := world_manager.switch_map("kc_downtown")
@@ -254,6 +262,7 @@ func start_freeroam() -> void:
 
 
 func start_battlefield(mode_id: String, map_id: String, ruleset_id: String, team: String = "blue") -> void:
+	_clear_player_bodies()
 	_clear_custom_map()
 	projectiles.clear_all()
 	var w := world_manager.switch_map(map_id)
@@ -406,6 +415,7 @@ func _process(delta: float) -> void:
 		day_weather.follow_position(player.global_position)
 
 	hud.update_vitals(player.health, player.armor)
+	hud.update_vehicle(player.active_vehicle)
 	_sync_ammo_hud()
 
 	var stance_txt: String = player.get_stance_pill() if player.has_method("get_stance_pill") else ("PRONE" if player.prone else ("CROUCH" if player.crouching else "STAND"))
@@ -414,10 +424,10 @@ func _process(delta: float) -> void:
 	var w: Dictionary = player.current_weapon_spec()
 	var optic := WeaponsData.optic_spec(player.optic_id, w)
 	var show_scope: bool = player.aiming and player.ads_blend > 0.82 and String(optic.get("overlay", "")) == "lens"
-	var near_veh := vehicle_manager.find_nearest(player.global_position) if (vehicle_manager and player.active_vehicle == null) else null
+	var near_veh := vehicle_manager.find_nearest(player.global_position, 5.2, true) if (vehicle_manager and player.active_vehicle == null) else null
 	var hint := "[F] ENTER %s" % near_veh.kind.to_upper() if near_veh != null else ("[F] EXIT VEHICLE" if player.active_vehicle != null else "")
 	var clock_txt := day_weather.get_clock_text() if day_weather else ""
-	var show_crosshair: bool = player.active_vehicle == null and not cinematic.active and (player.third_person or player.ads_blend < 0.55)
+	var show_crosshair: bool = not cinematic.active and ((player.active_vehicle == null and (player.third_person or player.ads_blend < 0.55)) or (player.active_vehicle != null and player.active_vehicle.has_native_weapons() and not (player.active_vehicle.kind == "tank" and not player.active_vehicle._third_person_cam)))
 	hud.update_tactical(stance_txt, player.grenades, player.flashlight_on, String(optic.get("name", "IRON")), clock_txt, show_scope, show_crosshair, hint)
 
 	var active_w := world_manager.active_world
@@ -449,4 +459,6 @@ func _on_weapon_changed(_wname: String) -> void:
 
 func _on_player_damaged_from(source_pos: Vector3) -> void:
 	if hud and hud.has_method("show_damage_direction") and player:
-		hud.show_damage_direction(player.global_position, player.rotation.y, source_pos)
+		var view := get_viewport().get_camera_3d()
+		var yaw: float = view.global_rotation.y if view else player.rotation.y
+		hud.show_damage_direction(player.global_position, yaw, source_pos)

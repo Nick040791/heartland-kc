@@ -37,6 +37,10 @@ var spread_offset := 0.0
 var engage_range := 100.0
 var suppression_timer := 0.0
 var cover_seek_pos := Vector3.ZERO
+var active_vehicle: Node = null
+var vehicle_driver := false
+var has_vehicle_objective := false
+var _vehicle_retry := 0.0
 var target_pos := Vector3.ZERO
 var home_pos := Vector3.ZERO
 
@@ -174,13 +178,17 @@ func suppress(from_pos: Vector3) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_vehicle_retry = maxf(0.0, _vehicle_retry - delta)
+	if is_instance_valid(active_vehicle):
+		global_position = (active_vehicle as Node3D).global_position
+		return
+	elif active_vehicle != null:
+		leave_vehicle()
 	if not alive:
 		_death_timer += delta
 		if rig:
 			rig.rotation.x = lerpf(rig.rotation.x, -PI * 0.48, minf(1.0, delta * 8.0))
-			rig.position.y = lerpf(rig.position.y, -0.35, minf(1.0, delta * 8.0))
-		if _death_timer > 6.5:
-			queue_free()
+			rig.position.y = 0.08
 		return
 
 	if insertion or ai_state == "hold":
@@ -308,7 +316,7 @@ func _find_nearest_enemy() -> Node3D:
 					best_d = d
 					best = p as Node3D
 	for n in get_tree().get_nodes_in_group("npc"):
-		if not is_instance_valid(n) or n.get_script() != get_script() or not bool(n.get("alive")):
+		if not is_instance_valid(n) or n.get_script() != get_script() or not bool(n.get("alive")) or n.active_vehicle != null:
 			continue
 		if String(n.get("team")) == "neutral" or String(n.get("team")) == team:
 			continue
@@ -386,6 +394,13 @@ func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "
 	if health <= 0.0:
 		health = 0.0
 		alive = false
+		if active_vehicle != null:
+			leave_vehicle()
+		collision_layer = 0
+		collision_mask = 0
+		if rig:
+			for area in rig.find_children("*", "Area3D", true, false):
+				(area as Area3D).collision_layer = 0
 		if _tag_label:
 			_tag_label.visible = false
 		died.emit(self)
@@ -408,5 +423,50 @@ func set_tag_override(txt: String, col: Color) -> void:
 
 
 func set_objective(pos: Vector3) -> void:
+	has_vehicle_objective = true
 	target_pos = pos
 	home_pos = pos
+
+
+func board_vehicle(vehicle: Node, as_driver: bool) -> bool:
+	if not alive or active_vehicle != null or insertion or ai_state == "hold" or not is_instance_valid(vehicle):
+		return false
+	if as_driver and is_instance_valid(vehicle.driver):
+		return false
+	active_vehicle = vehicle
+	vehicle_driver = as_driver
+	velocity = Vector3.ZERO
+	collision_layer = 0
+	collision_mask = 0
+	if rig:
+		rig.visible = false
+		for area in rig.find_children("*", "Area3D", true, false):
+			(area as Area3D).collision_layer = 0
+	if _tag_label:
+		_tag_label.visible = false
+	if as_driver:
+		vehicle.on_driver_entered(self)
+	return true
+
+
+func leave_vehicle() -> void:
+	var vehicle := active_vehicle
+	active_vehicle = null
+	if is_instance_valid(vehicle):
+		var seat: int = vehicle.passengers.find(self)
+		vehicle.passengers.erase(self)
+		if vehicle_driver and vehicle.driver == self:
+			vehicle.on_driver_exited()
+		var side := 3.2 if seat < 0 or seat % 2 == 1 else -3.2
+		var back := 0.0 if seat < 0 else float(seat / 2 + 1) * 2.4
+		global_position = vehicle.global_position + vehicle.global_transform.basis.x * side + vehicle.global_transform.basis.z * back + Vector3(0, 0.4, 0)
+	vehicle_driver = false
+	_vehicle_retry = 12.0
+	collision_layer = 4 if alive else 0
+	collision_mask = 1 | 2 if alive else 0
+	if rig:
+		rig.visible = true
+		for area in rig.find_children("*", "Area3D", true, false):
+			(area as Area3D).collision_layer = 8 if alive else 0
+	if _tag_label:
+		_tag_label.visible = alive

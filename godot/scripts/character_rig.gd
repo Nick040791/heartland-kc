@@ -69,6 +69,9 @@ var weapon_models: Array = []          # index -> Node3D
 var weapon_finish_mats: Array = []     # index -> Array[StandardMaterial3D]
 var weapon_original_cols: Array = []   # index -> Array[Color]
 var weapon_attachments: Array = []     # index -> Dictionary[name -> Node3D]
+var carried_slots: Array = []
+var back_slot := SLOT_RIFLE
+var _draw_blend := 1.0
 var muzzle: Node3D
 var muzzle_flash: Node3D
 
@@ -99,6 +102,10 @@ func build(opts: Dictionary = {}) -> void:
 	military = bool(opts.get("military", false))
 	militia = bool(opts.get("militia", false))
 	owner_actor = opts.get("owner", owner_actor)
+	carried_slots = opts.get("carriedSlots", [int(opts.get("weaponIndex", SLOT_PISTOL))] if bool(opts.get("drawn", false)) else []).duplicate()
+	back_slot = int(opts.get("weaponIndex", SLOT_RIFLE))
+	if back_slot == SLOT_PISTOL:
+		back_slot = SLOT_RIFLE if carried_slots.has(SLOT_RIFLE) else -1
 	var cfg := _config_for(opts)
 	var mats := _materials(cfg)
 	_build_body(mats, cfg)
@@ -690,13 +697,34 @@ func muzzle_position() -> Vector3:
 
 
 func set_weapon(index: int, drawn: bool = true) -> void:
-	weapon_index = clampi(index, 0, weapon_models.size() - 1)
+	var next_slot := clampi(index, 0, weapon_models.size() - 1)
+	var changed := next_slot != weapon_index or drawn != armed
+	weapon_index = next_slot
 	armed = drawn
+	if drawn and not carried_slots.has(next_slot):
+		carried_slots.append(next_slot)
+	if next_slot != SLOT_PISTOL and carried_slots.has(next_slot):
+		back_slot = next_slot
 	for i in range(weapon_models.size()):
 		var w: Node3D = weapon_models[i]
 		if w == null:
 			continue
-		w.visible = drawn and i == weapon_index
+		var held := drawn and i == weapon_index
+		var holstered := carried_slots.has(i) and not held and (i == SLOT_PISTOL or i == back_slot)
+		var parent := weapon_anchor if held or not holstered else chest
+		if w.get_parent() != parent:
+			w.get_parent().remove_child(w)
+			parent.add_child(w)
+		w.visible = held or holstered
+		if held or not holstered:
+			w.position = Vector3.ZERO
+			w.rotation = Vector3.ZERO
+		else:
+			w.position = Vector3(0.20, 0.06, 0.02) if i == SLOT_PISTOL else Vector3(-0.09, 0.42, 0.27)
+			w.rotation = Vector3(PI * 0.5, 0.0, -0.15 if i != SLOT_PISTOL else 0.0)
+		w.scale = Vector3.ONE
+	if changed and drawn:
+		_draw_blend = 0.65
 	if weapon_anchor:
 		weapon_anchor.visible = drawn
 	if muzzle:
@@ -717,6 +745,9 @@ func set_body_visible(vis: bool) -> void:
 ## Drive the skeleton and lock both hands onto the weapon with 2-bone IK.
 func set_pose(pose: Dictionary) -> void:
 	var dt := float(pose.get("dt", 0.016))
+	_draw_blend = minf(1.0, _draw_blend + dt * 2.5)
+	if armed and weapon_models.size() > weapon_index:
+		(weapon_models[weapon_index] as Node3D).scale = Vector3.ONE * _draw_blend
 	walk_phase = float(pose.get("walkPhase", walk_phase))
 	speed_ratio = clampf(float(pose.get("speedRatio", 0.0)), 0.0, 1.45)
 	var strafe_angle := float(pose.get("strafeAngle", 0.0))
