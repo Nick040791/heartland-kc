@@ -322,13 +322,18 @@ func _read_right_stick() -> Vector2:
 	return (raw / mag) * scaled
 
 
+func _menu_open() -> bool:
+	for m in get_tree().get_nodes_in_group("menu_ui"):
+		if bool(m.get("visible")):
+			return true
+	return false
+
+
 func _input(event: InputEvent) -> void:
 	if cinematic_active:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var menus := get_tree().get_nodes_in_group("menu_ui") if get_tree() else []
-		var menu_open := not menus.is_empty() and bool((menus[0] as CanvasItem).visible)
-		if not menu_open:
+		if not _menu_open():
 			_apply_mouse_look(event.relative)
 
 
@@ -337,9 +342,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed:
 		if DisplayServer.get_name() != "headless" and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			var menus := get_tree().get_nodes_in_group("menu_ui")
-			var menu_open := not menus.is_empty() and bool((menus[0] as CanvasItem).visible)
-			if not menu_open:
+			if not _menu_open():
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 	if event.is_action_pressed("interact"):
