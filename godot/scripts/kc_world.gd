@@ -49,6 +49,7 @@ var view_distance := 900.0
 var _elapsed := 0.0
 var _building_chunks: Array = []
 var _debris_pool: Node3D
+var _mp_manager: Node = null
 var _damaged_buildings := 0
 var _section_mesh: BoxMesh
 var _section_material: StandardMaterial3D
@@ -362,10 +363,12 @@ func damage_building_shape(body: StaticBody3D, shape_index: int, amount: float, 
 	var owner_id := body.shape_find_owner(shape_index)
 	var shape_node = body.shape_owner_get_owner(owner_id)
 	if is_instance_valid(shape_node) and shape_node.has_meta("building_record"):
-		_damage_building(shape_node.get_meta("building_record"), amount, point)
+		var rec = shape_node.get_meta("building_record")
+		_damage_building(rec, amount, point)
+		_notify_building_damage(rec, amount, point)
 
 
-func damage_buildings_blast(at: Vector3, radius: float, amount: float) -> void:
+func damage_buildings_blast(at: Vector3, radius: float, amount: float, notify: bool = true) -> void:
 	if radius <= 0.0 or amount <= 0.0:
 		return
 	for bucket in _building_chunks:
@@ -382,7 +385,97 @@ func damage_buildings_blast(at: Vector3, radius: float, amount: float) -> void:
 			var closest := Vector3(clampf(local.x, -half.x, half.x), clampf(local.y, -half.y, half.y), clampf(local.z, -half.z, half.z))
 			var distance := local.distance_to(closest)
 			if distance <= radius:
-				_damage_building(rec, amount * (1.0 - 0.75 * distance / radius), at)
+				var dmg := amount * (1.0 - 0.75 * distance / radius)
+				_damage_building(rec, dmg, at)
+				if notify:
+					_notify_building_damage(rec, dmg, at)
+
+
+## Build a stable id for a building record so multiplayer peers can agree on
+## which building was hit. The record dict itself is not a stable key across
+## peers; the chunk name + shape index inside the chunk body is.
+func building_id(rec: Dictionary) -> int:
+	var chunk: Node3D = rec["chunk"]
+	var col: CollisionShape3D = rec["shape"]
+	var body := col.get_parent() as StaticBody3D
+	var shape_index := body.shape_find_owner(body.shape_owner_find_by_shape(col.shape)) if body else -1
+	var chunk_key := String(chunk.name).hash()
+	return (chunk_key & 0xffff) * 65536 + (shape_index & 0xffff)
+
+
+func _notify_building_damage(rec: Dictionary, amount: float, at: Vector3) -> void:
+	# Resolve through the scene tree to avoid a hard dependency cycle.
+	if _mp_manager == null and is_inside_tree():
+		for n in get_tree().get_nodes_in_group("multiplayer_manager"):
+			_mp_manager = n
+			break
+	if _mp_manager and _mp_manager.get("is_active") and _mp_manager.get("is_host"):
+		_mp_manager.broadcast_building_damage(building_id(rec), amount, at)
+
+
+## Apply a remotely-reported building hit. Returns true if any damage state changed.
+func apply_remote_building_damage(id: int, amount: float, at: Vector3) -> bool:
+	for bucket in _building_chunks:
+		for rec in bucket["records"]:
+			if building_id(rec) == id:
+				var before: int = int(rec["damage"]["removed"]) if rec.has("damage") else -1
+				_damage_building(rec, amount, at)
+				var after: int = int(rec["damage"]["removed"]) if rec.has("damage") else -1
+				return after != before
+	return false
+
+
+func get_building_damage_state() -> Dictionary:
+	# id -> removed mask, for initial sync to late joiners.
+	var state := {}
+	for bucket in _building_chunks:
+		for rec in bucket["records"]:
+			if rec.has("damage"):
+				state[building_id(rec)] = int(rec["damage"]["mask"])
+	return state
+
+
+func apply_building_damage_state(state: Dictionary) -> void:
+	for id in state.keys():
+		var id_i := int(id)
+		for bucket in _building_chunks:
+			for rec in bucket["records"]:
+				if building_id(rec) == id_i:
+					_apply_mask(rec, int(state[id]))
+
+
+func _apply_mask(rec: Dictionary, mask: int) -> void:
+	if not rec.has("damage") and not _start_building_damage(rec):
+		return
+	var st: Dictionary = rec["damage"]
+	st["mask"] = mask
+	st["removed"] = 0
+	for i in range(SECTION_COUNT):
+		if (mask & (1 << i)) != 0:
+			st["removed"] = int(st["removed"]) + 1
+	var mm: MultiMesh = st["mesh"]
+	for i in range(SECTION_COUNT):
+		var trans := _section_transform(rec, i)
+		if (mask & (1 << i)) != 0:
+			trans.basis = Basis.from_scale(Vector3.ZERO)
+		mm.set_instance_transform(i, trans)
+	var size: Vector3 = rec["size"]
+	var col: CollisionShape3D = rec["shape"]
+	var rot := Basis(Vector3.UP, col.rotation.y)
+	for i in range(ROOF_SECTION_COUNT):
+		var trans := _section_transform(rec, i + 8)
+		trans.origin.y = float(rec["base"]) + size.y + 0.12
+		trans.basis = Basis(rot.x * size.x * 0.5, rot.y * 0.3, rot.z * size.z * 0.5)
+		if (mask & (1 << (i + 8))) != 0:
+			trans.basis = Basis.from_scale(Vector3.ZERO)
+		mm.set_instance_transform(SECTION_COUNT + i, trans)
+	var facade: MultiMesh = rec["facade"]
+	facade.set_instance_transform(rec["instance"], Transform3D(Basis.from_scale(Vector3.ZERO), col.position))
+	var roof: MultiMesh = rec["roof"]
+	roof.set_instance_transform(rec["roof_index"], Transform3D(Basis.from_scale(Vector3.ZERO), col.position))
+	if not st["pending"]:
+		st["pending"] = true
+		call_deferred("_sync_building_collision", rec)
 
 
 func _section_transform(rec: Dictionary, index: int) -> Transform3D:

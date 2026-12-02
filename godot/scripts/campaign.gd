@@ -28,7 +28,7 @@ const ASSET_HOUSE_QUEEN_ANNE := "res://assets/Coles Street/Meshy_AI_independence
 # Meshy exports each model normalized to roughly a 1-unit cube, so every asset
 # needs its own real-world scale. These values put the houses at 5–9 m tall and
 # spread the street terrain across one city block instead of one metre.
-const SCALE_STREET := 70.0
+const SCALE_STREET := 60.0
 const SCALE_RANCH := 10.0
 const SCALE_COTTAGE := 9.0
 const SCALE_BUNGALOW := 10.0
@@ -38,7 +38,7 @@ const SCALE_INTERIOR := 8.0
 # The street diorama's flat roadway sits at ~42% of its vertical extent above
 # the lowest vertex; the rest is the terrain slab underneath it.
 const STREET_GROUND_RATIO := 0.42
-const STREET_CENTER_OFFSET := 3.0
+const STREET_CENTER_OFFSET := 7.0
 
 # Scene 2 asset manifest (user-facing list / wiring)
 const SCENE2_ASSETS := [
@@ -535,11 +535,14 @@ func _schedule_advance(next_idx: int, delay: float) -> void:
 
 # ---------------------------------------------------------- Scene 1: HOME ----
 func _scene_anchor() -> Vector3:
-	# Stable Independence/city-edge anchor near Union Station for campaign staging.
+	# Stable open-lot anchor south of Union Station. The old +40/-70 offset put
+	# the whole street set inside Union Station's 207 x 209 m collision volume,
+	# which pushed the player below the diorama and made the street read as
+	# "above". This spot is clear of buildings for >100 m and locally flat.
 	var station := _landmark("Union Station")
 	if station == Vector3.ZERO:
 		station = Vector3(0, 0, 0)
-	return Vector3(station.x + 40.0, 0.0, station.z - 70.0)
+	return Vector3(station.x - 2.0, 0.0, station.z + 245.0)
 
 
 func _street_block_ground_y(anchor: Vector3) -> float:
@@ -917,8 +920,9 @@ func _enter_home(data: Dictionary) -> void:
 	data["anchor"] = anchor
 	if world and world.has_method("set_area_focus"):
 		world.set_area_focus({"x": anchor.x, "z": anchor.z, "radius": 320.0})
-	if world and world.has_method("build_neighbourhood"):
-		world.build_neighbourhood(anchor.x, anchor.z, 62.0)
+	# The Coles Street diorama is the neighbourhood. The old procedural
+	# build_neighbourhood() call added generic houses on the same lots and
+	# collided with the authored street set.
 
 	# Street first, then align the interior diorama to House #5's footprint.
 	_ensure_street_set(anchor)

@@ -389,6 +389,10 @@ func _apply_cli_mp_args() -> bool:
 func _snap_player_to_ground() -> void:
 	if world_manager == null or player == null:
 		return
+	# Campaign scenes stage their own flat ground and place the player exactly.
+	# Snapping to the raw terrain here drops Cole below the street diorama.
+	if campaign and campaign.active:
+		return
 	var p: Vector3 = player.global_position
 	p.y = world_manager.get_terrain_height(p.x, p.z) + 1.2
 	player.global_position = p
