@@ -93,7 +93,9 @@ Lean is independent of the cover state and does not require cover. The player ca
 
 - In third person the over-shoulder camera sits on the right shoulder by default; **middle mouse button** or the gamepad **BACK/SELECT** button (`switch_shoulder` in `godot/project.godot`) flips between left and right shoulder. The stance pill shows `R SHOULDER`/`L SHOULDER · 3P`.
 - Leaning (`Q`/`E` or shoulder buttons) temporarily moves the camera to the peeking side so the weapon clears the cover edge; releasing lean returns to the selected shoulder.
-- The 3P rig mirrors the shoulder: the head cheeks/yaws onto the active shoulder and the weapon anchor shifts laterally (`shoulderSide` pose key in `character_rig.gd`), so aiming in 3P does not put the barrel through the head or block the camera-side eye. Shoulder side is synced to multiplayer peers via `_rpc_peer_state(..., shoulder_val)`.
+- The 3P rig mirrors the shoulder and commits to a proper two-handed aim stance: the torso squares up and yaws toward the stock side so the chest-mounted barrel stays parallel to the camera ray (verified ≤3° in `tests/shoulder_feedback_check.gd`), the spine pitches slightly into the stock, the support elbow drops, and the weapon anchor shifts laterally to the active shoulder (`shoulderSide` pose key in `character_rig.gd`). The head stays upright and tracks aim pitch instead of cheeking separately. Shoulder side is synced to multiplayer peers via `_rpc_peer_state(..., shoulder_val)`.
+- 3P bullets always originate at the muzzle and fly toward the crosshair hit (`player._fire()`), so the shooting line matches the visual barrel.
+- Movement spread now bleeds proportionally with speed (`(speed−1)/（SPRINT−1)`) instead of snapping to full `move_spread` at any movement, so aiming while walking is usable.
 - The rig raycasts both boot soles each grounded frame (`_ground_feet()` in `character_rig.gd`) and lifts/tilts the root so feet rest on ground, slopes, and objects instead of clipping through them.
 
 ### 2.3 Stances

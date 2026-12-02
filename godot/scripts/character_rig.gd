@@ -943,30 +943,49 @@ func set_pose(pose: Dictionary) -> void:
 	lower_body.position.y = lerpf(lower_body.position.y, target_hip_y, 0.35)
 	upper_body.position.y = lerpf(upper_body.position.y, target_spine_y, 0.35)
 
-	var lower_yaw := (clampf(strafe_angle * 0.65 * (1.0 - p_b), -0.78, 0.78) if (on_ground and move_amt > 0.1) else 0.0) - blade_yaw * 0.55
+	var lower_yaw := (clampf(strafe_angle * 0.65 * (1.0 - p_b), -0.78, 0.78) if (on_ground and move_amt > 0.1) else 0.0) - blade_yaw * 0.55 * (1.0 - aim_blend * 0.8)
 	lower_body.rotation.y = lerpf(lower_body.rotation.y, lower_yaw, 0.28)
 	lower_body.rotation.z = lerpf(lower_body.rotation.z, cos(walk_phase) * 0.045 * minf(1.0, move_amt), 0.25)
 	lower_body.rotation.x = lerpf(lower_body.rotation.x, -1.5 * p_b + (0.45 if sliding_in else 0.0), 0.3)
 
 	var forward_run_lean := (0.14 * minf(1.2, move_amt) if is_sprinting else 0.04 * minf(1.0, move_amt)) + c_b * (0.18 + cover_blend * 0.85)
+	var aim_stance := aim_blend * (1.0 - p_b)
+	# Aim stance (reference: two-handed shouldered rifle): chest squared to the
+	# aim direction, spine pitched slightly into the stock, off-arm elbow out —
+	# the whole upper body commits to the shot instead of just the head.
 	var target_spine_x := lerpf(-forward_run_lean + recoil_kick * 0.14 + (0.35 if sliding_in else 0.0), -1.42 + recoil_kick * 0.05, p_b)
-	var target_spine_z := -lean * 0.32 - clampf(turn_rate * 0.08, -0.14, 0.14)
+	target_spine_x += aim_stance * (0.16 - clampf(pitch, -0.6, 0.6) * 0.10)
+	# Compensate the shouldered aim stance so the weapon barrel (chest-mounted)
+	# stays parallel to the camera ray: pitch the spine up by the anchor's aim
+	# lift and yaw it slightly toward the stock side.
+	target_spine_x -= aim_stance * 0.16
+	# Rotate the upper body around Y toward the stock side so the chest-mounted
+	# barrel (offset laterally by the shoulder) ends up parallel to the aim ray.
+	upper_body.rotation.y = lerpf(upper_body.rotation.y, aim_stance * shoulder * -0.22, 0.3)
+	var target_spine_z := -lean * 0.32 - clampf(turn_rate * 0.08, -0.14, 0.14) + aim_stance * shoulder * 0.05
 	upper_body.rotation.x = lerpf(upper_body.rotation.x, target_spine_x, 0.3)
 	upper_body.rotation.z = lerpf(upper_body.rotation.z, target_spine_z, 0.3)
 
 	var counter_twist := sin(walk_phase) * 0.07 * minf(1.0, move_amt) * (1.0 - aim_blend * 0.7)
-	chest.rotation.y = lerpf(chest.rotation.y, counter_twist + blade_yaw - (lower_yaw + blade_yaw * 0.55) * 0.35, 0.3)
+	# When aiming in 3P the torso squares up to face the camera forward so the
+	# weapon barrel (mounted on the chest) points along the crosshair ray.
+	var aim_square := aim_blend * (1.0 - p_b)
+	var chest_yaw_target := counter_twist + blade_yaw - (lower_yaw + blade_yaw * 0.55) * 0.35
+	chest.rotation.y = lerpf(chest.rotation.y, lerpf(chest_yaw_target, 0.0, aim_square), 0.3)
 
-	# 2. Head. In third person the head cheeks onto the shoulder so the camera-side
-	# eye is not blocked and the weapon does not cover the face when aiming.
+	# 2. Head: tracks aim pitch like a normal human — upright, looking where the
+	# player looks. The torso (not the head) cheeks toward the stock.
 	var reload_wave := sin(reload_prog * PI) if reloading else 0.0
 	var reload_head_pitch := -0.18 * reload_wave if reloading else 0.0
 	if head_pivot:
+		var aim_head := aim_blend * (1.0 - p_b)
 		var target_head_x := clampf(1.05 * p_b + clampf(pitch, -0.6, 0.6) * 0.6, -0.4, 1.45) if p_b > 0.4 else clampf(pitch * 0.72 - target_spine_x * 0.45 + reload_head_pitch, -0.75, 0.75)
 		head_pivot.rotation.x = lerpf(head_pivot.rotation.x, target_head_x, 0.3)
-		var shoulder_cheek := shoulder * 0.34 * maxf(aim_blend, 0.35) * (1.0 - p_b)
-		head_pivot.rotation.y = lerpf(head_pivot.rotation.y, shoulder_cheek, 0.28)
-		head_pivot.rotation.z = lerpf(head_pivot.rotation.z, -0.06 * aim_blend - shoulder * 0.10 * maxf(aim_blend, 0.35) * (1.0 - p_b), 0.25)
+		var shoulder_cheek := shoulder * 0.14 * aim_head
+		head_pivot.rotation.y = lerpf(head_pivot.rotation.y, -blade_yaw * 0.55 + shoulder_cheek, 0.28)
+		head_pivot.rotation.z = lerpf(head_pivot.rotation.z, -0.06 * aim_blend - shoulder * 0.05 * aim_head, 0.25)
+		var head_side: float = lerpf(head_pivot.position.x, shoulder * (0.02 + aim_head * 0.05), 0.3)
+		head_pivot.position.x = head_side
 
 	# 3. Legs & knees (note: +X swings leg forward toward -Z).
 	var swing := sin(walk_phase) * (0.72 if is_sprinting else 0.55) * move_amt * (1.0 - p_b * 0.8)
@@ -1021,23 +1040,30 @@ func set_pose(pose: Dictionary) -> void:
 	elif has_weapon and not weapon_lowered and (aim_blend > 0.2 or firing or recoil_kick > 0.04):
 		var kick_pitch := recoil_kick * 0.12
 		var kick_back := recoil_kick * 0.045
+		# Aim in 3P: raise the weapon to eye line and point the barrel along the
+		# camera ray. The stock tucks onto the active shoulder so the muzzle
+		# lines up with the crosshair instead of shooting off to the side.
+		var shoulder_aim := shoulder * aim_blend * (1.0 - p_b)
+		# The barrel must stay pointed along the rig's forward (-Z) so the visual
+		# shooting line matches the crosshair; only the lateral stock position
+		# moves to the active shoulder (the head cheeks onto it instead).
 		if is_long_gun:
-			wx = 0.13
-			wy = 0.54
-			wz = -0.34 + kick_back
+			wx = 0.13 + shoulder_aim * 0.16
+			wy = 0.54 + aim_blend * 0.10
+			wz = -0.34 + kick_back - aim_blend * 0.14
 			if weapon_index == SLOT_RPG:
-				wx = 0.17
-				wy = 0.60
+				wx = 0.17 + shoulder_aim * 0.14
+				wy = 0.60 + aim_blend * 0.06
 				wz = -0.14 + kick_back
-			wrx = pitch * 0.85 + kick_pitch
-			wry = 0.03
+			wrx = pitch * 0.55 + kick_pitch
+			wry = 0.0
 			wrz = 0.0
 		else:
-			wx = 0.11
-			wy = 0.50
-			wz = -0.44 + kick_back
-			wrx = pitch * 0.85 + kick_pitch * 1.25
-			wry = 0.02
+			wx = 0.11 + shoulder_aim * 0.14
+			wy = 0.50 + aim_blend * 0.12
+			wz = -0.44 + kick_back - aim_blend * 0.10
+			wrx = pitch * 0.55 + kick_pitch * 1.25
+			wry = 0.0
 			wrz = 0.0
 	elif has_weapon:
 		if is_sprinting:
@@ -1108,7 +1134,7 @@ func set_pose(pose: Dictionary) -> void:
 		chest_knife.visible = true
 
 	if has_weapon and weapon_anchor and chest and not knife_drawn:
-		_solve_arms_to_weapon(is_long_gun, reloading, reload_wave)
+		_solve_arms_to_weapon(is_long_gun, reloading, reload_wave, shoulder * aim_blend * (1.0 - p_b))
 	else:
 		# Unarmed natural arm swing (+X swings -Y forward toward -Z).
 		var r_sh_x := (2.45 + sin(walk_phase) * 0.3) if climbing else (2.5 if p_b > 0.5 else arm_swing)
@@ -1130,9 +1156,14 @@ func set_pose(pose: Dictionary) -> void:
 			left_forearm.rotation = Vector3(lerpf(left_forearm.rotation.x, l_el_x, 0.35), 0.0, 0.0)
 
 
-func _solve_arms_to_weapon(is_long_gun: bool, reloading: bool, reload_wave: float) -> void:
+func _solve_arms_to_weapon(is_long_gun: bool, reloading: bool, reload_wave: float, aim_shoulder: float = 0.0) -> void:
 	var right_grip := Vector3(0.0, -0.05, -0.02)
 	var support_grip := Vector3(0.0, -0.04, -0.30 if is_long_gun else -0.06)
+	# Aim stance: the trigger hand hugs the stock side; the support hand drives
+	# the foregrip from the opposite side, elbows dropped like a shouldered rifle.
+	if aim_shoulder != 0.0 and not reloading:
+		right_grip.x = -aim_shoulder * 0.06
+		support_grip.x = aim_shoulder * 0.05
 	if reloading:
 		var reload_target := Vector3(0.0, -0.12 - reload_wave * 0.09, -0.18 if is_long_gun else -0.02)
 		support_grip = support_grip.lerp(reload_target, reload_wave)
@@ -1157,11 +1188,11 @@ func _solve_arms_to_weapon(is_long_gun: bool, reloading: bool, reload_wave: floa
 		if not adjusted:
 			break
 
-	_grip_arm(right_arm, right_forearm, right_grip, 1.0)
-	_grip_arm(left_arm, left_forearm, support_grip, -1.0)
+	_grip_arm(right_arm, right_forearm, right_grip, 1.0, absf(aim_shoulder))
+	_grip_arm(left_arm, left_forearm, support_grip, -1.0, absf(aim_shoulder))
 
 
-func _grip_arm(shoulder: Node3D, elbow: Node3D, grip_local: Vector3, side: float) -> void:
+func _grip_arm(shoulder: Node3D, elbow: Node3D, grip_local: Vector3, side: float, aim_stance_amt: float = 0.0) -> void:
 	if shoulder == null or elbow == null:
 		return
 	var target: Vector3 = weapon_anchor.transform * grip_local
@@ -1171,6 +1202,9 @@ func _grip_arm(shoulder: Node3D, elbow: Node3D, grip_local: Vector3, side: float
 		return
 	var dir := delta / delta.length()
 	var bend := Vector3(0.72, -0.52, 0.12) if side > 0.0 else Vector3(-0.78, -0.52, -0.18)
+	if side < 0.0 and aim_stance_amt > 0.0:
+		# Support elbow drops and flares outward in the shouldered aim stance.
+		bend = bend.lerp(Vector3(-0.72, -0.62, -0.30), aim_stance_amt)
 	bend -= dir * bend.dot(dir)
 	if bend.length_squared() < 0.0001:
 		bend = Vector3(side, 0.0, 0.0)

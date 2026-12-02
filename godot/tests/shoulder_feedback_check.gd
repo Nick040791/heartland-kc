@@ -89,17 +89,31 @@ func _init() -> void:
 	await process_frame
 	for i in range(40):
 		rig.set_pose({"dt": 1.0 / 30.0, "aiming": 1.0, "hasWeapon": true, "weaponLowered": false, "weaponIndex": 1, "pitch": 0.0, "shoulderSide": -1.0, "onGround": true})
-	var head_yaw: float = rig.head_pivot.rotation.y
-	var anchor_x: float = rig.weapon_anchor.position.x
-	assert(head_yaw < -0.05, "left shoulder must cheek head -yaw, got %f" % head_yaw)
-	assert(anchor_x < 0.0, "left shoulder must move weapon anchor to -x, got %f" % anchor_x)
+	var head_yaw_l: float = rig.head_pivot.rotation.y
+	var anchor_x_l: float = rig.weapon_anchor.position.x
+	assert(anchor_x_l < 0.0, "left shoulder must move weapon anchor to -x, got %f" % anchor_x_l)
 	for i in range(40):
 		rig.set_pose({"dt": 1.0 / 30.0, "aiming": 1.0, "hasWeapon": true, "weaponLowered": false, "weaponIndex": 1, "pitch": 0.0, "shoulderSide": 1.0, "onGround": true})
-	head_yaw = rig.head_pivot.rotation.y
-	anchor_x = rig.weapon_anchor.position.x
-	assert(head_yaw > 0.05, "right shoulder must cheek head +yaw, got %f" % head_yaw)
-	assert(anchor_x > 0.0, "right shoulder must move weapon anchor to +x, got %f" % anchor_x)
-	print("SHOULDER rig head_yaw=", snappedf(head_yaw, 0.01), " anchor_x=", snappedf(anchor_x, 0.01))
+	var head_yaw_r: float = rig.head_pivot.rotation.y
+	var anchor_x_r: float = rig.weapon_anchor.position.x
+	assert(anchor_x_r > 0.0, "right shoulder must move weapon anchor to +x, got %f" % anchor_x_r)
+	# Head must lean toward the stock side relative to the other shoulder.
+	assert(head_yaw_r > head_yaw_l, "head yaw must flip with shoulder (L=%f R=%f)" % [head_yaw_l, head_yaw_r])
+
+	# Aim line: barrel must stay parallel to the camera ray in 3P aim.
+	var cam: Camera3D = player.camera
+	var cam_fwd: Vector3 = -cam.global_transform.basis.z
+	for side in [1, -1]:
+		player.shoulder_side = side
+		Input.action_press("aim")
+		for i in range(40):
+			await process_frame
+		var gun_fwd: Vector3 = -(rig.weapon_anchor.global_transform.basis.z)
+		var ang: float = rad_to_deg(cam_fwd.angle_to(gun_fwd))
+		print("AIM side=", side, " gun_vs_cam_deg=", snappedf(ang, 0.1))
+		assert(ang < 3.0, "aim barrel must be within 3 deg of camera ray, got %f" % ang)
+	Input.action_release("aim")
+	print("SHOULDER rig head_yaw_L=", snappedf(head_yaw_l, 0.01), " head_yaw_R=", snappedf(head_yaw_r, 0.01), " anchor_x_L=", snappedf(anchor_x_l, 0.01), " anchor_x_R=", snappedf(anchor_x_r, 0.01))
 
 	# 4. Foot grounding: place a raised box under one boot and confirm the rig
 	# root lifts instead of letting the boot clip through.

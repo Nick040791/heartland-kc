@@ -60,6 +60,7 @@ var footstep_timer := 0.0
 
 ## Weapons start stowed in Act I; pressing U or 1-3 draws them into hands.
 var armed := false
+var campaign_sidearm := false
 var aiming := false
 var ads_blend := 0.0
 var crouching := false
@@ -188,7 +189,20 @@ func _init_ammo() -> void:
 
 
 func current_weapons_list() -> Array:
-	return WeaponsData.get_equippable_weapons(bf_mode, String(slot_loadouts[2].get("weapon", "rpg")))
+	var list := WeaponsData.get_equippable_weapons(bf_mode, String(slot_loadouts[2].get("weapon", "rpg")))
+	# Campaign Act I: Cole's personal M1911 replaces the generic 9mm in slot 0.
+	if campaign_sidearm and not bf_mode and list.size() > 0:
+		list[0] = WeaponsData.get_weapon(true, 0)
+	return list
+
+
+func set_campaign_sidearm(enabled: bool) -> void:
+	if campaign_sidearm == enabled:
+		return
+	campaign_sidearm = enabled
+	_init_ammo()
+	_sync_weapon_visuals()
+	weapon_changed.emit(String(current_weapon_spec().get("name", "")))
 
 
 func set_special_weapon(choice: String) -> void:
@@ -1281,13 +1295,23 @@ func _fire() -> void:
 	if third_person and rig and not _is_scoped_lens(w):
 		var aim_pt := _compute_aim_point()
 		_aim_world_pt = aim_pt
+		# Always fire from the muzzle along the line to the crosshair hit so the
+		# 3P shooting line matches what the player sees (hip-fire at close range
+		# still originates near the camera).
 		var muz_pos := rig.muzzle_position()
-		if muz_pos.distance_to(aim_pt) >= 1.5:
+		if muz_pos.distance_to(aim_pt) >= 0.6:
 			origin = muz_pos
 			fwd = (aim_pt - muz_pos).normalized()
+		else:
+			fwd = (aim_pt - origin).normalized()
 	var spread := float(w.get("ads_spread" if aiming else "spread", 0.006))
-	if Vector2(velocity.x, velocity.z).length() > 1.0:
-		spread = maxf(spread, float(w.get("move_spread", spread)))
+	# Moving bleeds spread toward move_spread proportionally to speed instead of
+	# snapping to the full penalty the moment any movement starts, so aiming
+	# while moving stays usable (walking ≈ half penalty, sprinting ≈ full).
+	var horiz_spd := Vector2(velocity.x, velocity.z).length()
+	var move_frac := clampf((horiz_spd - 1.0) / maxf(1.0, SPRINT_SPEED - 1.0), 0.0, 1.0)
+	if move_frac > 0.0:
+		spread = lerpf(spread, float(w.get("move_spread", spread)), move_frac)
 	if prone:
 		spread *= 0.50
 	elif crouching:
