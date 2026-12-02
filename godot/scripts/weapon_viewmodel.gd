@@ -35,9 +35,13 @@ var _muzzle_timer := 0.0
 
 var _finish_id := "default"
 var _attachments: Array = []
-const RED_DOT_GLB := "res://assets/weapons/attachments/sights/Meshy_AI_RedDot_HollowTube_LowPoly_20261202_texture.glb"
-const RED_DOT_SCALE := 0.18
-const RED_DOT_PIVOT := Vector3(0.0, 0.13, -0.065)
+const SIGHT_DIR := "res://assets/weapons/attachments/sights/"
+# key -> [glb, scale, pivot (model-space point placed on the aim point), yaw (eyepiece/rear end faces the shooter), see-through lens]
+const SIGHT_GLBS := {
+	"reddot": ["Meshy_AI_RedDot_HollowTube_LowPoly_20261202_texture.glb", 0.18, Vector3(0.0, 0.13, -0.065), PI * 0.5, false],
+	"holo": ["Meshy_AI_HoloSight_LowPoly_20261202_texture.glb", 0.2, Vector3(0.0, 0.11, 0.0), PI * 0.5, false],
+	"acog": ["Meshy_AI_ACOG_Sight_LowPoly_20261202_texture.glb", 0.26, Vector3(0.0, 0.08, 0.0), -PI * 0.5, true],
+}
 var _optic_id := "default"
 
 
@@ -152,18 +156,19 @@ func _build_optic_sight(radius: float = 0.078, tube: float = 0.011, mount_h: flo
 	return {"root": g, "glass": glass_mat, "dot": dot_mat, "radius": radius}
 
 
-## Red dot GLB (hollow tube, see-through), centred on the legacy sight's position so ADS stays aligned.
-func _make_reddot_glb(at: Vector3, parent: Node3D, dot_mat: Material) -> Node3D:
-	var res := load(RED_DOT_GLB) as PackedScene
+## Sight GLB centred on the legacy sight's position so ADS stays aligned with the aim dot.
+func _make_sight_glb(key: String, at: Vector3, parent: Node3D, dot_mat: Material) -> Node3D:
+	var cfg: Array = SIGHT_GLBS[key]
+	var res := load(SIGHT_DIR + String(cfg[0])) as PackedScene
 	if res == null:
 		return null
 	var holder := Node3D.new()
 	holder.position = at
-	holder.rotation.y = PI * 0.5
-	holder.scale = Vector3.ONE * RED_DOT_SCALE
+	holder.rotation.y = float(cfg[3])
+	holder.scale = Vector3.ONE * float(cfg[1])
 	var inst := res.instantiate() as Node3D
-	inst.position = -RED_DOT_PIVOT
-	_prep_sight_node(inst)
+	inst.position = -(cfg[2] as Vector3)
+	_prep_sight_node(inst, bool(cfg[4]))
 	holder.add_child(inst)
 	var dot := MeshInstance3D.new()
 	var sp := SphereMesh.new()
@@ -180,7 +185,7 @@ func _make_reddot_glb(at: Vector3, parent: Node3D, dot_mat: Material) -> Node3D:
 	return holder
 
 
-func _prep_sight_node(n: Node) -> void:
+func _prep_sight_node(n: Node, see_through: bool) -> void:
 	if n is MeshInstance3D:
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -188,13 +193,21 @@ func _prep_sight_node(n: Node) -> void:
 			var m := mi.mesh.surface_get_material(si) as StandardMaterial3D
 			if m != null and m.albedo_texture != null:
 				var small := m.duplicate() as StandardMaterial3D
-				small.albedo_texture = _small_texture(m.albedo_texture)
+				small.albedo_texture = _small_texture(m.albedo_texture, see_through)
+				if see_through:
+					small.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
 				mi.set_surface_override_material(si, small)
 	for c in n.get_children():
-		_prep_sight_node(c)
+		_prep_sight_node(c, see_through)
 
 
-func _small_texture(tex: Texture2D) -> Texture2D:
+var _sight_tex_cache := {}
+
+
+func _small_texture(tex: Texture2D, clear_lens: bool = false) -> Texture2D:
+	var ck := tex.get_instance_id()
+	if _sight_tex_cache.has(ck):
+		return _sight_tex_cache[ck]
 	var img := tex.get_image()
 	if img == null:
 		return tex
@@ -202,7 +215,16 @@ func _small_texture(tex: Texture2D) -> Texture2D:
 		img.decompress()
 	if maxi(img.get_width(), img.get_height()) > 256:
 		img.resize(256, 256, Image.INTERPOLATE_BILINEAR)
-	return ImageTexture.create_from_image(img)
+	if clear_lens:
+		img.convert(Image.FORMAT_RGBA8)
+		for y in range(img.get_height()):
+			for x in range(img.get_width()):
+				var c := img.get_pixel(x, y)
+				if c.b > c.r + 0.2 and c.b > c.g * 1.1:
+					img.set_pixel(x, y, Color(c.r, c.g, c.b, 0.12))
+	var out := ImageTexture.create_from_image(img)
+	_sight_tex_cache[ck] = out
+	return out
 
 
 func _build_optic_scope(radius: float = 0.062, length: float = 0.30) -> Dictionary:
@@ -398,7 +420,10 @@ func _attach_common_parts(entry: Dictionary, index: int, is_bf: bool) -> void:
 	entry["is_rpg"] = (not is_bf and index == 5) or (is_bf and index == 4)
 	entry["built_in_scope"] = (index == 3) or (is_bf and index == 8)
 	if entry.has("sight") and not bool(entry["built_in_scope"]):
-		entry["reddot_glb"] = _make_reddot_glb(entry["sight"]["root"].position, root, entry["sight"]["dot"])
+		var sg := {}
+		for key in SIGHT_GLBS.keys():
+			sg[key] = _make_sight_glb(key, entry["sight"]["root"].position, root, entry["sight"]["dot"])
+		entry["sight_glbs"] = sg
 
 
 func _build_pistol(is_bf: bool) -> Dictionary:
@@ -749,9 +774,9 @@ func _apply_customization_all() -> void:
 			m.albedo_color = WeaponsData.hex(f_col) if f_col >= 0 else origs[k]
 		var is_rpg := bool(e.get("is_rpg", false))
 		var built_in := bool(e.get("built_in_scope", false))
-		var dot_optic := _optic_id == "default" or _optic_id == "reddot" or _optic_id == "holo"
+		var dot_optic := _optic_id == "default" or _optic_id == "reddot" or _optic_id == "holo" or _optic_id == "acog"
 		var scoped := _attachments.has("scope") and not built_in and not is_rpg and not dot_optic
-		var use_acog := not is_rpg and not built_in and not scoped and (_optic_id == "acog" or _optic_id == "thermal_scope")
+		var use_acog := not is_rpg and not built_in and not scoped and _optic_id == "thermal_scope"
 		var atts: Dictionary = e["attachments"]
 		for att_name in atts.keys():
 			var node: Node3D = atts[att_name]
@@ -768,9 +793,12 @@ func _apply_customization_all() -> void:
 		if e.has("sight"):
 			var sight_d: Dictionary = e["sight"]
 			sight_d["root"].visible = bool(e.get("built_in_scope", false)) and not scoped
-			var rd: Node3D = e.get("reddot_glb")
-			if rd != null:
-				rd.visible = dot_optic and not scoped and not use_acog and not is_rpg
+			var show_key := "acog" if _optic_id == "acog" else ("holo" if _optic_id == "holo" else "reddot")
+			var sgl: Dictionary = e.get("sight_glbs", {})
+			for key in sgl.keys():
+				var node: Node3D = sgl[key]
+				if node != null:
+					node.visible = dot_optic and key == show_key and not scoped and not use_acog and not is_rpg
 			var dot_m: StandardMaterial3D = sight_d["dot"]
 			var o_col := int(optic.get("color", 0xff3326))
 			dot_m.albedo_color = WeaponsData.hex(o_col, 0.96)
