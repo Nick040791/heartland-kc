@@ -35,6 +35,9 @@ var _muzzle_timer := 0.0
 
 var _finish_id := "default"
 var _attachments: Array = []
+const RED_DOT_GLB := "res://assets/weapons/attachments/sights/red_dot_sight_for_gun_low_poly.glb"
+const RED_DOT_SCALE := 0.055
+const RED_DOT_PIVOT := Vector3(-0.78, 0.98, 0.545)
 var _optic_id := "default"
 
 
@@ -147,6 +150,39 @@ func _build_optic_sight(radius: float = 0.078, tube: float = 0.011, mount_h: flo
 	g.add_child(dot)
 
 	return {"root": g, "glass": glass_mat, "dot": dot_mat, "radius": radius}
+
+
+## Red dot GLB, centred so the optic dot sits where the legacy sight's centre was.
+func _make_reddot_glb(at: Vector3, parent: Node3D) -> Node3D:
+	var res := load(RED_DOT_GLB) as PackedScene
+	if res == null:
+		return null
+	var holder := Node3D.new()
+	holder.position = at
+	holder.rotation.y = -PI * 0.5
+	holder.scale = Vector3.ONE * RED_DOT_SCALE
+	var inst := res.instantiate() as Node3D
+	inst.position = -RED_DOT_PIVOT
+	_strip_shadows(inst)
+	holder.add_child(inst)
+	holder.visible = false
+	parent.add_child(holder)
+	return holder
+
+
+func _strip_shadows(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for si in range(mi.mesh.get_surface_count()):
+			var m := mi.mesh.surface_get_material(si) as StandardMaterial3D
+			if m != null and m.resource_name == "Material.001":
+				var glass := m.duplicate() as StandardMaterial3D
+				glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				glass.albedo_color.a = 0.16
+				mi.set_surface_override_material(si, glass)
+	for c in n.get_children():
+		_strip_shadows(c)
 
 
 func _build_optic_scope(radius: float = 0.062, length: float = 0.30) -> Dictionary:
@@ -341,6 +377,8 @@ func _attach_common_parts(entry: Dictionary, index: int, is_bf: bool) -> void:
 	entry["orig_cols"] = orig_cols
 	entry["is_rpg"] = (not is_bf and index == 5) or (is_bf and index == 4)
 	entry["built_in_scope"] = (index == 3) or (is_bf and index == 8)
+	if entry.has("sight") and not bool(entry["built_in_scope"]):
+		entry["reddot_glb"] = _make_reddot_glb(entry["sight"]["root"].position, root)
 
 
 func _build_pistol(is_bf: bool) -> Dictionary:
@@ -708,7 +746,10 @@ func _apply_customization_all() -> void:
 		acog_d["root"].visible = use_acog
 		if e.has("sight"):
 			var sight_d: Dictionary = e["sight"]
-			sight_d["root"].visible = not scoped and not use_acog
+			sight_d["root"].visible = bool(e.get("built_in_scope", false)) and not scoped
+			var rd: Node3D = e.get("reddot_glb")
+			if rd != null:
+				rd.visible = _optic_id == "reddot" and not scoped
 			var dot_m: StandardMaterial3D = sight_d["dot"]
 			var o_col := int(optic.get("color", 0xff3326))
 			dot_m.albedo_color = WeaponsData.hex(o_col, 0.96)
