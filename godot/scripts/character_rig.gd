@@ -33,6 +33,20 @@ const SLOT_LMG := 6
 const SLOT_DMR := 7
 const SLOT_AK := 8
 const SLOT_DRONE := 9
+const WeaponModelLoader = preload("res://scripts/weapon_model_loader.gd")
+
+# slot -> [weapon GLB key, muzzle z, rear z, top y] in the weapon frame (grip at origin, barrel -Z).
+const GLB_SPECS := {
+	0: ["pistol", -0.25, 0.03, 0.075],
+	1: ["m4a1", -0.75, 0.30, 0.09],
+	2: ["shotgun", -0.78, 0.30, 0.07],
+	3: ["sniper", -0.93, 0.30, 0.07],
+	4: ["rpg", -0.76, 0.12, 0.08],
+	5: ["smg", -0.49, 0.18, 0.08],
+	6: ["m249", -0.90, 0.30, 0.09],
+	7: ["mk14", -0.86, 0.30, 0.07],
+	8: ["ak47", -0.81, 0.30, 0.09],
+}
 
 const MUZZLE_OFFSETS := {
 	SLOT_PISTOL: -0.25,
@@ -659,6 +673,7 @@ func _build_weapons(m: Dictionary, cfg: Dictionary) -> void:
 			continue
 		w.visible = false
 		weapon_anchor.add_child(w)
+		_apply_glb_model(w, i)
 		var muz := float(MUZZLE_OFFSETS.get(i, -0.7))
 		var att_dict := {}
 		if i != SLOT_RPG and i != SLOT_DRONE:
@@ -680,6 +695,20 @@ func _build_weapons(m: Dictionary, cfg: Dictionary) -> void:
 		weapon_attachments[i] = att_dict
 
 	apply_weapon_customization(String(cfg["weaponFinish"]), cfg["attachments"])
+
+
+## Swaps the procedural boxes of a slot for its GLB model; keeps them if the asset is missing.
+func _apply_glb_model(w: Node3D, slot: int) -> void:
+	if not GLB_SPECS.has(slot):
+		return
+	var s: Array = GLB_SPECS[slot]
+	var glb := WeaponModelLoader.build(String(s[0]), float(s[1]), float(s[2]), float(s[3]))
+	if glb == null:
+		return
+	for c in w.get_children():
+		if c is MeshInstance3D:
+			(c as MeshInstance3D).visible = false
+	w.add_child(glb)
 
 
 func _reg_weapon(slot: int, node: Node3D, mats: Array) -> void:

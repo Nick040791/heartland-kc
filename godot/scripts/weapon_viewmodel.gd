@@ -2,6 +2,16 @@ extends Node3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
 const MuzzleFlashFX = preload("res://scripts/muzzle_flash_fx.gd")
 const VIEWMODEL_DEPTH_SCALE := 0.16
+const WeaponModelLoader = preload("res://scripts/weapon_model_loader.gd")
+
+# GLB key -> [rear z, top y] in viewmodel units (front z comes from the entry's muzzle).
+const GLB_FIT := {
+	"pistol": [0.15, 0.14], "m4a1": [0.49, 0.18], "ak47": [0.50, 0.18], "shotgun": [0.45, 0.15],
+	"sniper": [0.50, 0.17], "smg": [0.35, 0.16], "rpg": [0.32, 0.12], "m249": [0.50, 0.18], "mk14": [0.50, 0.17],
+}
+const STREET_GLB := ["pistol", "m4a1", "shotgun", "sniper", "smg", "rpg"]
+const BF_GLB := ["pistol", "m4a1", "ak47", "sniper", "rpg", "smg", "shotgun", "m249", "mk14"]
+const HAND_COLORS := [0xc08a66, 0x8c8068, 0xb98a63, 0x2b333e, 0x4b533e, 0x2f333c]
 ## First-person weapon viewmodel controller.
 ##
 ## Port of buildPistolView/buildRifleView/buildShotgunView/buildSniperView and
@@ -208,12 +218,42 @@ func _build_all_models() -> void:
 	]
 
 	for i in range(street_models.size()):
+		_swap_glb(street_models[i], STREET_GLB[i])
+	for i in range(bf_models.size()):
+		_swap_glb(bf_models[i], BF_GLB[i])
+
+	for i in range(street_models.size()):
 		_attach_common_parts(street_models[i], i, false)
 	for i in range(bf_models.size()):
 		_attach_common_parts(bf_models[i], i, true)
 
 	_apply_customization_all()
 	_build_knife_model()
+
+
+## Replaces the procedural gun body with its GLB; hands/sleeves, the optic and flash stay.
+func _swap_glb(entry: Dictionary, key: String) -> void:
+	var fit: Array = GLB_FIT[key]
+	var muz: Vector3 = entry["muzzle"]
+	var glb := WeaponModelLoader.build(key, muz.z, float(fit[0]), float(fit[1]))
+	if glb == null:
+		return
+	var root: Node3D = entry["root"]
+	for c in root.get_children():
+		if not (c is MeshInstance3D):
+			continue
+		var mat := (c as MeshInstance3D).material_override as StandardMaterial3D
+		var is_hand := false
+		if mat != null:
+			for hx in HAND_COLORS:
+				if mat.albedo_color.is_equal_approx(WeaponsData.hex(hx)):
+					is_hand = true
+		if not is_hand:
+			(c as MeshInstance3D).visible = false
+	root.add_child(glb)
+	if key == "rpg":
+		entry.erase("rocket")
+	entry["glb"] = glb
 
 
 func _build_knife_model() -> void:

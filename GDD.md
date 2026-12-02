@@ -135,6 +135,8 @@ The intended faction and narrative structure remains:
 
 Weapons use per-weapon damage, range tiers, locational hit multipliers, penetration, and attachment modifiers. The browser and native implementations share the intended rule model.
 
+Godot weapons now render from the GLB models in `godot/assets/weapons/` (first-person viewmodel, third-person/NPC rig, back/hip holsters), normalized at load by `weapon_model_loader.gd` (barrel on -Z, real-world length, textures capped at 256 px) with the procedural meshes kept as a fallback. Verified by `tests/weapon_glb_check.gd` and render inspection; limitations: finish tints and the pistol slide/magazine animation do not apply to GLB meshes, all sidearms use the Glock model, SMG/LMG/DMR reuse the M4A1/Mosin models, and the procedural red-dot optic floats above the GLB receiver.
+
 Typical locational modifiers:
 
 - Head: 1.5x-1.6x

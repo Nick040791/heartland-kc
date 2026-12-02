@@ -15,6 +15,26 @@ const RIG_DMR := 7
 const RIG_AK := 8
 const RIG_DRONE := 9
 
+# Weapon id/type -> GLB; weapon_model_loader.gd normalizes these for the rig and viewmodel.
+# The drone is equipment, not a firearm, and intentionally has no GLB.
+const WEAPON_GLB_PATHS := {
+	"pistol": "res://assets/weapons/sidearm/handguns/low-poly_g17.glb",
+	"m1911": "res://assets/weapons/sidearm/handguns/low_poly_fsp_45.glb",
+	"carbine": "res://assets/weapons/primary/carbines/Meshy_AI_low_poly_m4a1_rifle_20261202_texture.glb",
+	"m4a1": "res://assets/weapons/primary/carbines/Meshy_AI_low_poly_m4a1_rifle_20261202_texture.glb",
+	"ak47": "res://assets/weapons/primary/carbines/Meshy_AI_low_poly_ak47_rifle_20261202_texture.glb",
+	"shotgun": "res://assets/weapons/primary/shotguns/Meshy_AI_low_poly_mossberg_590_20261202_texture.glb",
+	"m870": "res://assets/weapons/primary/shotguns/Meshy_AI_low_poly_mossberg_590_20261202_texture.glb",
+	"sniper": "res://assets/weapons/primary/sniper/low_poly_mosin_carbine.glb",
+	"m24": "res://assets/weapons/primary/sniper/low_poly_mosin_carbine.glb",
+	"mk14": "res://assets/weapons/primary/sniper/low_poly_mosin_carbine.glb",
+	"smg": "res://assets/weapons/primary/carbines/Meshy_AI_low_poly_m4a1_rifle_20261202_texture.glb",
+	"mp7": "res://assets/weapons/primary/carbines/Meshy_AI_low_poly_m4a1_rifle_20261202_texture.glb",
+	"m249": "res://assets/weapons/primary/carbines/Meshy_AI_low_poly_m4a1_rifle_20261202_texture.glb",
+	"rpg": "res://assets/weapons/special/launchers/low_poly_rpg_26.glb",
+	"bf_rpg": "res://assets/weapons/special/launchers/low_poly_rpg_26.glb",
+}
+
 const DRONE_WEAPON := {"id": "drone", "name": "RECON DRONE", "rig_slot": RIG_DRONE, "mag": 1, "rate": 0.3, "reload": 0.0, "kind": "drone", "scoped": false}
 
 ## Convert a 24-bit 0xRRGGBB integer to a Godot 4 Color with alpha = 1.0.
