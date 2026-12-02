@@ -1,6 +1,9 @@
 extends CharacterBody3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
 const MuzzleFlashFX = preload("res://scripts/muzzle_flash_fx.gd")
+const WRECK_MATERIAL = preload("res://assets/wreck_material.tres")
+
+signal destroyed(vehicle)
 ## Procedural low-poly land, sea, and air vehicles with 3-axis flight,
 ## cyclic helicopter control, neutral-steer tank with elevating turret, and 1P/3P cams.
 
@@ -41,6 +44,7 @@ var _ai_stuck_time := 0.0
 var _wreck_flame: MeshInstance3D
 var _wreck_smoke: MeshInstance3D
 var _wreck_fx_time := 0.0
+var _impact_cooldown := 0.0
 
 var _speed := 0.0
 var _plane_throttle := 0.0
@@ -448,7 +452,7 @@ func _step_ai_ground(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= 18.0 * delta
 	var old_pos := global_position
-	move_and_slide()
+	_move_with_building_impacts()
 	_align_to_floor(delta)
 	if global_position.distance_to(old_pos) < 0.02:
 		_ai_stuck_time += delta
@@ -522,6 +526,7 @@ func has_native_weapons() -> bool:
 
 func _physics_process(delta: float) -> void:
 	_phase += delta
+	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
 	if _wreck_fx_time > 0.0:
 		_wreck_fx_time = maxf(0.0, _wreck_fx_time - delta)
 		_wreck_flame.visible = _wreck_fx_time > 0.0
@@ -550,15 +555,46 @@ func _physics_process(delta: float) -> void:
 	elif kind == "heli" or kind == "plane":
 		if not is_on_floor():
 			velocity.y = move_toward(velocity.y, -4.0, 9.8 * delta)
-			move_and_slide()
+			_move_with_building_impacts()
 	else:
 		if not is_on_floor():
 			velocity.y -= 18.0 * delta
 		velocity.x = move_toward(velocity.x, 0.0, 8.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 8.0 * delta)
-		move_and_slide()
+		_move_with_building_impacts()
 		if kind != "boat":
 			_align_to_floor(delta)
+
+
+func _move_with_building_impacts() -> void:
+	var incoming := velocity
+	move_and_slide()
+	if not alive or _impact_cooldown > 0.0 or incoming.length_squared() < 49.0:
+		return
+	for i in range(get_slide_collision_count()):
+		var hit := get_slide_collision(i)
+		var shape = hit.get_collider_shape()
+		if not is_instance_valid(shape) or not shape.has_meta("building_record"):
+			continue
+		var speed := maxf(0.0, -incoming.dot(hit.get_normal()))
+		if speed < 7.0:
+			continue
+		var body = hit.get_collider()
+		if not body is StaticBody3D or not is_instance_valid(body.get_parent()):
+			continue
+		var chunk: Node = body.get_parent()
+		var city = chunk.get_parent().get_parent() if is_instance_valid(chunk.get_parent()) else null
+		if not is_instance_valid(city) or not city.is_in_group("city_destruction") or not city.can_process():
+			continue
+		var mass_factor := 4.0 if kind == "tank" else (2.0 if kind == "heli" or kind == "plane" or kind == "armored" else 1.0)
+		city._damage_building(shape.get_meta("building_record"), minf(400.0, (speed - 6.0) * mass_factor * 7.0), hit.get_position())
+		_impact_cooldown = 0.6
+		_speed = 0.0
+		var self_damage := speed * (8.0 if kind != "tank" else 6.0)
+		if (kind == "plane" or kind == "heli") and speed >= 18.0:
+			self_damage = max_health * 3.0
+		take_damage(self_damage, hit.get_position())
+		break
 
 
 func _align_to_floor(delta: float, pitch_bias: float = 0.0) -> void:
@@ -663,7 +699,7 @@ func _step_plane(delta: float) -> void:
 			velocity.y -= 12.0 * delta
 		else:
 			velocity.y = 0.0
-	move_and_slide()
+	_move_with_building_impacts()
 
 	if _cam_pivot:
 		_cam_pivot.rotation.y = lerpf(_cam_pivot.rotation.y, 0.0, 1.0 - exp(-delta * 8.0))
@@ -698,7 +734,7 @@ func _step_heli(delta: float) -> void:
 	velocity.z = lerpf(velocity.z, target_vz, 1.0 - exp(-delta * 4.2))
 	velocity.y = lerpf(velocity.y, lift_in * 15.0, 1.0 - exp(-delta * 5.0))
 	_speed = Vector2(velocity.x, velocity.z).length()
-	move_and_slide()
+	_move_with_building_impacts()
 
 	if _visual:
 		_visual.rotation.x = lerpf(_visual.rotation.x, -fwd_in * 0.24, 1.0 - exp(-delta * 6.0))
@@ -727,7 +763,7 @@ func _step_tank(delta: float) -> void:
 	velocity.z = fwd.z * _speed
 	if not is_on_floor():
 		velocity.y -= 18.0 * delta
-	move_and_slide()
+	_move_with_building_impacts()
 
 	_align_to_floor(delta, clampf(-throttle * 0.035, -0.05, 0.05))
 
@@ -773,7 +809,7 @@ func _step_ground(delta: float) -> void:
 		velocity.y = 0.0
 	elif not is_on_floor():
 		velocity.y -= 18.0 * delta
-	move_and_slide()
+	_move_with_building_impacts()
 	if kind != "boat":
 		_align_to_floor(delta)
 
@@ -879,11 +915,7 @@ func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "
 			_afterburner_l.visible = false
 		if _afterburner_r:
 			_afterburner_r.visible = false
-		if _visual:
-			# A single material per wreck, not one allocation per mesh part.
-			var burnt_material := _mat(0x302e29, 1.0, 0.0)
-			for mesh in _visual.find_children("*", "MeshInstance3D", true, false):
-				(mesh as MeshInstance3D).material_override = burnt_material
+		destroyed.emit(self)
 		return true
 	return false
 
@@ -891,25 +923,32 @@ func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "
 func _fracture_wreck_parts() -> void:
 	if not is_instance_valid(_visual):
 		return
-	var count := 0
-	var bounds := _bounds_for_kind()
-	var max_volume := bounds.x * bounds.y * bounds.z * 0.32
-	var kept_hull := false
+	# The old model stays allocated but invisible; all wrecks share one material.
 	for child in _visual.get_children():
-		if not (child is MeshInstance3D) or not child.visible or child.mesh == null:
-			continue
-		if not kept_hull:
-			kept_hull = true
-			continue
-		var size: Vector3 = child.mesh.get_aabb().size
-		if size.x * size.y * size.z > max_volume:
-			continue
-		child.visible = false
-		if projectiles and projectiles.has_method("spawn_fracture"):
-			projectiles.spawn_fracture(child.global_position, Vector3(clampf(size.x, 0.15, 1.2), clampf(size.y, 0.12, 0.7), clampf(size.z, 0.15, 1.2)), 1)
-		count += 1
-		if count >= 3:
-			break
+		if child is Node3D:
+			child.visible = false
+	var wreck := Node3D.new()
+	wreck.name = "Wreck"
+	_visual.add_child(wreck)
+	match kind:
+		"tank":
+			_box(wreck, Vector3(3.0, 1.0, 5.7), WRECK_MATERIAL, Vector3(0, 0.65, 0), 0.0, 0.0, 0.07)
+			_box(wreck, Vector3(2.2, 0.75, 2.4), WRECK_MATERIAL, Vector3(0.65, 1.45, 0.45), 0.15, 0.35, 0.22)
+			_box(wreck, Vector3(0.25, 0.25, 3.2), WRECK_MATERIAL, Vector3(1.0, 1.45, -1.6), 0.2, 0.35)
+		"heli":
+			_box(wreck, Vector3(2.1, 1.8, 3.6), WRECK_MATERIAL, Vector3(0, 1.0, 0), 0.0, 0.0, 0.65)
+			_box(wreck, Vector3(0.55, 0.55, 2.5), WRECK_MATERIAL, Vector3(0.8, 0.45, 2.4), 0.15, 0.2, 0.35)
+			_box(wreck, Vector3(2.2, 0.18, 0.18), WRECK_MATERIAL, Vector3(0.8, 2.0, 0), 0.0, 0.0, 0.5)
+		"plane":
+			_box(wreck, Vector3(1.4, 1.1, 5.0), WRECK_MATERIAL, Vector3(0, 0.65, 0), 0.12, 0.0, 0.2)
+			_box(wreck, Vector3(3.5, 0.25, 1.7), WRECK_MATERIAL, Vector3(-0.4, 0.55, 0), 0.0, 0.2, 0.18)
+			_box(wreck, Vector3(0.2, 1.0, 1.0), WRECK_MATERIAL, Vector3(0, 1.3, 1.8), 0.2)
+		_:
+			_box(wreck, Vector3(1.9, 0.8, 3.8), WRECK_MATERIAL, Vector3(0, 0.5, 0), 0.08, 0.0, 0.15)
+			_box(wreck, Vector3(1.7, 0.85, 1.8), WRECK_MATERIAL, Vector3(0, 1.15, 0.2), 0.12, 0.1, 0.18)
+			_box(wreck, Vector3(0.12, 0.7, 1.4), WRECK_MATERIAL, Vector3(1.4, 0.25, 0.3), 0.0, 0.3, 0.8)
+	if projectiles and projectiles.has_method("spawn_fracture"):
+		projectiles.spawn_fracture(global_position + Vector3.UP, Vector3(0.7, 0.35, 0.8), 3)
 
 
 func _spawn_wreck_effects() -> void:

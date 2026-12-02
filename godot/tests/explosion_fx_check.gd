@@ -22,6 +22,8 @@ func _init() -> void:
 	main.menu_ui.close_menu()
 	for i in range(6):
 		await physics_frame
+	# Advance only the effect under test; NPC combat can otherwise add new FX.
+	main.process_mode = Node.PROCESS_MODE_DISABLED
 	var player = main.get_node("Player")
 	var projectiles = main.get_node("Projectiles")
 

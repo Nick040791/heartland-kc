@@ -1,12 +1,13 @@
 extends Node
 const WeaponsData = preload("res://scripts/weapons_data.gd")
 const NPCActor = preload("res://scripts/npc_actor.gd")
-## Campaign — Act I: HEARTLAND
+## Campaign — Act I: HEARTLAND (rescripted, asset-wired)
 ##
-## Full port of js/campaign.js + Act I mission staging in js/game.js:
-## 4 scenes (Quiet Before the Static -> The Heartland Line -> Breaking the Assault ->
-## Semper Fi), opening 5-shot cinematic, helicopter fast-rope insertion, militia
-## squad, RPG-7 pickup & orbiting gunship, USMC relief column, and checkpoints.
+## Scene 1: THE STATIC BEFORE THE STORM — staged on ColesHouseInterior/marine_home_diorama.glb
+## Scene 2: NEIGHBORHOOD BLACKOUT — staged on Coles Street assets (street base + 5 houses)
+## Scene 3: HIGHWAY 78 RUN — passenger defense / crash transition
+## Scene 4: HOLDING LAKE CITY — defensive sandbox
+## Scene 5: CAVALRY OVER THE HEARTLAND — relief cinematic / act complete
 
 signal objective_changed(title: String, detail: String)
 signal subtitle(speaker: String, line: String)
@@ -14,6 +15,25 @@ signal banner(title: String, sub: String)
 
 const ACT_LABEL := "ACT I — HEARTLAND"
 const SAVE_PATH := "user://heartland_campaign.json"
+
+# --- Scene 1 / 2 asset paths (res://) ---
+const ASSET_MARINE_HOME := "res://assets/ColesHouseInterior/marine_home_diorama.glb"
+const ASSET_STREET_BASE := "res://assets/Coles Street/Meshy_AI_independence_street_base_diorama_20261201_texture.glb"
+const ASSET_HOUSE_RANCH := "res://assets/Coles Street/Meshy_AI_independence_ranch_house_20261201_texture.glb" # House #5 Mid-Century Ranch (Cole's house)
+const ASSET_HOUSE_COTTAGE := "res://assets/Coles Street/Meshy_AI_independence_house_lowpoly_20261201_texture.glb" # House #1 White Siding Cottage with Porch
+const ASSET_HOUSE_BUNGALOW := "res://assets/Coles Street/Meshy_AI_independence_brick_bungalow_20261201_texture.glb" # House #2 Red-Brick Craftsman Bungalow
+const ASSET_HOUSE_COLONIAL := "res://assets/Coles Street/Meshy_AI_independence_two_story_colonial_20261201_texture.glb" # House #3 Two-Story Colonial
+const ASSET_HOUSE_QUEEN_ANNE := "res://assets/Coles Street/Meshy_AI_independence_queen_anne_20261201_texture.glb" # House #4 Victorian Queen Anne with Turret
+
+# Scene 2 asset manifest (user-facing list / wiring)
+const SCENE2_ASSETS := [
+	{"id": "house_1", "name": "House #1 — White Siding Cottage with Porch", "path": ASSET_HOUSE_COTTAGE, "role": "Neighbor cover house / porch sightline"},
+	{"id": "house_2", "name": "House #2 — Red-Brick Craftsman Bungalow", "path": ASSET_HOUSE_BUNGALOW, "role": "Shotgun neighbor position / concrete retaining-wall flank lane"},
+	{"id": "house_3", "name": "House #3 — Two-Story Colonial", "path": ASSET_HOUSE_COLONIAL, "role": "Upstairs allied rifle overwatch window"},
+	{"id": "house_4", "name": "House #4 — Victorian Queen Anne with Turret", "path": ASSET_HOUSE_QUEEN_ANNE, "role": "Corner silhouette / end-of-block read"},
+	{"id": "house_5", "name": "House #5 — Mid-Century Ranch", "path": ASSET_HOUSE_RANCH, "role": "Cole's house exterior / porch threshold / return-to-safe door"},
+	{"id": "street", "name": "Street Diorama — 5-Lot Roadway & Terrain Base", "path": ASSET_STREET_BASE, "role": "Playable street shell, curb/driveway cover, cruiser skid, intersection approach"},
+]
 
 var world: Node3D
 var world_manager: Node = null
@@ -34,10 +54,10 @@ var checkpoints: Array = []
 
 var _scenes: Array = []
 var _subtitle_timer := 0.0
-var _insertion_flights: Array = []
-var _rpg_pickup: Dictionary = {}
-var _gunship: Dictionary = {}
 var _mission_props: Array = []
+var _scene_nodes: Array = [] # GLB instances / spawned set dressing
+var _street_set: Dictionary = {}
+var _home_interior: Node3D = null
 var _advance_timer := -1.0
 var _next_scene_idx := -1
 
@@ -45,11 +65,16 @@ var _next_scene_idx := -1
 func _ready() -> void:
 	add_to_group("campaign")
 	_scenes = [
-		{"id": "home", "title": "QUIET BEFORE THE STATIC", "enter": _enter_home, "update": _update_home},
-		{"id": "intersection", "title": "THE HEARTLAND LINE", "enter": _enter_intersection, "update": _update_intersection},
-		{"id": "gunbird", "title": "BREAKING THE ASSAULT", "enter": _enter_gunbird, "update": _update_gunbird},
-		{"id": "marines", "title": "SEMPER FI", "enter": _enter_marines, "update": _update_marines},
+		{"id": "home", "title": "THE STATIC BEFORE THE STORM", "enter": _enter_home, "update": _update_home},
+		{"id": "street", "title": "NEIGHBORHOOD BLACKOUT", "enter": _enter_street, "update": _update_street},
+		{"id": "highway", "title": "HIGHWAY 78 RUN", "enter": _enter_highway, "update": _update_highway},
+		{"id": "lakecity", "title": "HOLDING LAKE CITY", "enter": _enter_lakecity, "update": _update_lakecity},
+		{"id": "cavalry", "title": "CAVALRY OVER THE HEARTLAND", "enter": _enter_cavalry, "update": _update_cavalry},
 	]
+
+
+func get_scene2_asset_manifest() -> Array:
+	return SCENE2_ASSETS.duplicate(true)
 
 
 func start_act1() -> void:
@@ -130,7 +155,6 @@ func load_saved_info() -> Dictionary:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return {}
 	var data: Dictionary = parsed
-	# Older saves did not include an act ID. Reject malformed or future saves.
 	if String(data.get("act", "act1")) != "act1":
 		return {}
 	var index: Variant = data.get("scene_index")
@@ -197,9 +221,6 @@ func _process(delta: float) -> void:
 		if _advance_timer <= 0.0:
 			go_to_scene(_next_scene_idx)
 			return
-	_update_insertion_flights(delta)
-	_update_mission_markers(delta)
-	_update_gunship(delta)
 	if scene_index < _scenes.size():
 		_scenes[scene_index]["update"].call(delta, scene_data)
 
@@ -214,6 +235,7 @@ func set_objective(text: String) -> void:
 	objective_changed.emit("OBJECTIVE", text)
 
 
+# ----------------------------------------------------------------- helpers ----
 func _ground_y(x: float, z: float) -> float:
 	if world and world.has_method("get_terrain_height"):
 		return float(world.get_terrain_height(x, z))
@@ -231,30 +253,85 @@ func _place_player(x: float, z: float, yaw: float = 0.0) -> void:
 	player.set("_pitch", 0.0)
 
 
-func _clear_mission_actors() -> void:
+func _clear_scene_nodes() -> void:
+	for n in _scene_nodes:
+		if is_instance_valid(n):
+			(n as Node).queue_free()
+	_scene_nodes.clear()
+	_street_set.clear()
+	_home_interior = null
+
+
+func _clear_transient_actors() -> void:
 	if npc_manager:
 		npc_manager.clear_all()
-	for f in _insertion_flights:
-		if is_instance_valid(f.get("node")):
-			(f["node"] as Node).queue_free()
-		for r in f.get("ropes", []):
-			if is_instance_valid(r):
-				(r as Node).queue_free()
-	_insertion_flights.clear()
-	for k in ["group", "beam", "ring"]:
-		if is_instance_valid(_rpg_pickup.get(k)):
-			(_rpg_pickup[k] as Node).queue_free()
-	_rpg_pickup.clear()
-	if is_instance_valid(_gunship.get("node")):
-		(_gunship["node"] as Node).queue_free()
-	_gunship.clear()
 	for p in _mission_props:
 		if is_instance_valid(p):
 			(p as Node).queue_free()
 	_mission_props.clear()
+	_clear_gunship()
 
 
-# ----------------------------------------------------------------- scenes ----
+func _clear_mission_actors() -> void:
+	_clear_transient_actors()
+	_clear_scene_nodes()
+
+
+func _load_glb(path: String) -> Node3D:
+	# Prefer imported resource; fall back to runtime GLTF parse for raw .glb files.
+	if ResourceLoader.exists(path):
+		var res := load(path)
+		if res is PackedScene:
+			var inst := (res as PackedScene).instantiate()
+			if inst is Node3D:
+				return inst as Node3D
+			var wrap := Node3D.new()
+			wrap.add_child(inst)
+			return wrap
+	var abs_path := ProjectSettings.globalize_path(path)
+	if not FileAccess.file_exists(abs_path):
+		push_warning("[Campaign] Missing asset: %s" % path)
+		return _missing_asset_marker(path)
+	var gltf := GLTFDocument.new()
+	var state := GLTFState.new()
+	var err := gltf.append_from_file(abs_path, state)
+	if err != OK:
+		push_warning("[Campaign] Failed to load GLB: %s (%s)" % [path, err])
+		return _missing_asset_marker(path)
+	var root := gltf.generate_scene(state)
+	if root is Node3D:
+		return root as Node3D
+	var wrapper := Node3D.new()
+	if root != null:
+		wrapper.add_child(root)
+	return wrapper
+
+
+func _missing_asset_marker(path: String) -> Node3D:
+	var n := Node3D.new()
+	n.name = "MissingAsset"
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(2.0, 2.0, 2.0)
+	mi.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.2, 0.8)
+	mi.material_override = mat
+	n.add_child(mi)
+	push_warning("[Campaign] Placeholder spawned for missing asset: %s" % path)
+	return n
+
+
+func _spawn_asset(path: String, pos: Vector3, yaw: float = 0.0, scale: float = 1.0) -> Node3D:
+	var node := _load_glb(path)
+	node.position = pos
+	node.rotation.y = yaw
+	node.scale = Vector3.ONE * scale
+	add_child(node)
+	_scene_nodes.append(node)
+	return node
+
+
 func _landmark(lm_name: String) -> Vector3:
 	if world and world.landmarks.has(lm_name):
 		var a: Dictionary = world.landmarks[lm_name]
@@ -262,109 +339,130 @@ func _landmark(lm_name: String) -> Vector3:
 	return Vector3.ZERO
 
 
-func _enter_home(data: Dictionary) -> void:
-	var station := _landmark("Union Station")
-	var hx := station.x + 40.0
-	var hz := station.z - 70.0
-	data["home_x"] = hx
-	data["home_z"] = hz
-	data["home"] = Vector3(hx, 0.0, hz)
-	if world and world.has_method("set_area_focus"):
-		world.set_area_focus({"x": hx, "z": hz, "radius": 320.0})
-	if world and world.has_method("build_neighbourhood"):
-		world.build_neighbourhood(hx, hz, 62.0)
-	if day_weather and day_weather.has_method("apply_world_settings"):
-		day_weather.apply_world_settings({"startTimeMinutes": 8 * 60 + 10, "weatherMode": "CLEAR"})
+func _schedule_advance(next_idx: int, delay: float) -> void:
+	_next_scene_idx = next_idx
+	_advance_timer = delay
 
-	_place_player(hx, hz, PI)
+
+# ---------------------------------------------------------- Scene 1: HOME ----
+func _scene_anchor() -> Vector3:
+	# Stable Independence/city-edge anchor near Union Station for campaign staging.
+	var station := _landmark("Union Station")
+	if station == Vector3.ZERO:
+		station = Vector3(0, 0, 0)
+	return Vector3(station.x + 40.0, 0.0, station.z - 70.0)
+
+
+func _ensure_street_set(anchor: Vector3) -> Dictionary:
+	# Idempotent: reuse existing street nodes if already spawned for this anchor.
+	if not _street_set.is_empty() and is_instance_valid(_street_set.get("street")):
+		return _street_set
+	var gy := _ground_y(anchor.x, anchor.z)
+	var base_y := gy
+	var street := _spawn_asset(ASSET_STREET_BASE, Vector3(anchor.x, base_y, anchor.z), 0.0, 1.0)
+	# Place 5 houses around the street diorama. Offsets are staging defaults; tune in-editor to asset pivots.
+	var houses := {
+		"ranch": _spawn_asset(ASSET_HOUSE_RANCH, Vector3(anchor.x - 10.0, base_y, anchor.z - 8.0), PI, 1.0),          # House #5 Cole's house
+		"cottage": _spawn_asset(ASSET_HOUSE_COTTAGE, Vector3(anchor.x + 12.0, base_y, anchor.z - 8.0), PI, 1.0),      # House #1
+		"bungalow": _spawn_asset(ASSET_HOUSE_BUNGALOW, Vector3(anchor.x - 10.0, base_y, anchor.z + 12.0), 0.0, 1.0),   # House #2
+		"colonial": _spawn_asset(ASSET_HOUSE_COLONIAL, Vector3(anchor.x + 12.0, base_y, anchor.z + 12.0), 0.0, 1.0),   # House #3
+		"queen_anne": _spawn_asset(ASSET_HOUSE_QUEEN_ANNE, Vector3(anchor.x + 28.0, base_y, anchor.z + 2.0), -PI * 0.5, 1.0), # House #4
+	}
+	_street_set = {"street": street, "houses": houses, "anchor": anchor}
+	return _street_set
+
+
+func _ensure_home_interior(anchor: Vector3) -> Node3D:
+	if is_instance_valid(_home_interior):
+		return _home_interior
+	var gy := _ground_y(anchor.x, anchor.z)
+	# Interior diorama staged at a dedicated offset (avoid overlap with ranch exterior on the street set).
+	var ip := Vector3(anchor.x - 40.0, gy, anchor.z - 30.0)
+	_home_interior = _spawn_asset(ASSET_MARINE_HOME, ip, PI, 1.0)
+	return _home_interior
+
+
+func _enter_home(data: Dictionary) -> void:
+	_clear_mission_actors()
+	data.clear()
+	var anchor := _scene_anchor()
+	data["anchor"] = anchor
+	# Interior staging offset (marine_home_diorama.glb) - separate from street lot to avoid overlap.
+	data["home_x"] = anchor.x - 40.0
+	data["home_z"] = anchor.z - 30.0
+	if world and world.has_method("set_area_focus"):
+		world.set_area_focus({"x": anchor.x, "z": anchor.z, "radius": 320.0})
+	if world and world.has_method("build_neighbourhood"):
+		world.build_neighbourhood(anchor.x, anchor.z, 62.0)
+
+	# Stage assets: interior for Scene 1A/2B, street+houses for Scene 1C/2C.
+	_ensure_home_interior(anchor)
+	_ensure_street_set(anchor)
+
+	if day_weather and day_weather.has_method("apply_world_settings"):
+		day_weather.apply_world_settings({"startTimeMinutes": 18 * 60 + 40, "weatherMode": "CLEAR"})
+
+	_place_player(float(data["home_x"]), float(data["home_z"]) + 2.0, PI)
 	set_objective("CHECK OUTSIDE")
 	say("COLE BEANS", "Ten days of leave. Ten days of quiet.")
 	data["timer"] = 0.0
-	data["drop_done"] = false
-	data["reached"] = false
-
-	if bool(data.get("resumed", false)):
-		data["stage"] = "outside"
-		data["drop_done"] = true
-		if npc_manager:
-			npc_manager.spawn_hostiles(3, hx + 26.0, hz - 18.0, true)
-		_place_player(hx + 26.0, hz - 18.0, PI)
-		if cinematic and cinematic.has_method("stop"):
-			cinematic.stop()
-		set_objective("GET ARMED AND REACH THE INTERSECTION")
-		return
-
 	data["stage"] = "cinematic"
-	if cinematic == null or DisplayServer.get_name() == "headless":
-		# In headless tests, skip camera animation and immediately stage the drop.
+	data["blackout_done"] = false
+
+	if bool(data.get("resumed", false)) or cinematic == null or DisplayServer.get_name() == "headless":
 		data["stage"] = "outside"
-		data["drop_done"] = true
-		if npc_manager:
-			npc_manager.spawn_hostiles(3, hx + 26.0, hz - 18.0, true)
+		data["blackout_done"] = true
+		if day_weather and day_weather.has_method("apply_world_settings"):
+			day_weather.apply_world_settings({"startTimeMinutes": 21 * 60 + 30})
+		set_objective("STEP OUTSIDE AND CHECK THE STREET")
 		return
 
+	var hx := float(data["home_x"])
+	var hz := float(data["home_z"])
 	var gy := _ground_y(hx, hz)
 	var shots := [
 		{
-			"from": Vector3(hx + 62.0, gy + 26.0, hz + 74.0),
-			"to": Vector3(hx + 40.0, gy + 20.0, hz + 50.0),
-			"from_look": Vector3(hx, gy + 6.0, hz),
-			"to_look": Vector3(hx, gy + 5.0, hz),
+			# 1A: TV pullback / living room
+			"from": Vector3(hx + 2.4, gy + 1.7, hz + 3.2),
+			"to": Vector3(hx + 1.8, gy + 1.7, hz + 2.4),
+			"from_look": Vector3(hx + 0.5, gy + 1.3, hz - 0.8),
+			"to_look": Vector3(hx + 0.2, gy + 1.4, hz - 1.6),
 			"duration": 4.0,
 			"step": 0,
 		},
 		{
-			"from": Vector3(hx - 16.0, gy + 2.2, hz + 18.0),
-			"to": Vector3(hx - 10.0, gy + 2.6, hz + 10.0),
-			"from_look": Vector3(hx + 40.0, gy + 4.0, hz - 40.0),
-			"to_look": Vector3(hx + 40.0, gy + 6.0, hz - 46.0),
+			# 1A: blackout / window approach
+			"from": Vector3(hx - 0.8, gy + 1.7, hz + 1.8),
+			"to": Vector3(hx - 1.2, gy + 1.7, hz + 0.8),
+			"from_look": Vector3(hx - 2.0, gy + 1.5, hz - 3.0),
+			"to_look": Vector3(hx - 2.0, gy + 1.5, hz - 4.0),
 			"duration": 3.8,
 			"step": 1,
 		},
 		{
-			"from": Vector3(hx - 4.0, gy + 4.0, hz + 12.0),
-			"to": Vector3(hx - 2.0, gy + 4.4, hz + 10.0),
-			"from_look": Vector3(hx + 90.0, gy + 52.0, hz - 70.0),
-			"to_look": Vector3(hx + 60.0, gy + 30.0, hz - 60.0),
-			"duration": 4.0,
+			# 1C: exterior low street wide
+			"from": Vector3(anchor.x - 2.0, gy + 0.8, anchor.z + 18.0),
+			"to": Vector3(anchor.x + 2.0, gy + 1.2, anchor.z + 14.0),
+			"from_look": Vector3(anchor.x + 10.0, gy + 2.0, anchor.z - 6.0),
+			"to_look": Vector3(anchor.x + 18.0, gy + 3.5, anchor.z - 18.0),
+			"duration": 4.2,
 			"step": 2,
 		},
-		{
-			"from": Vector3(hx + 16.0, gy + 5.0, hz - 2.0),
-			"to": Vector3(hx + 20.0, gy + 4.0, hz - 6.0),
-			"from_look": Vector3(hx + 26.0, gy + 8.0, hz - 18.0),
-			"to_look": Vector3(hx + 26.0, gy + 0.5, hz - 18.0),
-			"duration": 3.6,
-			"step": 3,
-		},
-		{
-			"from": Vector3(hx + 6.0, gy + 3.2, hz + 8.0),
-			"to": Vector3(hx + 10.0, gy + 3.6, hz + 12.0),
-			"from_look": Vector3(hx, gy + 1.6, hz),
-			"to_look": Vector3(hx, gy + 1.6, hz - 4.0),
-			"duration": 3.2,
-			"step": 4,
-		},
 	]
-	scene_data["shots"] = shots
+	data["shots"] = shots
 	_play_shot_chain(shots, 0)
 
 
 func _on_cinematic_step(step: int) -> void:
-	var hx := float(scene_data.get("home_x", 0.0))
-	var hz := float(scene_data.get("home_z", 0.0))
 	if step == 1:
-		banner.emit("POWER GRID DOWN", "EVERY LIGHT IN THE CITY JUST WENT OUT")
-		say("", "The television dies. Every light in the house snaps off.", 4.0)
+		banner.emit("POWER GRID DOWN", "EVERY LIGHT IN THE BLOCK JUST WENT OUT")
+		say("", "The television dies. The refrigerator clunks dark. Every streetlight clicks out.", 4.0)
 		if day_weather and day_weather.has_method("apply_world_settings"):
 			day_weather.apply_world_settings({"startTimeMinutes": 21 * 60 + 30})
+		scene_data["blackout_done"] = true
 	elif step == 2:
-		say("COLE BEANS", "Those aren't ours.", 4.0)
-	elif step == 3:
-		_spawn_insertion_flight(hx + 26.0, hz - 18.0, 3, scene_data)
-	elif step == 4:
-		set_objective("GET ARMED [U] AND REACH THE INTERSECTION")
-		say("COLE BEANS", "Get your sidearm. Move.", 3.5)
+		say("COLE BEANS", "That came from Lake City...", 3.2)
+		set_objective("STEP OUTSIDE AND CHECK THE STREET")
 		scene_data["stage"] = "outside"
 		if cinematic and cinematic.has_method("stop"):
 			cinematic.stop()
@@ -379,315 +477,366 @@ func _play_shot_chain(shots: Array, idx: int) -> void:
 		_on_cinematic_step(step_idx)
 		if idx + 1 < shots.size():
 			_play_shot_chain(shots, idx + 1)
-	cinematic.play_shot(s)
+	if cinematic and cinematic.has_method("play_shot"):
+		cinematic.play_shot(s)
+	else:
+		_on_cinematic_step(step_idx)
 
 
 func _update_home(delta: float, data: Dictionary) -> void:
 	data["timer"] = float(data.get("timer", 0.0)) + delta
 	if String(data.get("stage", "")) != "outside":
 		return
-	if not bool(data.get("reached", false)) and player:
-		var drop_p := Vector2(float(data.get("home_x", 0.0)) + 26.0, float(data.get("home_z", 0.0)) - 18.0)
-		var pp := Vector2(player.global_position.x, player.global_position.z)
-		if pp.distance_to(drop_p) < 9.0:
-			data["reached"] = true
-			data["stage"] = "contact"
-			_schedule_advance(1, 1.2)
+	if player == null:
+		return
+	var anchor: Vector3 = data.get("anchor", _scene_anchor())
+	# Player stepping onto porch/street triggers Scene 2.
+	var porch := Vector2(anchor.x - 10.0, anchor.z - 4.0)
+	var pp := Vector2(player.global_position.x, player.global_position.z)
+	if pp.distance_to(porch) < 4.5 or data["timer"] > 18.0:
+		_schedule_advance(1, 0.6)
 
 
-func _enter_intersection(data: Dictionary) -> void:
-	var pl := _landmark("Power & Light")
-	var lx := pl.x
-	var lz := pl.z + 40.0
-	data["line_x"] = lx
-	data["line_z"] = lz
-	data["line"] = Vector3(lx, 0.0, lz)
+# ----------------------------------------------- Scene 2: NEIGHBORHOOD BLACKOUT ----
+# Asset list (Scene 2):
+# 1. House #1 — White Siding Cottage with Porch        -> ASSET_HOUSE_COTTAGE
+# 2. House #2 — Red-Brick Craftsman Bungalow           -> ASSET_HOUSE_BUNGALOW
+# 3. House #3 — Two-Story Colonial                     -> ASSET_HOUSE_COLONIAL
+# 4. House #4 — Victorian Queen Anne with Turret       -> ASSET_HOUSE_QUEEN_ANNE
+# 5. House #5 — Mid-Century Ranch                      -> ASSET_HOUSE_RANCH (Cole's house)
+# 6. Street Diorama — 5-Lot Roadway & Terrain Base     -> ASSET_STREET_BASE
+# Scene 1 dependency: ASSET_MARINE_HOME (marine_home_diorama.glb) for interior arm-up beat.
+
+func _enter_street(data: Dictionary) -> void:
+	_clear_transient_actors()
+	var anchor: Vector3 = data.get("anchor", _scene_anchor())
+	data.clear()
+	data["anchor"] = anchor
+	data["stage"] = "arm_up"
+	data["timer"] = 0.0
+	data["skirmish_spawned"] = false
+	data["skirmish_clear"] = false
+
 	if world and world.has_method("set_area_focus"):
-		world.set_area_focus({"x": lx, "z": lz, "radius": 480.0})
-	_place_player(lx - 6.0, lz + 10.0, -PI * 0.5)
+		world.set_area_focus({"x": anchor.x, "z": anchor.z, "radius": 360.0})
+	# Keep continuity from Scene 1: reuse existing street/home assets if present.
+	_ensure_home_interior(anchor)
+	var street_set := _ensure_street_set(anchor)
+	data["street_set"] = street_set
+
+	if day_weather and day_weather.has_method("apply_world_settings"):
+		day_weather.apply_world_settings({"startTimeMinutes": 21 * 60 + 45, "weatherMode": "CLEAR"})
+
+	# Player starts at Cole's ranch-house porch threshold (House #5).
+	_place_player(anchor.x - 10.0, anchor.z - 4.2, 0.0)
+	if player:
+		player.health = maxf(player.health, 100.0)
+		if player.has_method("_set_armed"):
+			player._set_armed(true, true)
+		elif "armed" in player:
+			player.armed = true
+
+	set_objective("CHECK THE SAFE. ARM UP.")
+	say("COLE BEANS", "M1911. Two mags. Enough to get to the street.", 3.8)
+	banner.emit("NEIGHBORHOOD BLACKOUT", "INDEPENDENCE, MO — 18:42 CST")
+
+
+func _spawn_street_skirmish(anchor: Vector3, data: Dictionary) -> void:
+	if bool(data.get("skirmish_spawned", false)):
+		return
+	data["skirmish_spawned"] = true
+	var ix := anchor.x + 10.0
+	var iz := anchor.z + 28.0  # intersection/T-junction end of street base
+	data["intersection"] = Vector3(ix, 0.0, iz)
+
 	if npc_manager:
 		npc_manager.clear_hostiles()
-		npc_manager.clear_allies()
-		# Civilian militia volunteers holding rifles!
-		npc_manager.spawn_allies_near(lx, lz, 3, true)
-	data["wave"] = 0
-	data["timer"] = 2.5
-	data["spawned"] = 0
-	data["kills"] = 0
-	data["stage"] = "fighting"
-	set_objective("HOLD THE INTERSECTION — 0 / 8 INFILTRATORS")
-	say("OFFICER MILLER", "Marines! On leave! What the hell are we looking at?!")
+		# 4-man DPRK RGB blocking team at intersection / between yards.
+		var spawns := [
+			Vector3(ix - 2.0, 0, iz - 2.0),
+			Vector3(ix + 2.0, 0, iz + 1.0),
+			Vector3(ix - 5.0, 0, iz - 6.0),
+			Vector3(ix + 5.0, 0, iz - 5.0),
+		]
+		for i in range(spawns.size()):
+			var p: Vector3 = spawns[i]
+			npc_manager.spawn_actor({
+				"type": "thug", "team": "enemy", "military": true,
+				"x": p.x, "y": _ground_y(p.x, p.z) + 0.1, "z": p.z,
+				"callsign": "RGB-%d" % (i + 1),
+			})
+
+		# Allied AI: Officer Miller behind cruiser, two armed neighbors.
+		npc_manager.spawn_actor({
+			"type": "ally", "team": "player", "military": false,
+			"x": anchor.x + 2.0, "y": _ground_y(anchor.x + 2.0, anchor.z + 8.0) + 0.1, "z": anchor.z + 8.0,
+			"callsign": "OFFICER MILLER",
+		})
+		# House #3 Two-Story Colonial upstairs overwatch (simulated at ground+offset position).
+		npc_manager.spawn_actor({
+			"type": "ally", "team": "player", "military": false,
+			"x": anchor.x + 12.0, "y": _ground_y(anchor.x + 12.0, anchor.z + 10.0) + 0.1, "z": anchor.z + 10.0,
+			"callsign": "NEIGHBOR RIFLE",
+		})
+		# House #2 Brick Bungalow retaining wall.
+		npc_manager.spawn_actor({
+			"type": "ally", "team": "player", "military": false,
+			"x": anchor.x - 8.0, "y": _ground_y(anchor.x - 8.0, anchor.z + 10.0) + 0.1, "z": anchor.z + 10.0,
+			"callsign": "NEIGHBOR SHOTGUN",
+		})
+
+	set_objective("CLEAR THE RGB BLOCKING TEAM")
+	say("OFFICER MILLER", "Armed hostiles out of a white cargo van! They're blocking the feeder roads!", 4.5)
 
 
-func _update_intersection(delta: float, data: Dictionary) -> void:
-	if String(data.get("stage", "")) != "fighting":
-		return
-	data["timer"] = float(data.get("timer", 0.0)) - delta
-	var lx := float(data.get("line_x", 0.0))
-	var lz := float(data.get("line_z", 0.0))
-	if float(data["timer"]) <= 0.0 and int(data["wave"]) < 4:
-		data["timer"] = 12.0
-		data["wave"] = int(data["wave"]) + 1
-		var side := -70.0 if randf() < 0.5 else 70.0
-		if npc_manager:
-			npc_manager.spawn_hostiles(2, lx + side, lz + 30.0, true)
-		data["spawned"] = int(data["spawned"]) + 2
-	var alive: int = npc_manager.count_hostiles() if npc_manager else 0
-	var killed := maxi(0, int(data["spawned"]) - alive)
-	if killed > int(data["kills"]):
-		data["kills"] = killed
-		set_objective("HOLD THE INTERSECTION — %d / 8 INFILTRATORS" % mini(8, killed))
-	if int(data["wave"]) >= 4 and alive == 0 and int(data["spawned"]) >= 8:
-		data["stage"] = "clear"
-		set_objective("INTERSECTION HELD")
-		_schedule_advance(2, 1.2)
+func _update_street(delta: float, data: Dictionary) -> void:
+	data["timer"] = float(data.get("timer", 0.0)) + delta
+	var anchor: Vector3 = data.get("anchor", _scene_anchor())
+	var stage := String(data.get("stage", "arm_up"))
 
-
-func _enter_gunbird(data: Dictionary) -> void:
-	data["stage"] = "armed"
-	set_objective("PICK UP THE RPG AND BRING DOWN THE GUNSHIP")
-	say("RAY", "We can't hold against that bird! We're dry!")
-	_spawn_rpg_pickup(float(data.get("line_x", 0.0)) + 10.0, float(data.get("line_z", 0.0)) - 6.0)
-
-
-func _update_gunbird(_delta: float, data: Dictionary) -> void:
-	var st := String(data.get("stage", ""))
-	if st == "armed" and player:
-		if not _rpg_pickup.is_empty() and not bool(_rpg_pickup.get("taken", false)):
+	if stage == "arm_up":
+		# Arm-up beat inside marine_home_diorama; once player returns to porch/street, start skirmish.
+		if player:
 			var pp := Vector2(player.global_position.x, player.global_position.z)
-			var rp := Vector2(float(_rpg_pickup["x"]), float(_rpg_pickup["z"]))
-			if pp.distance_to(rp) < 2.8:
-				_rpg_pickup["taken"] = true
-				for k in ["group", "beam", "ring"]:
-					if is_instance_valid(_rpg_pickup.get(k)):
-						(_rpg_pickup[k] as Node).queue_free()
-				player.unlock_rpg()
-				banner.emit("WEAPON", "RPG-7 ACQUIRED")
-				_spawn_gunship(float(data.get("line_x", 0.0)) + 120.0, float(data.get("line_z", 0.0)) - 120.0)
-				data["stage"] = "flying"
-				set_objective("DESTROY THE GUNSHIP")
-				say("LCPL DIAZ", "Beans! Launcher — twelve o'clock!")
-	elif st == "flying":
-		if _gunship.is_empty() or not bool(_gunship.get("alive", false)):
-			data["stage"] = "done"
-			banner.emit("GUNSHIP DOWN", "THE REMAINING INFILTRATORS ARE BREAKING CONTACT")
-			say("RAY", "Welcome home, Marine.")
-			if npc_manager:
-				npc_manager.clear_hostiles()
-			_schedule_advance(3, 1.5)
+			var porch := Vector2(anchor.x - 10.0, anchor.z - 3.5)
+			if pp.distance_to(porch) < 3.0 or float(data["timer"]) > 8.0:
+				data["stage"] = "skirmish"
+				set_objective("MOVE TO THE INTERSECTION")
+				say("", "Tires shriek. Red-blue strobes splash across the ranch house walls.", 3.0)
+		return
+
+	if stage == "skirmish":
+		if not bool(data.get("skirmish_spawned", false)):
+			_spawn_street_skirmish(anchor, data)
+		var alive: int = npc_manager.count_hostiles() if npc_manager else 0
+		if alive <= 0:
+			data["stage"] = "clear"
+			data["clear_timer"] = 0.0
+			set_objective("GET IN THE CRUISER")
+			banner.emit("INTERSECTION CLEAR", "LOOT THE TYPE 88 AND MOVE OUT")
+			say("OFFICER MILLER", "They're sealing off every road to Lake City! Get in!", 4.5)
+		return
+
+	if stage == "clear":
+		data["clear_timer"] = float(data.get("clear_timer", 0.0)) + delta
+		if float(data["clear_timer"]) > 4.0:
+			_schedule_advance(2, 0.8)
 
 
-func _enter_marines(data: Dictionary) -> void:
-	data["wait"] = 0.0
-	data["beat"] = 0
-	set_objective("WAIT FOR THE RELIEF COLUMN")
-	say("SSGT BROOKS", "Beans? Corporal Cole Beans?")
-	_spawn_relief_column(float(data.get("line_x", 0.0)), float(data.get("line_z", 0.0)) + 80.0)
+# --------------------------------------------------- Scene 3: HIGHWAY 78 RUN ----
+func _enter_highway(data: Dictionary) -> void:
+	_clear_mission_actors()
+	data.clear()
+	var start := _scene_anchor()
+	# Highway staging east of the neighborhood toward Lake City.
+	var hx := start.x + 220.0
+	var hz := start.z - 40.0
+	data["hx"] = hx
+	data["hz"] = hz
+	data["stage"] = "run"
+	data["timer"] = 0.0
+	data["kills"] = 0
+	data["spawned"] = 0
+
+	if world and world.has_method("set_area_focus"):
+		world.set_area_focus({"x": hx, "z": hz, "radius": 520.0})
+	if day_weather and day_weather.has_method("apply_world_settings"):
+		day_weather.apply_world_settings({"startTimeMinutes": 22 * 60 + 5})
+
+	_place_player(hx, hz, -PI * 0.5)
+	if player and player.has_method("_set_armed"):
+		player._set_armed(true, true)
+	set_objective("SURVIVE THE HIGHWAY 78 AMBUSH")
+	say("OFFICER MILLER", "Technical on our two o'clock! Keep 'em off my tires!", 4.0)
+	banner.emit("HIGHWAY 78", "EASTBOUND TO LAKE CITY")
 
 
-func _update_marines(delta: float, data: Dictionary) -> void:
-	data["wait"] = float(data.get("wait", 0.0)) + delta
-	var w := float(data["wait"])
-	var beat := int(data.get("beat", 0))
-	if w > 3.0 and beat == 0:
-		data["beat"] = 1
-		say("SSGT BROOKS", "Your leave's officially canceled, Corporal. You in?")
-	elif w > 6.5 and beat == 1:
-		data["beat"] = 2
-		say("COLE BEANS", "Lead the way, Staff Sergeant.")
-	elif w > 10.0 and not complete:
-		complete = true
-		active = false
-		banner.emit("ACT I COMPLETE", "NEXT OPERATION: EASTERN UKRAINE")
+func _update_highway(delta: float, data: Dictionary) -> void:
+	data["timer"] = float(data.get("timer", 0.0)) + delta
+	var hx := float(data.get("hx", 0.0))
+	var hz := float(data.get("hz", 0.0))
+	var t := float(data["timer"])
+	# Spawn two escort/pickup waves as a playable proxy for the passenger-defense beat.
+	if t > 1.0 and int(data.get("spawned", 0)) == 0:
+		data["spawned"] = 2
+		if npc_manager:
+			npc_manager.spawn_hostiles(2, hx + 70.0, hz - 10.0, true)
+	elif t > 8.0 and int(data.get("spawned", 0)) == 2:
+		data["spawned"] = 4
+		if npc_manager:
+			npc_manager.spawn_hostiles(2, hx + 90.0, hz + 12.0, true)
+	var alive: int = npc_manager.count_hostiles() if npc_manager else 0
+	if int(data.get("spawned", 0)) >= 4 and alive == 0:
+		set_objective("HOLD ON — RPG IMPACT")
+		say("OFFICER MILLER", "RPG—HOLD ON!", 2.0)
+		_schedule_advance(3, 2.2)
+	elif t > 24.0:
+		_schedule_advance(3, 1.5)
 
 
-func _schedule_advance(next_idx: int, delay: float) -> void:
-	_next_scene_idx = next_idx
-	_advance_timer = delay
+# ------------------------------------------------- Scene 4: HOLDING LAKE CITY ----
+var _gunship: Dictionary = {}
+
+func _enter_lakecity(data: Dictionary) -> void:
+	_clear_mission_actors()
+	data.clear()
+	var lc := _landmark("Lake City Army Ammunition Plant")
+	if lc == Vector3.ZERO:
+		var a := _scene_anchor()
+		lc = Vector3(a.x + 520.0, 0.0, a.z - 120.0)
+	data["lc"] = lc
+	data["stage"] = "phase1"
+	data["timer"] = 0.0
+	data["phase1_spawned"] = false
+	data["phase2_spawned"] = false
+	data["phase3_spawned"] = false
+
+	if world and world.has_method("set_area_focus"):
+		world.set_area_focus({"x": lc.x, "z": lc.z, "radius": 560.0})
+	if day_weather and day_weather.has_method("apply_world_settings"):
+		day_weather.apply_world_settings({"startTimeMinutes": 22 * 60 + 20})
+
+	_place_player(lc.x - 18.0, lc.z + 24.0, PI * 0.8)
+	if player:
+		player.health = 100.0
+		player.armor = maxf(player.armor, 50.0)
+		if player.has_method("_set_armed"):
+			player._set_armed(true, true)
+
+	if npc_manager:
+		npc_manager.clear_all()
+		npc_manager.spawn_allies_near(lc.x - 10.0, lc.z + 18.0, 4, true)
+
+	set_objective("PHASE 1: KILL THE EW JAMMER TEAM")
+	say("SERGEANT DANIELS", "Easy, Marine. You're on the line. Kill that jammer in the rail yard!", 4.8)
+	banner.emit("LAKE CITY AAP", "HOLD THE PERIMETER")
 
 
-# --------------------------------------------------- helicopter insertion ----
-func _spawn_insertion_flight(tx: float, tz: float, count: int, data: Dictionary) -> void:
-	var ang := PI * 0.75
-	var sx := tx + cos(ang) * 160.0
-	var sz := tz + sin(ang) * 160.0
-	var y := _ground_y(tx, tz) + 34.0
-
-	var heli := _build_heli_visual(0x191c20)
-	heli["node"].position = Vector3(sx, y, sz)
-	add_child(heli["node"])
-
-	var roster: Array = []
+func _spawn_lakecity_wave(center: Vector3, count: int, radius: float) -> void:
+	if npc_manager == null:
+		return
 	for i in range(count):
 		var a := (float(i) / maxf(1.0, float(count))) * TAU
-		var r := 6.0 + float(i % 3) * 2.2
-		var ax := tx + cos(a) * r
-		var az := tz + sin(a) * r
-		if npc_manager:
-			var act = npc_manager.spawn_actor({
-				"type": "thug", "team": "enemy", "military": true,
-				"x": ax, "y": y - 1.4, "z": az, "callsign": "KPASOF-%d" % (i + 1),
-			})
-			act.ai_state = "hold"
-			act.insertion = true
-			act.visible = false
-			roster.append({
-				"actor": act, "tx": ax, "tz": az,
-				"delay": 0.35 + float(i) * 0.22,
-				"dropped": false, "landed": false,
-				"to_y": _ground_y(ax, az) + 0.14,
-			})
-
-	_insertion_flights.append({
-		"node": heli["node"], "rotor": heli["rotor"], "tail": heli["tail"],
-		"tx": tx, "tz": tz, "alt": 34.0, "speed": 18.0, "phase": 0.0,
-		"state": "approach", "hold": 0.0, "drop_y": y,
-		"roster": roster, "ropes": [], "data": data,
-	})
+		var x := center.x + cos(a) * radius
+		var z := center.z + sin(a) * radius
+		npc_manager.spawn_actor({
+			"type": "thug", "team": "enemy", "military": true,
+			"x": x, "y": _ground_y(x, z) + 0.1, "z": z,
+			"callsign": "RGB-LC-%d" % (i + 1),
+		})
 
 
-func _update_insertion_flights(dt: float) -> void:
-	for i in range(_insertion_flights.size() - 1, -1, -1):
-		var f: Dictionary = _insertion_flights[i]
-		f["phase"] = float(f["phase"]) + dt
-		var ph := float(f["phase"])
-		if is_instance_valid(f["rotor"]):
-			(f["rotor"] as Node3D).rotation.y = ph * 26.0
-		if is_instance_valid(f["tail"]):
-			(f["tail"] as Node3D).rotation.x = ph * 40.0
-		var n: Node3D = f["node"]
-		var st := String(f["state"])
-		if st == "approach":
-			var dx := float(f["tx"]) - n.position.x
-			var dz := float(f["tz"]) - n.position.z
-			var dist := Vector2(dx, dz).length()
-			n.rotation.y = atan2(-dx, -dz)
-			if dist > 0.01:
-				var step := minf(dist, float(f["speed"]) * dt)
-				n.position.x += (dx / dist) * step
-				n.position.z += (dz / dist) * step
-			n.position.y = _ground_y(n.position.x, n.position.z) + float(f["alt"])
-			if dist < 12.0 or ph > 20.0:
-				f["state"] = "hover"
-				f["drop_y"] = n.position.y
-				for entry in f["roster"]:
-					var r_mesh := MeshInstance3D.new()
-					var cyl := CylinderMesh.new()
-					cyl.top_radius = 0.035
-					cyl.bottom_radius = 0.035
-					var top := n.position.y - 1.2
-					var bot := float(entry["to_y"])
-					cyl.height = maxf(0.2, top - bot)
-					r_mesh.mesh = cyl
-					r_mesh.position = Vector3(float(entry["tx"]), (top + bot) * 0.5, float(entry["tz"]))
-					add_child(r_mesh)
-					entry["rope"] = r_mesh
-					f["ropes"].append(r_mesh)
-		elif st == "hover":
-			f["hold"] = float(f["hold"]) + dt
-			var hold := float(f["hold"])
-			var all_down := true
-			for entry in f["roster"]:
-				var act = entry["actor"]
-				if not is_instance_valid(act):
-					continue
-				if not bool(entry["dropped"]):
-					if hold < float(entry["delay"]):
-						all_down = false
-						continue
-					entry["dropped"] = true
-					act.visible = true
-					act.global_position = Vector3(float(entry["tx"]), n.position.y - 1.4, float(entry["tz"]))
-				if not bool(entry["landed"]):
-					all_down = false
-					act.global_position.y = maxf(float(entry["to_y"]), act.global_position.y - 11.0 * dt)
-					if act.global_position.y <= float(entry["to_y"]) + 0.02:
-						entry["landed"] = true
-						act.insertion = false
-						act.ai_state = "patrol"
-						if is_instance_valid(entry.get("rope")):
-							(entry["rope"] as Node).queue_free()
-			if all_down and hold > 2.5:
-				f["state"] = "depart"
-				f["data"]["drop_done"] = true
-		elif st == "depart":
-			n.position.y += dt * 16.0
-			n.position.x -= sin(n.rotation.y) * dt * 26.0
-			n.position.z -= cos(n.rotation.y) * dt * 26.0
-			if n.position.y > float(f["drop_y"]) + 150.0:
-				n.queue_free()
-				_insertion_flights.remove_at(i)
+func _update_lakecity(delta: float, data: Dictionary) -> void:
+	data["timer"] = float(data.get("timer", 0.0)) + delta
+	var lc: Vector3 = data.get("lc", Vector3.ZERO)
+	var stage := String(data.get("stage", "phase1"))
+	var alive: int = npc_manager.count_hostiles() if npc_manager else 0
 
-
-# ----------------------------------------------------------- RPG & gunship ----
-func _spawn_rpg_pickup(x: float, z: float) -> void:
-	var y := _ground_y(x, z)
-	var grp := Node3D.new()
-	grp.position = Vector3(x, y + 0.45, z)
-	var tube := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.075
-	cm.bottom_radius = 0.075
-	cm.height = 1.15
-	tube.mesh = cm
-	tube.rotation.z = PI * 0.5
-	grp.add_child(tube)
-	add_child(grp)
-
-	var beam_mat := StandardMaterial3D.new()
-	beam_mat.albedo_color = WeaponsData.hex(0xffb13b, 0.22)
-	beam_mat.emission_enabled = true
-	beam_mat.emission = WeaponsData.hex(0xffb13b)
-	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var beam := MeshInstance3D.new()
-	var bmesh := CylinderMesh.new()
-	bmesh.top_radius = 0.9
-	bmesh.bottom_radius = 1.3
-	bmesh.height = 18.0
-	beam.mesh = bmesh
-	beam.material_override = beam_mat
-	beam.position = Vector3(x, y + 9.0, z)
-	add_child(beam)
-
-	var ring := MeshInstance3D.new()
-	var tor := TorusMesh.new()
-	tor.inner_radius = 1.6
-	tor.outer_radius = 2.1
-	ring.mesh = tor
-	ring.material_override = beam_mat
-	ring.position = Vector3(x, y + 0.14, z)
-	add_child(ring)
-
-	_rpg_pickup = {"group": grp, "beam": beam, "ring": ring, "x": x, "z": z, "taken": false}
-
-
-func _update_mission_markers(dt: float) -> void:
-	if _rpg_pickup.is_empty() or bool(_rpg_pickup.get("taken", false)):
+	if stage == "phase1":
+		if not bool(data.get("phase1_spawned", false)):
+			data["phase1_spawned"] = true
+			_spawn_lakecity_wave(lc + Vector3(-30, 0, -20), 4, 12.0)
+		if alive <= 0:
+			data["stage"] = "phase2"
+			set_objective("PHASE 2: STOP THE GATE ASSAULT")
+			say("SERGEANT DANIELS", "Armor at the main gate! Grab an AT4 and hit the engine bay!", 4.5)
 		return
-	if is_instance_valid(_rpg_pickup.get("ring")):
-		(_rpg_pickup["ring"] as Node3D).rotation.y += dt * 1.4
-	if is_instance_valid(_rpg_pickup.get("group")):
-		(_rpg_pickup["group"] as Node3D).rotation.y += dt * 1.2
+
+	if stage == "phase2":
+		if not bool(data.get("phase2_spawned", false)):
+			data["phase2_spawned"] = true
+			_spawn_lakecity_wave(lc + Vector3(24, 0, 28), 5, 14.0)
+		if alive <= 0:
+			data["stage"] = "phase3"
+			set_objective("PHASE 3: SURVIVE THE LAST STAND")
+			say("SERGEANT DANIELS", "Last wave! Fall back to the loading dock!", 4.0)
+		return
+
+	if stage == "phase3":
+		if not bool(data.get("phase3_spawned", false)):
+			data["phase3_spawned"] = true
+			_spawn_lakecity_wave(lc + Vector3(0, 0, -30), 6, 18.0)
+			_spawn_gunship(lc.x + 40.0, lc.z - 40.0)
+		_update_gunship(delta)
+		var gunship_alive := not _gunship.is_empty() and bool(_gunship.get("alive", false))
+		if alive <= 0 and not gunship_alive:
+			data["stage"] = "done"
+			_schedule_advance(4, 1.5)
+		elif alive <= 0 and gunship_alive:
+			set_objective("PHASE 3: BRING DOWN THE GUNSHIP")
 
 
+# ------------------------------------------- Scene 5: CAVALRY OVER HEARTLAND ----
+func _enter_cavalry(data: Dictionary) -> void:
+	_clear_transient_actors()
+	_clear_gunship()
+	var lc: Vector3 = data.get("lc", _landmark("Lake City Army Ammunition Plant"))
+	if lc == Vector3.ZERO:
+		var a := _scene_anchor()
+		lc = Vector3(a.x + 520.0, 0.0, a.z - 120.0)
+	data["lc"] = lc
+	data["timer"] = 0.0
+	data["beat"] = 0
+	set_objective("LINK UP WITH THE USMC QRF")
+	say("CAPT. HARPER", "Corporal Beans. Personnel flagged you as on leave in Independence.", 4.5)
+	banner.emit("USMC QRF", "F/A-18s, VIPERS, AND OSPREYS OVERHEAD")
+	if npc_manager:
+		npc_manager.clear_hostiles()
+		npc_manager.spawn_allies_near(lc.x - 8.0, lc.z + 20.0, 4, true)
+
+
+func _update_cavalry(delta: float, data: Dictionary) -> void:
+	data["timer"] = float(data.get("timer", 0.0)) + delta
+	var t := float(data["timer"])
+	var beat := int(data.get("beat", 0))
+	if t > 3.5 and beat == 0:
+		data["beat"] = 1
+		say("COLE BEANS", "Leave's over, sir.", 2.8)
+	elif t > 7.0 and beat == 1:
+		data["beat"] = 2
+		say("CAPT. HARPER", "Damn right it is. Grab a real kit and get on the bird.", 4.2)
+	elif t > 11.0 and not complete:
+		complete = true
+		active = false
+		banner.emit("ACT I COMPLETE", "TITLE CARD: SHATTERED GRID")
+		set_objective("ACT I COMPLETE — SHATTERED GRID")
+
+
+# ----------------------------------------------------------------- Gunship ----
 func _spawn_gunship(x: float, z: float) -> void:
-	var h := _build_heli_visual(0x1d2026)
+	_clear_gunship()
 	var y := maxf(28.0, _ground_y(x, z) + 34.0)
-	h["node"].position = Vector3(x, y, z)
-	add_child(h["node"])
-	_gunship = {
-		"node": h["node"], "rotor": h["rotor"], "tail": h["tail"],
-		"x": x, "y": y, "z": z, "radius": 26.0, "angle": atan2(z, x),
-		"hp": 3, "alive": true, "phase": 0.0,
-	}
+	var root := Node3D.new()
+	root.name = "CampaignGunship"
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = WeaponsData.hex(0x1d2026)
+	var body := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.8, 1.2, 4.0)
+	body.mesh = bm
+	body.material_override = mat
+	root.add_child(body)
+	var rotor := MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(8.0, 0.05, 0.25)
+	rotor.mesh = rm
+	rotor.material_override = mat
+	rotor.position = Vector3(0, 1.2, 0)
+	root.add_child(rotor)
+	root.position = Vector3(x, y, z)
+	add_child(root)
+	_mission_props.append(root)
+	_gunship = {"node": root, "rotor": rotor, "x": x, "y": y, "z": z, "radius": 26.0, "angle": 0.0, "hp": 3, "alive": true, "phase": 0.0}
 
 
 func _update_gunship(dt: float) -> void:
 	if _gunship.is_empty() or not bool(_gunship.get("alive", false)):
 		return
-	_gunship["phase"] = float(_gunship["phase"]) + dt
-	_gunship["angle"] = float(_gunship["angle"]) + dt * 0.32
+	if not is_instance_valid(_gunship.get("node")):
+		_gunship.clear()
+		return
+	_gunship["phase"] = float(_gunship.get("phase", 0.0)) + dt
+	_gunship["angle"] = float(_gunship.get("angle", 0.0)) + dt * 0.32
 	var a := float(_gunship["angle"])
 	var ph := float(_gunship["phase"])
 	var cx := float(_gunship["x"]) + cos(a) * float(_gunship["radius"])
@@ -696,85 +845,28 @@ func _update_gunship(dt: float) -> void:
 	var n: Node3D = _gunship["node"]
 	n.position = Vector3(cx, cy, cz)
 	n.rotation.y = atan2(sin(a), -cos(a))
-	if is_instance_valid(_gunship["rotor"]):
+	if is_instance_valid(_gunship.get("rotor")):
 		(_gunship["rotor"] as Node3D).rotation.y = ph * 26.0
-	if is_instance_valid(_gunship["tail"]):
-		(_gunship["tail"] as Node3D).rotation.x = ph * 40.0
+
+
+func _clear_gunship() -> void:
+	if is_instance_valid(_gunship.get("node")):
+		(_gunship["node"] as Node).queue_free()
+	_gunship.clear()
 
 
 func check_gunship_rocket_hit(pos: Vector3) -> bool:
 	if _gunship.is_empty() or not bool(_gunship.get("alive", false)):
 		return false
-	var n: Node3D = _gunship["node"]
-	if n.global_position.distance_to(pos) < 9.5:
-		_gunship["hp"] = int(_gunship["hp"]) - 1
+	var n = _gunship.get("node")
+	if not is_instance_valid(n):
+		_gunship.clear()
+		return false
+	if (n as Node3D).global_position.distance_to(pos) < 9.5:
+		_gunship["hp"] = int(_gunship.get("hp", 1)) - 1
 		if int(_gunship["hp"]) <= 0:
 			_gunship["alive"] = false
-			n.queue_free()
+			(n as Node).queue_free()
 			banner.emit("GUNSHIP DOWN", "THE ASSAULT BREAKS")
 		return true
 	return false
-
-
-func _spawn_relief_column(x: float, z: float) -> void:
-	if vehicle_manager and vehicle_manager.has_method("spawn_vehicle"):
-		for spot in [
-			{"x": x + 14.0, "z": z + 30.0, "heading": PI, "style": "humvee", "color": 0x3d4a35},
-			{"x": x + 4.0, "z": z + 44.0, "heading": PI, "style": "humvee", "color": 0x3d4a35},
-			{"x": x + 24.0, "z": z + 44.0, "heading": PI, "style": "humvee", "color": 0x3d4a35},
-		]:
-			var v: Node = vehicle_manager.spawn_vehicle(spot)
-			_mission_props.append(v)
-	if npc_manager:
-		for i in range(4):
-			npc_manager.spawn_actor({
-				"type": "ally", "team": "player", "military": true,
-				"x": x + 10.0 + float(i) * 3.0, "z": z + 24.0 - float(i) * 2.0,
-				"callsign": "USMC-%d" % (i + 1),
-			})
-
-
-func _build_heli_visual(col_hex: int) -> Dictionary:
-	var root := Node3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = WeaponsData.hex(col_hex)
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = WeaponsData.hex(0x14161b)
-	var body := MeshInstance3D.new()
-	var bmesh := BoxMesh.new()
-	bmesh.size = Vector3(1.85, 1.38, 4.1)
-	body.mesh = bmesh
-	body.material_override = mat
-	body.position.y = 1.22
-	root.add_child(body)
-
-	var tail_b := MeshInstance3D.new()
-	var tmesh := CylinderMesh.new()
-	tmesh.top_radius = 0.22
-	tmesh.bottom_radius = 0.48
-	tmesh.height = 3.8
-	tail_b.mesh = tmesh
-	tail_b.material_override = mat
-	tail_b.rotation.x = PI * 0.5
-	tail_b.position = Vector3(0, 1.22, 3.65)
-	root.add_child(tail_b)
-
-	var rotor_hub := Node3D.new()
-	rotor_hub.position = Vector3(0, 2.66, 0)
-	root.add_child(rotor_hub)
-	for sz in [Vector3(9.2, 0.06, 0.28), Vector3(0.28, 0.06, 9.2)]:
-		var blade := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = sz
-		blade.mesh = bm
-		blade.material_override = dark
-		rotor_hub.add_child(blade)
-
-	var tail_r := MeshInstance3D.new()
-	var trm := BoxMesh.new()
-	trm.size = Vector3(0.08, 1.55, 0.18)
-	tail_r.mesh = trm
-	tail_r.material_override = dark
-	tail_r.position = Vector3(0.28, 1.85, 5.45)
-	root.add_child(tail_r)
-	return {"node": root, "rotor": rotor_hub, "tail": tail_r}

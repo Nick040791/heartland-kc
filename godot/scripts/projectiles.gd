@@ -19,6 +19,13 @@ var multiplayer_manager: Node = null
 
 var _bullets: Array = []
 var _rockets: Array = []
+# Includes impacts, explosion layers, and rocket puffs.
+const MAX_LIVE_FX := 192
+const MAX_EXPLOSION_LIGHTS := 4
+const MAX_ROCKET_TRAIL_PUFFS := 48
+const FX_TRAIL_SKIP_AT := 144
+const FX_SMOKE_SKIP_AT := 176
+const FX_MAX_DISTANCE := 180.0
 const ROCKET_TRAIL_INTERVAL := 0.035
 const ROCKET_TRAIL_LIFE := 1.1
 var _grenades: Array = []
@@ -67,9 +74,8 @@ func clear_all() -> void:
 	for g in _grenades:
 		if is_instance_valid(g.get("mesh")):
 			(g["mesh"] as Node).queue_free()
-	for f in _fx:
-		if is_instance_valid(f.get("node")):
-			(f["node"] as Node).queue_free()
+	while not _fx.is_empty():
+		_remove_fx(_fx.size() - 1)
 	_bullets.clear()
 	_rockets.clear()
 	_grenades.clear()
@@ -77,6 +83,7 @@ func clear_all() -> void:
 	if is_instance_valid(_debris_pool):
 		_debris_pool.clear_pool()
 	if is_instance_valid(_fx_root):
+		remove_child(_fx_root)
 		_fx_root.queue_free()
 		_fx_root = null
 
@@ -403,12 +410,11 @@ func _step_rockets(dt: float) -> void:
 		r["trail_t"] = float(r["trail_t"]) - dt
 		if float(r["trail_t"]) <= 0.0 and vel.length_squared() > 0.01:
 			r["trail_t"] = ROCKET_TRAIL_INTERVAL
-			_ensure_fx_root()
-			_spawn_smoke_puff(next - vel.normalized() * 0.5, randf_range(0.16, 0.26), false)
-			var puff: Dictionary = _fx.back()
-			puff["life"] = ROCKET_TRAIL_LIFE
-			puff["max"] = ROCKET_TRAIL_LIFE
-			puff["vel"] = Vector3(randf_range(-0.15, 0.15), randf_range(0.2, 0.5), randf_range(-0.15, 0.15))
+			var puff := _spawn_smoke_puff(next - vel.normalized() * 0.5, randf_range(0.16, 0.26), false, true)
+			if not puff.is_empty():
+				puff["life"] = ROCKET_TRAIL_LIFE
+				puff["max"] = ROCKET_TRAIL_LIFE
+				puff["vel"] = Vector3(randf_range(-0.15, 0.15), randf_range(0.2, 0.5), randf_range(-0.15, 0.15))
 		if is_instance_valid(m):
 			m.position = next
 			if vel.length_squared() > 0.01:
@@ -492,6 +498,9 @@ func _detonate(at: Vector3, radius: float, damage: float, shooter, team: String)
 
 
 func _spawn_impact(at: Vector3, col_hex: int, scale: float) -> void:
+	if not _make_fx_room(2):
+		return
+	_ensure_fx_root()
 	var mi := MeshInstance3D.new()
 	var sp := SphereMesh.new()
 	sp.radius = 0.12 * scale
@@ -507,18 +516,31 @@ func _spawn_impact(at: Vector3, col_hex: int, scale: float) -> void:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mi.material_override = m
 	mi.position = at
-	add_child(mi)
-	_fx.append({"node": mi, "life": 0.14, "max": 0.14, "grow": 1.8})
+	_fx_root.add_child(mi)
+	_fx.append({"priority": 2, "node": mi, "life": 0.14, "max": 0.14, "grow": 1.8})
 
 
 func spawn_explosion(at: Vector3, scale: float = 1.0) -> void:
 	if audio and audio.has_method("explosion"):
 		audio.explosion(at, scale < 0.9)
+	# Distance-scaled camera shake on the local player.
+	for p in get_tree().get_nodes_in_group("player_group"):
+		if p is Node3D and p.has_method("add_blast_shake"):
+			var d := Vector2((p as Node3D).global_position.x - at.x, (p as Node3D).global_position.z - at.z).length()
+			if d < 48.0:
+				var k := clampf(1.0 - d / 48.0, 0.12, 1.0)
+				p.add_blast_shake(0.55 * k * scale)
+
+	# Gameplay damage in _detonate is independent of visual culling.
+	if not _fx_near_view(at):
+		return
 	var center := Vector3(at.x, maxf(0.3, at.y), at.z)
 	_ensure_fx_root()
 
 	# Inner hot core & outer faceted fireball (dodecahedron shells).
 	for i in range(3):
+		if not _make_fx_room(3):
+			break
 		var mi := MeshInstance3D.new()
 		var geo := SphereMesh.new() if i == 0 else _dodeca_mesh()
 		if i == 0:
@@ -543,7 +565,7 @@ func spawn_explosion(at: Vector3, scale: float = 1.0) -> void:
 			at.z + randf_range(-0.4, 0.4) * scale)
 		_fx_root.add_child(mi)
 		_fx.append({
-			"kind": "fireball", "node": mi, "mat": m,
+			"priority": 3, "kind": "fireball", "node": mi, "mat": m,
 			"life": (0.42 + i * 0.14) * scale, "max": (0.42 + i * 0.14) * scale,
 			"grow": (1.6 + i * 0.7) * scale, "base_scale": (0.55 + i * 0.35) * scale})
 
@@ -562,25 +584,65 @@ func spawn_explosion(at: Vector3, scale: float = 1.0) -> void:
 	_spawn_particles(at, center.y, 0xff9e38, 22, 9.5 * scale, 0.75, 14.0)
 	_spawn_particles(at, center.y + 0.3, 0x2b2826, 14, 6.2 * scale, 0.95, 6.0)
 
-	# Brief point light flash.
-	var light := OmniLight3D.new()
-	light.name = "ExplosionFlashLight"
-	light.light_color = WeaponsData.hex(0xffb84d)
-	light.light_energy = 30.0 * scale
-	light.omni_range = 14.0 * scale
-	light.omni_attenuation = 1.6
-	light.position = center + Vector3(0.0, 1.2, 0.0)
-	light.shadow_enabled = false
-	_fx_root.add_child(light)
-	_fx.append({"kind": "light", "node": light, "life": 0.22, "max": 0.22, "grow": 0.0})
+	# A light is optional; do not exceed the concurrent light budget.
+	if _count_fx_kind("light") < MAX_EXPLOSION_LIGHTS and _make_fx_room(3):
+		var light := OmniLight3D.new()
+		light.name = "ExplosionFlashLight"
+		light.light_color = WeaponsData.hex(0xffb84d)
+		light.light_energy = 30.0 * scale
+		light.omni_range = 14.0 * scale
+		light.omni_attenuation = 1.6
+		light.position = center + Vector3(0.0, 1.2, 0.0)
+		light.shadow_enabled = false
+		_fx_root.add_child(light)
+		_fx.append({"priority": 3, "kind": "light", "node": light, "life": 0.22, "max": 0.22, "grow": 0.0})
 
-	# Distance-scaled camera shake on the local player.
-	for p in get_tree().get_nodes_in_group("player_group"):
-		if p is Node3D and p.has_method("add_blast_shake"):
-			var d := Vector2((p as Node3D).global_position.x - at.x, (p as Node3D).global_position.z - at.z).length()
-			if d < 48.0:
-				var k := clampf(1.0 - d / 48.0, 0.12, 1.0)
-				p.add_blast_shake(0.55 * k * scale)
+
+func _fx_near_view(at: Vector3) -> bool:
+	var cam := get_viewport().get_camera_3d()
+	if is_instance_valid(cam):
+		return cam.global_position.distance_squared_to(at) <= FX_MAX_DISTANCE * FX_MAX_DISTANCE
+	for player in get_tree().get_nodes_in_group("player_group"):
+		if player is Node3D and is_instance_valid(player):
+			return player.global_position.distance_squared_to(at) <= FX_MAX_DISTANCE * FX_MAX_DISTANCE
+	return true # No viewer: retain effects in standalone worlds.
+
+
+func _count_fx_kind(kind: String) -> int:
+	var count := 0
+	for item in _fx:
+		if String(item.get("kind", "")) == kind:
+			count += 1
+	return count
+
+
+func _remove_fx(index: int) -> void:
+	var node = _fx[index].get("node")
+	_fx.remove_at(index)
+	if is_instance_valid(node):
+		# Detach now so repeated spawns in one frame cannot pile up children.
+		if node.get_parent() != null:
+			node.get_parent().remove_child(node)
+		node.queue_free()
+
+
+func _make_fx_room(priority: int) -> bool:
+	if _fx.size() < MAX_LIVE_FX:
+		return true
+	var victim := -1
+	var lowest := priority
+	for i in range(_fx.size()):
+		var candidate := int(_fx[i].get("priority", 2))
+		if candidate < lowest:
+			lowest = candidate
+			victim = i
+	# Salient blast layers may replace the oldest equally important layer.
+	if victim < 0 and priority == 3:
+		victim = 0
+	if victim < 0:
+		return false
+	_remove_fx(victim)
+	return true
 
 
 func _ensure_fx_root() -> void:
@@ -600,7 +662,16 @@ func _dodeca_mesh() -> Mesh:
 	return sp
 
 
-func _spawn_smoke_puff(pos: Vector3, s: float, dark: bool) -> void:
+func _spawn_smoke_puff(pos: Vector3, s: float, dark: bool, trail: bool = false) -> Dictionary:
+	if trail:
+		if _fx.size() >= FX_TRAIL_SKIP_AT or _count_fx_kind("trail") >= MAX_ROCKET_TRAIL_PUFFS or not _fx_near_view(pos):
+			return {}
+	elif _fx.size() >= FX_SMOKE_SKIP_AT:
+		return {}
+	var priority := 0 if trail else 1
+	if not _make_fx_room(priority):
+		return {}
+	_ensure_fx_root()
 	var mi := MeshInstance3D.new()
 	var geo := _dodeca_mesh()
 	mi.mesh = geo
@@ -614,15 +685,19 @@ func _spawn_smoke_puff(pos: Vector3, s: float, dark: bool) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = pos
 	_fx_root.add_child(mi)
-	_fx.append({
-		"kind": "smoke", "node": mi, "mat": m,
+	var puff := {
+		"priority": priority, "kind": "trail" if trail else "smoke", "node": mi, "mat": m,
 		"life": 1.15 if dark else 0.55, "max": 1.15 if dark else 0.55, "grow": 2.1,
 		"base_scale": s,
 		"vel": Vector3(randf_range(-0.35, 0.35), randf_range(1.4, 2.6) if dark else randf_range(0.55, 1.1), randf_range(-0.35, 0.35)),
-		"base_opacity": 0.52 if dark else 0.34})
+		"base_opacity": 0.52 if dark else 0.34}
+	_fx.append(puff)
+	return puff
 
 
 func _spawn_shockwave(at: Vector3, scale: float) -> void:
+	if not _make_fx_room(3):
+		return
 	var mi := MeshInstance3D.new()
 	var ring := CylinderMesh.new()
 	ring.top_radius = 0.8
@@ -647,11 +722,13 @@ func _spawn_shockwave(at: Vector3, scale: float) -> void:
 	mi.scale = Vector3.ONE * 0.4 * 4.2 * scale
 	_fx_root.add_child(mi)
 	_fx.append({
-		"kind": "shockwave", "node": mi, "mat": m,
+		"priority": 3, "kind": "shockwave", "node": mi, "mat": m,
 		"life": 0.5, "max": 0.5, "grow": 1.5, "grow_scale": 4.2 * scale, "base_scale": 0.4 * 4.2 * scale})
 
 
 func _spawn_flash(center: Vector3, scale: float) -> void:
+	if not _make_fx_room(3):
+		return
 	var mi := MeshInstance3D.new()
 	var q := QuadMesh.new()
 	var s := 3.2 * scale
@@ -674,13 +751,15 @@ func _spawn_flash(center: Vector3, scale: float) -> void:
 	mi.position = center
 	_fx_root.add_child(mi)
 	_fx.append({
-		"kind": "flash", "node": mi, "mat": mat,
+		"priority": 3, "kind": "flash", "node": mi, "mat": mat,
 		"life": 0.2, "max": 0.2, "grow": 0.8, "base_scale": s, "billboard": true})
 
 
 func _spawn_particles(at: Vector3, y: float, col_hex: int, count: int, speed: float, life: float, gravity: float) -> void:
 	var base_col := WeaponsData.hex(col_hex)
 	for i in range(count):
+		if not _make_fx_room(2):
+			break
 		var mi := MeshInstance3D.new()
 		var box := BoxMesh.new()
 		var s := randf_range(0.05, 0.11)
@@ -702,7 +781,7 @@ func _spawn_particles(at: Vector3, y: float, col_hex: int, count: int, speed: fl
 		mi.position = Vector3(at.x + randf_range(-0.12, 0.12), y + randf_range(-0.12, 0.12), at.z + randf_range(-0.12, 0.12))
 		_fx_root.add_child(mi)
 		_fx.append({
-			"kind": "particle", "node": mi, "mat": m,
+			"priority": 2, "kind": "particle", "node": mi, "mat": m,
 			"life": life * randf_range(0.55, 1.25), "max": life * randf_range(0.55, 1.25), "grow": 0.0,
 			"vel": Vector3(sin(phi) * cos(theta) * spd, absf(cos(phi)) * spd * randf_range(0.7, 1.35), sin(phi) * sin(theta) * spd),
 			"gravity": gravity,
@@ -721,9 +800,7 @@ func _step_fx(dt: float) -> void:
 		f["life"] = float(f["life"]) - dt
 		var n: Node3D = f["node"]
 		if float(f["life"]) <= 0.0 or not is_instance_valid(n):
-			if is_instance_valid(n):
-				n.queue_free()
-			_fx.remove_at(i)
+			_remove_fx(i)
 			continue
 		var kind: String = String(f.get("kind", "grow"))
 		var p := 1.0 - float(f["life"]) / maxf(0.0001, float(f["max"]))
@@ -734,7 +811,7 @@ func _step_fx(dt: float) -> void:
 				n.rotate_y(dt * 3.5)
 				n.rotate_x(dt * 2.2)
 				(f["mat"] as BaseMaterial3D).albedo_color.a = (1.0 - p) * 0.92
-			"smoke":
+			"smoke", "trail":
 				n.position += (f["vel"] as Vector3) * dt
 				var ss := float(f["base_scale"]) * (1.0 + p * float(f["grow"]))
 				n.scale = Vector3.ONE * ss

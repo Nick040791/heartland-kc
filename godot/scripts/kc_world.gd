@@ -12,6 +12,12 @@ const DebrisPool = preload("res://scripts/debris_pool.gd")
 
 const DATA_PATH := "res://data/kc_downtown.json"
 const CHUNK_SIZE := 220.0
+# A bounded 2 x 3 x 2 grid per affected building; four cells always survive.
+const MAX_DAMAGED_BUILDINGS := 32
+const SECTION_COUNT := 12
+const ROOF_SECTION_COUNT := 4
+const MAX_REMOVED_SECTIONS := 8
+const SECTION_DAMAGE := 100.0
 
 var data: Dictionary = {}
 var buildings: Array = []
@@ -43,6 +49,9 @@ var view_distance := 900.0
 var _elapsed := 0.0
 var _building_chunks: Array = []
 var _debris_pool: Node3D
+var _damaged_buildings := 0
+var _section_mesh: BoxMesh
+var _section_material: StandardMaterial3D
 
 
 func load_data() -> bool:
@@ -233,6 +242,9 @@ func _build_buildings() -> void:
 	chunk_root.name = "City"
 	add_child(chunk_root)
 	add_to_group("city_destruction")
+	_section_mesh = BoxMesh.new()
+	_section_mesh.size = Vector3.ONE
+	_section_material = _material("damaged_facade", Color(0.30, 0.29, 0.27), 0.95)
 	_debris_pool = DebrisPool.new()
 	_debris_pool.name = "CityDebrisPool"
 	add_child(_debris_pool)
@@ -337,7 +349,7 @@ func _build_buildings() -> void:
 			col.rotation.y = deg_to_rad(float(b.get("r", 0.0)))
 			body.add_child(col)
 			var rec: Dictionary = records[building_index]
-			rec.merge({"shape": col, "roof": r_mm, "roof_index": building_index, "height": h, "base": base, "size": Vector3(w, h, d), "health": 360.0, "stage": 0, "chunk": cnode})
+			rec.merge({"shape": col, "roof": r_mm, "roof_index": building_index, "height": h, "base": base, "size": Vector3(w, h, d), "chunk": cnode})
 			col.set_meta("building_record", rec)
 		var margin := 0.0
 		for rec in records:
@@ -360,67 +372,139 @@ func damage_buildings_blast(at: Vector3, radius: float, amount: float) -> void:
 		var chunk: Node3D = bucket["node"]
 		var cx := (float(chunk.get_meta("cx")) + 0.5) * CHUNK_SIZE
 		var cz := (float(chunk.get_meta("cz")) + 0.5) * CHUNK_SIZE
-		# Include the largest footprint radius even for unusually large buildings.
 		var margin: float = bucket["margin"]
 		if absf(at.x - cx) > CHUNK_SIZE * 0.5 + radius + margin or absf(at.z - cz) > CHUNK_SIZE * 0.5 + radius + margin:
 			continue
 		for rec in bucket["records"]:
-			if int(rec["stage"]) == 2:
-				continue
 			var col: CollisionShape3D = rec["shape"]
-			var current_height: float = float(rec["height"]) * (0.5 if int(rec["stage"]) == 1 else 1.0)
-			var center := Vector3(col.position.x, float(rec["base"]) + current_height * 0.5, col.position.z)
-			var local: Vector3 = Basis(Vector3.UP, -col.rotation.y) * (chunk.to_local(at) - center)
+			var local: Vector3 = Basis(Vector3.UP, -col.rotation.y) * (chunk.to_local(at) - col.position)
 			var half: Vector3 = rec["size"] * 0.5
-			half.y = current_height * 0.5
 			var closest := Vector3(clampf(local.x, -half.x, half.x), clampf(local.y, -half.y, half.y), clampf(local.z, -half.z, half.z))
 			var distance := local.distance_to(closest)
 			if distance <= radius:
 				_damage_building(rec, amount * (1.0 - 0.75 * distance / radius), at)
 
 
-func _damage_building(rec: Dictionary, amount: float, at: Vector3) -> void:
-	if amount <= 0.0 or int(rec["stage"]) == 2:
-		return
-	rec["health"] = maxf(0.0, float(rec["health"]) - amount)
-	var stage := 2 if float(rec["health"]) <= 0.0 else (1 if float(rec["health"]) <= 180.0 else 0)
-	if stage == int(rec["stage"]):
-		return
-	rec["stage"] = stage
-	var mm: MultiMesh = rec["facade"]
-	var idx: int = rec["instance"]
-	var trans := mm.get_instance_transform(idx)
-	var h: float = rec["height"]
-	var target_h := h * 0.5 if stage == 1 else 0.0
-	var rot := (rec["shape"] as CollisionShape3D).rotation.y
+func _section_transform(rec: Dictionary, index: int) -> Transform3D:
+	var col: CollisionShape3D = rec["shape"]
 	var size: Vector3 = rec["size"]
-	var basis := Basis(Vector3.UP, rot)
-	trans.basis = Basis(basis.x * size.x, basis.y * target_h, basis.z * size.z) if stage == 1 else Basis.from_scale(Vector3.ZERO)
-	trans.origin.y = float(rec["base"]) + target_h * 0.5
-	mm.set_instance_transform(idx, trans)
+	var cell := Vector3(size.x / 2.0, size.y / 3.0, size.z / 2.0)
+	var x := index % 2
+	var z := (index / 2) % 2
+	var y := index / 4
+	var offset := Vector3((float(x) - 0.5) * cell.x, (float(y) - 1.0) * cell.y, (float(z) - 0.5) * cell.z)
+	var rot := Basis(Vector3.UP, col.rotation.y)
+	return Transform3D(Basis(rot.x * cell.x, rot.y * cell.y, rot.z * cell.z), col.position + rot * offset)
+
+
+func _start_building_damage(rec: Dictionary) -> bool:
+	if _damaged_buildings >= MAX_DAMAGED_BUILDINGS:
+		return false
+	_damaged_buildings += 1
+	var points := PackedFloat32Array()
+	points.resize(SECTION_COUNT)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _section_mesh
+	mm.instance_count = SECTION_COUNT + ROOF_SECTION_COUNT
+	var instance := MultiMeshInstance3D.new()
+	instance.name = "DamagedSections"
+	instance.multimesh = mm
+	instance.material_override = _section_material
+	(rec["chunk"] as Node3D).add_child(instance)
+	var rubble := MeshInstance3D.new()
+	rubble.name = "BuildingRubble"
+	rubble.mesh = _section_mesh
+	rubble.material_override = _section_material
+	var col: CollisionShape3D = rec["shape"]
+	var size: Vector3 = rec["size"]
+	rubble.transform = Transform3D(Basis(Vector3.UP, col.rotation.y).scaled(Vector3(size.x * 0.55, 0.35, size.z * 0.55)), Vector3(col.position.x, float(rec["base"]) + 0.18, col.position.z))
+	(rec["chunk"] as Node3D).add_child(rubble)
+	rec["damage"] = {"points": points, "mask": 0, "removed": 0, "mesh": mm, "shapes": [], "pending": false}
+	var facade: MultiMesh = rec["facade"]
+	facade.set_instance_transform(rec["instance"], Transform3D(Basis.from_scale(Vector3.ZERO), col.position))
 	var roof: MultiMesh = rec["roof"]
-	var roof_trans := roof.get_instance_transform(rec["roof_index"])
-	roof_trans.origin.y = float(rec["base"]) + target_h + 0.12
-	if stage == 2:
-		roof_trans.basis = Basis.from_scale(Vector3.ZERO)
-	roof.set_instance_transform(rec["roof_index"], roof_trans)
-	# Deferred physics synchronization reads the latest state, so repeated hits
-	# in one physics frame cannot restore an older shape.
-	call_deferred("_sync_building_collision", rec)
-	_debris_pool.burst(at, Vector3(0.8, 0.5, 0.6), 4, false, rec["chunk"])
+	roof.set_instance_transform(rec["roof_index"], Transform3D(Basis.from_scale(Vector3.ZERO), col.position))
+	return true
+
+
+func _damage_building(rec: Dictionary, amount: float, at: Vector3) -> void:
+	if amount <= 0.0:
+		return
+	if not rec.has("damage") and not _start_building_damage(rec):
+		return
+	var state: Dictionary = rec["damage"]
+	if int(state["removed"]) >= MAX_REMOVED_SECTIONS:
+		return
+	var chunk: Node3D = rec["chunk"]
+	var local_hit := chunk.to_local(at)
+	var order: Array = []
+	for i in range(SECTION_COUNT):
+		if (int(state["mask"]) & (1 << i)) == 0:
+			order.append({"index": i, "dist": _section_transform(rec, i).origin.distance_squared_to(local_hit)})
+	order.sort_custom(func(a, b): return a["dist"] < b["dist"])
+	var points: PackedFloat32Array = state["points"]
+	var remaining := amount
+	var changed := false
+	for candidate in order:
+		if remaining <= 0.0 or int(state["removed"]) >= MAX_REMOVED_SECTIONS:
+			break
+		var i: int = candidate["index"]
+		var applied := minf(remaining, SECTION_DAMAGE - points[i])
+		points[i] += applied
+		remaining -= applied
+		if points[i] >= SECTION_DAMAGE:
+			state["mask"] = int(state["mask"]) | (1 << i)
+			state["removed"] = int(state["removed"]) + 1
+			changed = true
+	state["points"] = points
+	var mm: MultiMesh = state["mesh"]
+	for i in range(SECTION_COUNT):
+		var trans := _section_transform(rec, i)
+		if (int(state["mask"]) & (1 << i)) != 0:
+			trans.basis = Basis.from_scale(Vector3.ZERO)
+		mm.set_instance_transform(i, trans)
+	# Four roof caps share the section batch; only a removed top cell loses its cap.
+	var size: Vector3 = rec["size"]
+	var col: CollisionShape3D = rec["shape"]
+	var rot := Basis(Vector3.UP, col.rotation.y)
+	for i in range(ROOF_SECTION_COUNT):
+		var trans := _section_transform(rec, i + 8)
+		trans.origin.y = float(rec["base"]) + size.y + 0.12
+		trans.basis = Basis(rot.x * size.x * 0.5, rot.y * 0.3, rot.z * size.z * 0.5)
+		if (int(state["mask"]) & (1 << (i + 8))) != 0:
+			trans.basis = Basis.from_scale(Vector3.ZERO)
+		mm.set_instance_transform(SECTION_COUNT + i, trans)
+	if not state["pending"]:
+		state["pending"] = true
+		call_deferred("_sync_building_collision", rec)
+	if changed:
+		_debris_pool.burst(at, Vector3(0.8, 0.5, 0.6), 4, false, chunk)
 
 
 func _sync_building_collision(rec: Dictionary) -> void:
 	var col: CollisionShape3D = rec["shape"]
 	if not is_instance_valid(col):
 		return
-	var stage: int = rec["stage"]
-	col.disabled = stage == 2
-	if stage == 1:
+	var state: Dictionary = rec["damage"]
+	state["pending"] = false
+	col.disabled = true
+	var shapes: Array = state["shapes"]
+	if shapes.is_empty():
 		var size: Vector3 = rec["size"]
-		size.y *= 0.5
-		(col.shape as BoxShape3D).size = size
-		col.position.y = float(rec["base"]) + size.y * 0.5
+		var cell_shape := BoxShape3D.new()
+		cell_shape.size = Vector3(size.x / 2.0, size.y / 3.0, size.z / 2.0)
+		for i in range(SECTION_COUNT):
+			var section := CollisionShape3D.new()
+			section.shape = cell_shape
+			var trans := _section_transform(rec, i)
+			section.position = trans.origin
+			section.rotation.y = col.rotation.y
+			section.set_meta("building_record", rec)
+			col.get_parent().add_child(section)
+			shapes.append(section)
+	for i in range(SECTION_COUNT):
+		(shapes[i] as CollisionShape3D).disabled = (int(state["mask"]) & (1 << i)) != 0
 
 
 func _build_ground_surfaces() -> void:

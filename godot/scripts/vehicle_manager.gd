@@ -1,5 +1,7 @@
 extends Node3D
 const Vehicle = preload("res://scripts/vehicle.gd")
+# Oldest wrecks are evicted; live vehicles are never counted.
+const MAX_WRECKS := 12
 ## Spawns and manages land, sea, and air vehicles across all maps.
 
 var world_manager: Node = null
@@ -7,6 +9,7 @@ var projectiles: Node = null
 var audio: Node = null
 
 var vehicles: Array = []
+var wrecks: Array = []
 var _counter := 0
 
 
@@ -20,6 +23,7 @@ func clear_all() -> void:
 			v.disembark_passengers()
 			(v as Node).queue_free()
 	vehicles.clear()
+	wrecks.clear()
 	_counter = 0
 
 
@@ -44,8 +48,29 @@ func spawn_vehicle(opts: Dictionary) -> Vehicle:
 	full["projectiles"] = projectiles
 	full["audio"] = audio
 	v.setup(full)
+	v.destroyed.connect(_on_vehicle_destroyed)
 	vehicles.append(v)
 	return v
+
+
+func _on_vehicle_destroyed(vehicle: Vehicle) -> void:
+	if vehicle.is_queued_for_deletion():
+		return
+	# Prune externally freed or queued vehicles before enforcing FIFO order.
+	for i in range(wrecks.size() - 1, -1, -1):
+		if not is_instance_valid(wrecks[i]) or wrecks[i].is_queued_for_deletion():
+			wrecks.remove_at(i)
+	wrecks.append(vehicle)
+	while wrecks.size() > MAX_WRECKS:
+		var old: Vehicle = wrecks.pop_front()
+		vehicles.erase(old)
+		if is_instance_valid(old):
+			# Safe during physics callbacks: destruction is deferred to frame end.
+			old.visible = false
+			old.set_physics_process(false)
+			old.remove_from_group("vehicle")
+			old.remove_from_group("damageable")
+			old.queue_free()
 
 
 func spawn_from_world(w: Node) -> void:
