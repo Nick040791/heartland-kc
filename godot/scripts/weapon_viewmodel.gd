@@ -37,7 +37,7 @@ var _finish_id := "default"
 var _attachments: Array = []
 const RED_DOT_GLB := "res://assets/weapons/attachments/sights/Meshy_AI_RedDot_HollowTube_LowPoly_20261202_texture.glb"
 const RED_DOT_SCALE := 0.18
-const RED_DOT_PIVOT := Vector3(0.0, 0.02, 0.0)
+const RED_DOT_PIVOT := Vector3(0.0, 0.13, -0.065)
 var _optic_id := "default"
 
 
@@ -749,7 +749,8 @@ func _apply_customization_all() -> void:
 			m.albedo_color = WeaponsData.hex(f_col) if f_col >= 0 else origs[k]
 		var is_rpg := bool(e.get("is_rpg", false))
 		var built_in := bool(e.get("built_in_scope", false))
-		var scoped := _attachments.has("scope") and not built_in and not is_rpg
+		var dot_optic := _optic_id == "default" or _optic_id == "reddot" or _optic_id == "holo"
+		var scoped := _attachments.has("scope") and not built_in and not is_rpg and not dot_optic
 		var use_acog := not is_rpg and not built_in and not scoped and (_optic_id == "acog" or _optic_id == "thermal_scope")
 		var atts: Dictionary = e["attachments"]
 		for att_name in atts.keys():
@@ -769,7 +770,7 @@ func _apply_customization_all() -> void:
 			sight_d["root"].visible = bool(e.get("built_in_scope", false)) and not scoped
 			var rd: Node3D = e.get("reddot_glb")
 			if rd != null:
-				rd.visible = (_optic_id == "reddot" or _optic_id == "default") and not scoped and not use_acog and not is_rpg
+				rd.visible = dot_optic and not scoped and not use_acog and not is_rpg
 			var dot_m: StandardMaterial3D = sight_d["dot"]
 			var o_col := int(optic.get("color", 0xff3326))
 			dot_m.albedo_color = WeaponsData.hex(o_col, 0.96)

@@ -1,5 +1,6 @@
 extends Node3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
+const DestructibleProps = preload("res://scripts/destructible_props.gd")
 ## Data-driven Battlefield Arena map builder.
 ##
 ## Port of KC.buildArenaMap (js/maps.js). Reads res://data/arena_maps.json
@@ -28,6 +29,7 @@ var terrain_max := Vector2.ZERO
 var terrain_n := 2
 var terrain_h: Array = []
 var _col_body: StaticBody3D
+var props: DestructibleProps = null
 var _elapsed := 0.0
 
 
@@ -63,6 +65,10 @@ func build_map(id: String) -> bool:
 	_col_body.collision_layer = 1
 	_col_body.collision_mask = 1
 	add_child(_col_body)
+	props = DestructibleProps.new()
+	props.name = "ArenaProps"
+	add_child(props)
+	props.setup()
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(def.get("seed", 2026))
@@ -381,22 +387,24 @@ func _build_structures(_rng: RandomNumberGenerator) -> void:
 			var is_door := doors.has(ws["side"])
 			var wlen := float(ws["len"])
 			var wat := float(ws["at"])
+			# Wall segments are destructible props (RPG/vehicle fire collapses them).
+			var wall_col: Color = wmat.albedo_color if wmat is StandardMaterial3D else Color(0.5, 0.5, 0.5)
 			if String(ws["axis"]) == "x":
 				if is_door:
 					var seg := (wlen - door_w) * 0.5
-					_box(Vector3(seg, h, t), wmat, Vector3(x - wlen * 0.5 + seg * 0.5, gy + h * 0.5, wat), 0.0, true)
-					_box(Vector3(seg, h, t), wmat, Vector3(x + wlen * 0.5 - seg * 0.5, gy + h * 0.5, wat), 0.0, true)
+					props.add_prop(Vector3(seg, h, t), Vector3(x - wlen * 0.5 + seg * 0.5, gy + h * 0.5, wat), 0.0, wall_col)
+					props.add_prop(Vector3(seg, h, t), Vector3(x + wlen * 0.5 - seg * 0.5, gy + h * 0.5, wat), 0.0, wall_col)
 					_box(Vector3(door_w, 1.1, t), wmat, Vector3(x, gy + h - 0.55, wat))
 				else:
-					_box(Vector3(wlen, h, t), wmat, Vector3(x, gy + h * 0.5, wat), 0.0, true)
+					props.add_prop(Vector3(wlen, h, t), Vector3(x, gy + h * 0.5, wat), 0.0, wall_col)
 			else:
 				if is_door:
 					var seg := (wlen - door_w) * 0.5
-					_box(Vector3(t, h, seg), wmat, Vector3(wat, gy + h * 0.5, z - wlen * 0.5 + seg * 0.5), 0.0, true)
-					_box(Vector3(t, h, seg), wmat, Vector3(wat, gy + h * 0.5, z + wlen * 0.5 - seg * 0.5), 0.0, true)
+					props.add_prop(Vector3(t, h, seg), Vector3(wat, gy + h * 0.5, z - wlen * 0.5 + seg * 0.5), 0.0, wall_col)
+					props.add_prop(Vector3(t, h, seg), Vector3(wat, gy + h * 0.5, z + wlen * 0.5 - seg * 0.5), 0.0, wall_col)
 					_box(Vector3(t, 1.1, door_w), wmat, Vector3(wat, gy + h - 0.55, z))
 				else:
-					_box(Vector3(t, h, wlen), wmat, Vector3(wat, gy + h * 0.5, z), 0.0, true)
+					props.add_prop(Vector3(t, h, wlen), Vector3(wat, gy + h * 0.5, z), 0.0, wall_col)
 
 		_box(Vector3(w + 0.6, 0.4, d + 0.6), roof, Vector3(x, gy + h + 0.2, z), 0.0, true)
 		_box(Vector3(w + 0.8, 0.5, 0.3), roof, Vector3(x, gy + h + 0.6, z - d * 0.5))
