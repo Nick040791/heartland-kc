@@ -574,7 +574,7 @@ func _move_with_building_impacts() -> void:
 	for i in range(get_slide_collision_count()):
 		var hit := get_slide_collision(i)
 		var shape = hit.get_collider_shape()
-		if not is_instance_valid(shape) or not shape.has_meta("building_record"):
+		if not is_instance_valid(shape) or (not shape.has_meta("building_record") and not shape.has_meta("prop_record")):
 			continue
 		var speed := maxf(0.0, -incoming.dot(hit.get_normal()))
 		if speed < 7.0:
@@ -583,11 +583,26 @@ func _move_with_building_impacts() -> void:
 		if not body is StaticBody3D or not is_instance_valid(body.get_parent()):
 			continue
 		var chunk: Node = body.get_parent()
-		var city = chunk.get_parent().get_parent() if is_instance_valid(chunk.get_parent()) else null
-		if not is_instance_valid(city) or not city.is_in_group("city_destruction") or not city.can_process():
+		# KC city: collider body -> chunk node -> City root. MP props: collider body -> Destructibles root.
+		var city: Node = null
+		var p := chunk.get_parent()
+		while is_instance_valid(p):
+			if p.is_in_group("city_destruction"):
+				city = p
+				break
+			p = p.get_parent()
+		if not is_instance_valid(city) or not city.can_process():
 			continue
 		var mass_factor := 4.0 if kind == "tank" else (2.0 if kind == "heli" or kind == "plane" or kind == "armored" else 1.0)
-		city._damage_building(shape.get_meta("building_record"), minf(400.0, (speed - 6.0) * mass_factor * 7.0), hit.get_position())
+		var dmg := minf(400.0, (speed - 6.0) * mass_factor * 7.0)
+		# Props (bunkers/arena walls) live directly under the destruction root.
+		if shape.has_meta("prop_record") and city.has_method("damage_prop_shape"):
+			city.damage_prop_shape(body, hit.get_collider_shape_index(), dmg, hit.get_position())
+		elif shape.has_meta("building_record") and city.has_method("_damage_building"):
+			var rec = shape.get_meta("building_record")
+			city._damage_building(rec, dmg, hit.get_position())
+			if city.has_method("_notify_building_damage"):
+				city._notify_building_damage(rec, dmg, hit.get_position())
 		_impact_cooldown = 0.6
 		_speed = 0.0
 		var self_damage := speed * (8.0 if kind != "tank" else 6.0)

@@ -256,6 +256,37 @@ func broadcast_weapon_fire(origin: Vector3, dir: Vector3, color_hex: int = 0xffd
 		_rpc_weapon_fire.rpc(origin, dir, color_hex)
 
 
+func broadcast_blast(at: Vector3, radius: float, damage: float) -> void:
+	# Host-authoritative environment damage: everyone applies the same blast.
+	if is_active and is_host and multiplayer and multiplayer.has_multiplayer_peer() and not remote_peers.is_empty():
+		_rpc_blast.rpc(at, radius, damage)
+
+
+func broadcast_prop_damage(prop_id: int, amount: float, at: Vector3) -> void:
+	if is_active and is_host and multiplayer and multiplayer.has_multiplayer_peer() and not remote_peers.is_empty():
+		_rpc_prop_damage.rpc(prop_id, amount, at)
+
+
+func broadcast_building_damage(building_id: int, amount: float, at: Vector3) -> void:
+	if is_active and is_host and multiplayer and multiplayer.has_multiplayer_peer() and not remote_peers.is_empty():
+		_rpc_building_damage.rpc(building_id, amount, at)
+
+
+func send_destruction_state(peer_id: int) -> void:
+	# Initial world-damage sync for a freshly joined peer.
+	if not (is_active and is_host) or peer_id <= 0:
+		return
+	var buildings := {}
+	var props := {}
+	for city in get_tree().get_nodes_in_group("city_destruction"):
+		if city.has_method("get_building_damage_state"):
+			buildings.merge(city.get_building_damage_state())
+		elif city.has_method("get_prop_damage_state"):
+			props.merge(city.get_prop_damage_state())
+	if not buildings.is_empty() or not props.is_empty():
+		_rpc_destruction_state.rpc_id(peer_id, buildings, props)
+
+
 func send_player_hit(target_peer_id: int, dmg: float, hit_pos: Vector3, zone: String, source_pos: Vector3 = Vector3.ZERO) -> void:
 	if is_active and multiplayer and multiplayer.has_multiplayer_peer() and remote_peers.has(target_peer_id):
 		_rpc_player_hit.rpc_id(target_peer_id, dmg, hit_pos, zone, source_pos)
@@ -266,6 +297,7 @@ func _on_peer_connected(peer_id: int) -> void:
 	_last_loadout = ""
 	if is_host:
 		_send_match(peer_id)
+		send_destruction_state(peer_id)
 	_emit_status()
 
 
@@ -623,6 +655,38 @@ func _rebuild_remote(peer_id: int, entry: Dictionary) -> void:
 	for area in rig.find_children("*", "Area3D", true, false):
 		if not area.is_queued_for_deletion():
 			area.set_meta("remote_peer_id", peer_id)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_blast(at: Vector3, radius: float, damage: float) -> void:
+	# Remote (host) blast: apply environment damage locally without re-broadcasting.
+	for city in get_tree().get_nodes_in_group("city_destruction"):
+		if city.can_process() and city.has_method("damage_buildings_blast"):
+			city.damage_buildings_blast(at, radius, damage, false)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_prop_damage(prop_id: int, amount: float, at: Vector3) -> void:
+	for city in get_tree().get_nodes_in_group("city_destruction"):
+		if city.can_process() and city.has_method("apply_remote_prop_damage"):
+			city.apply_remote_prop_damage(prop_id, amount, at)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_building_damage(id: int, amount: float, at: Vector3) -> void:
+	for city in get_tree().get_nodes_in_group("city_destruction"):
+		if city.can_process() and city.has_method("apply_remote_building_damage"):
+			city.apply_remote_building_damage(id, amount, at)
+
+
+@rpc("authority", "reliable")
+func _rpc_destruction_state(buildings: Dictionary, props: Dictionary) -> void:
+	for city in get_tree().get_nodes_in_group("city_destruction"):
+		if city.can_process():
+			if not buildings.is_empty() and city.has_method("apply_building_damage_state"):
+				city.apply_building_damage_state(buildings)
+			elif not props.is_empty() and city.has_method("apply_prop_damage_state"):
+				city.apply_prop_damage_state(props)
 
 
 @rpc("any_peer", "unreliable")

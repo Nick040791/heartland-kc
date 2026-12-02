@@ -283,8 +283,22 @@ func _step_bullets(dt: float) -> void:
 							continue
 			if collider is StaticBody3D and float((b["weapon"] as Dictionary).get("building_damage", 0.0)) > 0.0:
 				for city in get_tree().get_nodes_in_group("city_destruction"):
-					if city.can_process() and is_instance_valid(collider.get_parent()) and collider.get_parent().get_parent() == city.chunk_root:
-						city.damage_building_shape(collider, int(hit["shape"]), float(b["weapon"]["building_damage"]), hp)
+					if not city.can_process():
+						continue
+					# KC city: collider -> BuildingBody -> chunk -> City root.
+					# MP props: collider -> PropColliders -> Destructibles root.
+					var parent: Node = collider.get_parent()
+					var owner: Node = parent.get_parent() if is_instance_valid(parent) else null
+					var dest_root: Node = city.chunk_root
+					var matches := (owner == dest_root) or (parent == dest_root) or (owner != null and owner.get_parent() == dest_root)
+					if matches:
+						var si: int = hit.get("shape", -1)
+						if city.has_method("damage_prop_shape") and parent == dest_root:
+							city.damage_prop_shape(collider, si, float(b["weapon"]["building_damage"]), hp)
+						elif city.has_method("damage_building_shape") and owner != null and owner.get_parent() == dest_root:
+							city.damage_building_shape(collider, si, float(b["weapon"]["building_damage"]), hp)
+						elif city.has_method("damage_prop_shape"):
+							city.damage_prop_shape(collider, si, float(b["weapon"]["building_damage"]), hp)
 			_on_bullet_hit(b, collider, hp, total_dist)
 			_cleanup_bullet(i)
 			continue
@@ -469,6 +483,9 @@ func _step_grenades(dt: float) -> void:
 
 func _detonate(at: Vector3, radius: float, damage: float, shooter, team: String) -> void:
 	spawn_explosion(at, maxf(1.0, radius / 6.0))
+	# Broadcast the blast so remote peers collapse the same buildings/props.
+	if multiplayer_manager and multiplayer_manager.get("is_active") and shooter is Node and (shooter as Node).is_in_group("player_group"):
+		multiplayer_manager.broadcast_blast(at, radius, damage)
 	for city in get_tree().get_nodes_in_group("city_destruction"):
 		if city.can_process():
 			city.damage_buildings_blast(at, radius, damage)

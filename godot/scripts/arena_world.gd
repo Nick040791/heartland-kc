@@ -1,6 +1,7 @@
 extends Node3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
 const DestructibleProps = preload("res://scripts/destructible_props.gd")
+const DebrisPool = preload("res://scripts/debris_pool.gd")
 ## Data-driven Battlefield Arena map builder.
 ##
 ## Port of KC.buildArenaMap (js/maps.js). Reads res://data/arena_maps.json
@@ -30,6 +31,8 @@ var terrain_n := 2
 var terrain_h: Array = []
 var _col_body: StaticBody3D
 var props: DestructibleProps = null
+var _debris: DebrisPool = null
+var debris_pool_node: Node = null
 var _elapsed := 0.0
 
 
@@ -69,6 +72,11 @@ func build_map(id: String) -> bool:
 	props.name = "ArenaProps"
 	add_child(props)
 	props.setup()
+	props.owner_world = self
+	_debris = DebrisPool.new()
+	_debris.name = "ArenaDebrisPool"
+	add_child(_debris)
+	debris_pool_node = _debris
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(def.get("seed", 2026))
@@ -340,7 +348,19 @@ func _build_perimeter(b: float, wall_h: float, ocean_deck: bool, has_coastal: bo
 		var drop := maxf(0.4, -float(wspec["my"]) + 0.5)
 		var h := wall_h + drop
 		var p: Vector3 = wspec["pos"]
-		_box(Vector3(float(wspec["w"]), h, float(wspec["d"])), pmat, Vector3(p.x, wall_h * 0.5 - drop * 0.5, p.z), 0.0, true)
+		# Perimeter walls are destructible in 14m segments so blasts punch holes.
+		var seg_len := 14.0
+		var total := float(wspec["w"]) if float(wspec["d"]) < float(wspec["w"]) else float(wspec["d"])
+		var horiz := float(wspec["d"]) < float(wspec["w"])
+		var nsegs := maxi(1, int(ceil(total / seg_len)))
+		var pcol: Color = (pmat as StandardMaterial3D).albedo_color
+		for s in range(nsegs):
+			var t0 := float(s) / float(nsegs)
+			var sx := p.x + (t0 - 0.5) * total if horiz else p.x
+			var sz := p.z + (t0 - 0.5) * total if not horiz else p.z
+			var slen := total / float(nsegs) + 0.3
+			var ssize := Vector3(slen, h, float(wspec["d"])) if horiz else Vector3(float(wspec["w"]), h, slen)
+			props.add_prop(ssize, Vector3(sx, wall_h * 0.5 - drop * 0.5, sz), 0.0, pcol, 160.0)
 
 
 func _build_structures(_rng: RandomNumberGenerator) -> void:
@@ -457,7 +477,8 @@ func _build_structures(_rng: RandomNumberGenerator) -> void:
 		var cz := float(cr["z"])
 		var cy := get_terrain_height(cx, cz)
 		var drop := maxf(0.20, cy - _footprint_min_y(cx, cz, 0.7, 0.7) + 0.35)
-		_box(Vector3(1.2, 1.2 + drop, 1.2), wood, Vector3(cx, cy + 0.62 - drop * 0.5, cz), float(cr.get("rot", 0.0)), true)
+		# Crates are destructible cover props.
+		props.add_prop(Vector3(1.2, 1.2 + drop, 1.2), Vector3(cx, cy + 0.62 - drop * 0.5, cz), float(cr.get("rot", 0.0)), (wood as StandardMaterial3D).albedo_color, 60.0)
 		if bool(cr.get("stack", false)):
 			_box(Vector3(1.0, 1.0, 1.0), wood, Vector3(cx + 0.2, cy + 1.72, cz - 0.1), 0.4)
 	for br in def.get("barrels", []):
@@ -465,7 +486,8 @@ func _build_structures(_rng: RandomNumberGenerator) -> void:
 		var bz := float(br["z"])
 		var by := get_terrain_height(bx, bz)
 		var drop := maxf(0.20, by - _footprint_min_y(bx, bz, 0.45, 0.45) + 0.35)
-		_cyl(0.42, 0.42, 1.1 + drop, 8, rust, Vector3(bx, by + 0.56 - drop * 0.5, bz), true)
+		# Barrels are destructible (and would explode if hit by blast — visual only here).
+		props.add_prop(Vector3(0.84, 1.1 + drop, 0.84), Vector3(bx, by + 0.56 - drop * 0.5, bz), 0.0, (rust as StandardMaterial3D).albedo_color, 40.0)
 
 	# Watchtowers
 	for tw in def.get("towers", []):

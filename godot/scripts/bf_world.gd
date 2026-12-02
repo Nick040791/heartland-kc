@@ -1,6 +1,7 @@
 extends Node3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
 const DestructibleProps = preload("res://scripts/destructible_props.gd")
+const DebrisPool = preload("res://scripts/debris_pool.gd")
 ## Missouri Riverfront combined-arms Battlefield map ("heartland").
 ##
 ## Port of KC.buildBattlefield (js/world.js:2202-3331). Builds the 6 tactical
@@ -59,6 +60,8 @@ var terrain_h: Array = []
 var _col_body: StaticBody3D
 var _elapsed := 0.0
 var props: DestructibleProps = null
+var _debris: DebrisPool = null
+var debris_pool_node: Node = null
 
 
 func build() -> void:
@@ -79,6 +82,11 @@ func build() -> void:
 	props.name = "BFProps"
 	add_child(props)
 	props.setup()
+	props.owner_world = self
+	_debris = DebrisPool.new()
+	_debris.name = "BFDebrisPool"
+	add_child(_debris)
+	debris_pool_node = _debris
 
 	_build_terrain()
 	_build_river_and_roads()
@@ -293,7 +301,8 @@ func _build_sectors() -> void:
 	var c_tan := _mat(0x8b7854, 0.78, 0.35)
 
 	var add_sb := func(x: float, z: float, length: float = 6.0, along_z: bool = false) -> void:
-		_box(Vector3(0.9 if along_z else length, 1.15, length if along_z else 0.9), sandbag, Vector3(x, 0.575, z), 0.0, true)
+		# Sandbag walls are destructible cover (lower HP than concrete).
+		props.add_prop(Vector3(0.9 if along_z else length, 1.15, length if along_z else 0.9), Vector3(x, 0.575, z), 0.0, sandbag.albedo_color, 90.0)
 
 	var add_bunker := func(x: float, z: float, w: float, d: float, h: float, door_side: String) -> void:
 		var t := 0.65
@@ -337,8 +346,9 @@ func _build_sectors() -> void:
 	add_bunker.call(-32.0, -198.0, 12.0, 9.0, 3.8, "south")
 	add_tower.call(-82.0, -168.0)
 	add_tower.call(-18.0, -168.0)
-	_box(Vector3(22, 3.0, 1.0), conc_d, Vector3(-74.0, 1.5, -162.0), 0.0, true)
-	_box(Vector3(22, 3.0, 1.0), conc_d, Vector3(-26.0, 1.5, -162.0), 0.0, true)
+	# Long concrete blast walls become destructible segments.
+	props.add_prop(Vector3(22, 3.0, 1.0), Vector3(-74.0, 1.5, -162.0), 0.0, conc_d.albedo_color, 200.0)
+	props.add_prop(Vector3(22, 3.0, 1.0), Vector3(-26.0, 1.5, -162.0), 0.0, conc_d.albedo_color, 200.0)
 	add_sb.call(-50.0, -169.0, 8.0, false)
 	add_helipad.call(-88.0, -192.0)
 

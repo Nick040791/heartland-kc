@@ -8,6 +8,7 @@ var concrete := StandardMaterial3D.new()
 var metal := StandardMaterial3D.new()
 
 func _ready() -> void:
+	add_to_group("debris_pool")
 	box_mesh.size = Vector3.ONE
 	concrete.albedo_color = Color(0.35, 0.34, 0.31)
 	metal.albedo_color = Color(0.22, 0.20, 0.17)
@@ -23,6 +24,11 @@ func clear_pool() -> void:
 		item["life"] = 0.0
 		item["chunk"] = null
 		item["node"].visible = false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		remove_from_group("debris_pool")
 
 func burst(at: Vector3, size: Vector3, count: int, is_metal: bool = false, chunk: Node3D = null) -> void:
 	for i in range(mini(count, CAPACITY)):

@@ -102,6 +102,7 @@ const STREET_WEAPONS := [
 		"hit_mults": {"head": 1.0, "upperTorso": 1.0, "lowerTorso": 1.0, "limb": 1.0},
 		"penetration": 1.0, "recoil": 0.05, "recoil_h": 0.012, "reload": 2.4,
 		"sound": "rocket", "pellets": 1, "scoped": false, "kind": "rocket", "blast_radius": 8.5,
+		"building_damage": 120.0,
 	},
 ]
 
@@ -150,6 +151,7 @@ const BF_WEAPONS := [
 		"hit_mults": {"head": 1.0, "upperTorso": 1.0, "lowerTorso": 1.0, "limb": 1.0},
 		"penetration": 1.0, "recoil": 0.065, "recoil_h": 0.02, "reload": 2.8,
 		"sound": "rocket", "pellets": 1, "scoped": false, "kind": "rocket", "blast_radius": 9.5,
+		"building_damage": 120.0,
 	},
 	{
 		"id": "mp7", "name": "MP7A1 PDW", "slot": "06", "rig_slot": RIG_SMG,

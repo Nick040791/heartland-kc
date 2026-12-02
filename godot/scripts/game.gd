@@ -78,6 +78,7 @@ func _ready() -> void:
 
 	mp_manager = MultiplayerManager.new()
 	mp_manager.name = "Multiplayer"
+	mp_manager.add_to_group("multiplayer_manager")
 	add_child(mp_manager)
 
 	menu_ui = MenuUI.new()

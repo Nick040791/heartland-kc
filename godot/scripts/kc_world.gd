@@ -398,7 +398,12 @@ func building_id(rec: Dictionary) -> int:
 	var chunk: Node3D = rec["chunk"]
 	var col: CollisionShape3D = rec["shape"]
 	var body := col.get_parent() as StaticBody3D
-	var shape_index := body.shape_find_owner(body.shape_owner_find_by_shape(col.shape)) if body else -1
+	var shape_index := -1
+	if body:
+		for oi in body.get_shape_owners():
+			if body.shape_owner_get_owner(oi) == col:
+				shape_index = body.shape_find_owner(oi)
+				break
 	var chunk_key := String(chunk.name).hash()
 	return (chunk_key & 0xffff) * 65536 + (shape_index & 0xffff)
 

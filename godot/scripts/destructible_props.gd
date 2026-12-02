@@ -19,6 +19,7 @@ var _prop_mat: StandardMaterial3D
 var _rubble_mat: StandardMaterial3D
 var _debris: Node = null
 var _mp_manager: Node = null
+var owner_world: Node = null
 
 
 func setup() -> void:
@@ -57,6 +58,7 @@ func add_prop(size: Vector3, pos: Vector3, rot_y: float, color: Color, hp: float
 	var sh := BoxShape3D.new()
 	sh.size = size
 	col.shape = sh
+	# Shape positions are absolute world coords; the body root sits at origin.
 	col.position = pos
 	col.rotation.y = rot_y
 	_prop_body.add_child(col)
@@ -129,9 +131,13 @@ func _collapse(rec: Dictionary, at: Vector3) -> void:
 	rubble.rotation.y = rec["rot_y"]
 	chunk_root.add_child(rubble)
 	if _debris == null and is_inside_tree():
-		for n in get_tree().get_nodes_in_group("debris_pool"):
-			_debris = n
-			break
+		# Prefer the owning world's pool so debris is culled with its map.
+		if owner_world != null:
+			_debris = owner_world.get("debris_pool_node")
+		if _debris == null:
+			for n in get_tree().get_nodes_in_group("debris_pool"):
+				_debris = n
+				break
 	if _debris and _debris.has_method("burst"):
 		_debris.burst(at, Vector3(0.7, 0.5, 0.7), 5, false, chunk_root)
 
