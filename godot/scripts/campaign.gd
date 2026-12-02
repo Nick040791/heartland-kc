@@ -468,15 +468,18 @@ func _on_cinematic_step(step: int) -> void:
 			cinematic.stop()
 
 
+func _shot_done(shots: Array, idx: int, step_idx: int) -> void:
+	_on_cinematic_step(step_idx)
+	if idx + 1 < shots.size():
+		_play_shot_chain(shots, idx + 1)
+
+
 func _play_shot_chain(shots: Array, idx: int) -> void:
 	if idx >= shots.size() or not active:
 		return
 	var s: Dictionary = shots[idx].duplicate()
 	var step_idx := int(s.get("step", idx))
-	s["on_done"] = func():
-		_on_cinematic_step(step_idx)
-		if idx + 1 < shots.size():
-			_play_shot_chain(shots, idx + 1)
+	s["on_done"] = _shot_done.bind(shots, idx, step_idx)
 	if cinematic and cinematic.has_method("play_shot"):
 		cinematic.play_shot(s)
 	else:
