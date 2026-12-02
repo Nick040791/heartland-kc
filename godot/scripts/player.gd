@@ -1460,21 +1460,27 @@ func exit_vehicle() -> void:
 	if active_vehicle == null:
 		return
 	var v := active_vehicle
-	var exit_pos: Vector3 = (v as Node3D).global_position + (v as Node3D).global_transform.basis.x * 2.6 + Vector3(0, 0.6, 0)
+	var exit_distance := 2.6
+	if v.has_method("_bounds_for_kind"):
+		var bounds: Vector3 = v._bounds_for_kind()
+		exit_distance = maxf(exit_distance, bounds.x * 0.5 + 1.5)
+	var exit_pos: Vector3 = (v as Node3D).global_position + (v as Node3D).global_transform.basis.x.normalized() * exit_distance + Vector3(0, 0.6, 0)
 	var exit_yaw := (v as Node3D).rotation.y
 	if v.has_method("on_driver_exited"):
 		v.on_driver_exited()
 	active_vehicle = null
-	_set_rig_hitboxes_enabled(true)
-	if col_shape:
-		col_shape.disabled = false
 	global_position = exit_pos
+	_set_rig_hitboxes_enabled(true)
 	_yaw = exit_yaw
 	_prev_yaw = _yaw
 	rotation.y = _yaw
 	_pitch = 0.0
 	velocity = Vector3.ZERO
 	camera.current = true
+	# Let the physics server receive the teleported transform before restoring the collider.
+	await get_tree().physics_frame
+	if col_shape and active_vehicle == null:
+		col_shape.disabled = false
 
 
 func take_damage(amount: float, point: Vector3 = Vector3.ZERO, _zone: String = "torso", source = null) -> bool:

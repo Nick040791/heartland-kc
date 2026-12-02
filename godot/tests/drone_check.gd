@@ -115,7 +115,7 @@ func _init() -> void:
 	player.set_special_weapon("rpg")
 	assert(player.load_loadout() and player.current_weapon_spec()["id"] == "drone")
 	player.unlock_rpg()
-	assert(player.current_weapon_spec()["kind"] == "rocket", "campaign RPG pickup must replace drone")
+	assert(player.current_weapon_spec()["kind"] == "rocket", "RPG special slot must replace the drone")
 	if had_loadout:
 		var restore := FileAccess.open(loadout_path, FileAccess.WRITE)
 		restore.store_string(original)

@@ -12,6 +12,10 @@ func _init() -> void:
 	assert(rig.character_model != null, "Imported character model must load")
 	var skeleton: Skeleton3D = rig.character_model.skeleton
 	assert(skeleton != null and skeleton.get_bone_count() > 0)
+	var meshes := rig.character_model.find_children("*", "MeshInstance3D", true, false)
+	assert(meshes.size() == 1)
+	var bounds: AABB = (meshes[0] as MeshInstance3D).custom_aabb
+	assert(bounds.size.x >= 200.0 and bounds.size.y >= 200.0 and bounds.size.z >= 200.0, "Skinned mesh needs bounds in the armature's centimetre scale")
 	assert(not (rig.right_hand as MeshInstance3D).visible, "Procedural body must be hidden")
 	assert(rig.weapon_models[Rig.SLOT_RIFLE].visible, "Held equipment must remain visible")
 
@@ -30,7 +34,7 @@ func _init() -> void:
 			assert(hand.distance_to((pair[1] as Node3D).global_position) < 0.04, "Imported hands must follow the procedural weapon grips")
 		var shoulder_amount: float = rig.aim_blend * (1.0 - rig.prone_blend)
 		var grips := [
-			["LeftHand", Vector3(shoulder_amount * 0.05, -0.04, -0.30)],
+			["LeftHand", Vector3(shoulder_amount * 0.05, -0.04, -0.20)],
 			["RightHand", Vector3(-shoulder_amount * 0.06, -0.05, -0.02)],
 		]
 		for grip in grips:

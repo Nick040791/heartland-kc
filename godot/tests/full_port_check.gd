@@ -18,7 +18,6 @@ func _init() -> void:
 		await physics_frame
 
 	var player = main.get_node("Player")
-	var campaign = main.get_node("Campaign")
 	var world_mgr = main.get_node("WorldManager")
 	var npc_mgr = main.get_node("NPCs")
 	var veh_mgr = main.get_node("Vehicles")
@@ -91,16 +90,6 @@ func _init() -> void:
 	print("FULL_CHECK vehicles=7/7 OK")
 
 	# 5. Verify Campaign Act I scenes 0->1->2->3 and checkpoint rewind
-	main.start_campaign()
-	await physics_frame
-	for s_idx in [0, 1, 2, 3]:
-		campaign.go_to_scene(s_idx)
-		await process_frame
-		assert(campaign.scene_index == s_idx, "Expected scene %d" % s_idx)
-	campaign.on_player_died()
-	await process_frame
-	assert(player.health == 100.0, "Checkpoint rewind should restore health")
-	print("FULL_CHECK campaign_scenes_and_rewind=OK")
 
 	# 6. Verify Free-Roam & Conquest modes initialize cleanly
 	main.start_freeroam()

@@ -32,7 +32,7 @@ func _init() -> void:
 		assert(r.weapon_anchor.visible, "weapon_anchor should be visible when armed")
 		assert(r.weapon_models[slot].visible, "slot %d should be visible" % slot)
 		var right_grip_world: Vector3 = r.weapon_anchor.to_global(Vector3(0.0, -0.05, -0.02))
-		var left_grip_world: Vector3 = r.weapon_anchor.to_global(Vector3(0.0, -0.04, -0.06 if slot == 0 else -0.30))
+		var left_grip_world: Vector3 = r.weapon_anchor.to_global(Vector3(0.0, -0.04, -0.04 if slot == 0 else -0.20))
 		var r_err: float = r.right_hand.global_position.distance_to(right_grip_world)
 		var l_err: float = r.left_hand.global_position.distance_to(left_grip_world)
 		print("RIG slot=", slot, " right_hand_err=", snappedf(r_err, 0.001), " left_hand_err=", snappedf(l_err, 0.001))

@@ -35,6 +35,9 @@ func setup(rig: Node3D) -> bool:
 		push_error("Character model must contain exactly one skeleton: " + MODEL_PATH)
 		return false
 	skeleton = skeletons[0] as Skeleton3D
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		# The imported mesh is skinned in centimetres under a 0.01-scale armature.
+		(node as MeshInstance3D).custom_aabb = AABB(Vector3(-150, -40, -150), Vector3(300, 260, 300))
 	for bone_name in REQUIRED_BONES:
 		var index := skeleton.find_bone(bone_name)
 		if index < 0:

@@ -12,7 +12,9 @@ func _init() -> void:
 	var editor = load("res://scenes/map_editor.tscn").instantiate()
 	root.add_child(editor)
 	await process_frame
-	editor.place_object("wall", Vector3(12.4, 0, -410.4))
+	# The editor ships arena-scale base maps only (no downtown KC / GTB).
+	assert(not editor.Loader.BASE_MAPS.has("kc_downtown") and not editor.Loader.BASE_MAPS.has("gtb"))
+	editor.place_object("wall", Vector3(12.4, 0, -38.4))
 	assert(editor.objects.size() == 1)
 	assert(editor.object_root.get_child(0).has_node("Selection"))
 	var move := InputEventKey.new()
@@ -53,7 +55,7 @@ func _init() -> void:
 	var ray := PhysicsRayQueryParameters3D.create(p + Vector3(0, 3, 0), p + Vector3(0, -1, 0), 1)
 	var hit: Dictionary = other.get_world_3d().direct_space_state.intersect_ray(ray)
 	assert(hit.get("collider") == loaded_body, "Loaded collision must stop physics rays")
-	editor.place_object("spawn", Vector3(20, 0, -420))
+	editor.place_object("spawn", Vector3(20, 0, -48))
 	assert(editor.save_current())
 	root.set_meta("heartland_launch", "play_custom")
 	root.set_meta("heartland_map", test_name)
@@ -66,11 +68,13 @@ func _init() -> void:
 	for i in range(8):
 		await physics_frame
 	assert(main.modes.mode == "freeroam")
+	assert(String(main.world.name).contains("ArenaWorld"), "custom map must load on its arena base")
 	assert(main.world.has_node("CustomMap/Wall/CollisionBody"))
-	assert(absf(main.player.global_position.x - 20.0) < 1.0 and absf(main.player.global_position.z + 420.0) < 1.0)
+	assert(absf(main.player.global_position.x - 20.0) < 1.0 and absf(main.player.global_position.z + 48.0) < 1.0)
 	# A connected client must populate the host payload, not a same-name local file.
 	var client_map: Dictionary = map_data.duplicate(true)
 	client_map["objects"][0]["type"] = "crate"
+	client_map["base_map"] = String(map_data.get("base_map", "north_sea"))
 	main.mp_manager.is_active = true
 	main.mp_manager.is_host = false
 	main.mp_manager.received_custom_map_id = "custom:" + test_name
@@ -89,8 +93,8 @@ func _init() -> void:
 	root.add_child(main)
 	await process_frame
 	assert(main.menu_ui.visible and main.menu_ui.active_tab == "multiplayer")
-	assert(not main.campaign.active)
-	print("CHECK multiplayer tab opens without starting campaign")
+	assert(main.menu_ui.active_tab == "multiplayer")
+	print("CHECK multiplayer tab opens")
 	main.queue_free()
 	await process_frame
 	quit(0)

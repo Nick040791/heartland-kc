@@ -53,8 +53,20 @@ func _init() -> void:
 	await physics_frame
 	for slot in CharacterRig.GLB_SPECS.keys():
 		var node: Node3D = r.weapon_models[slot]
-		if node.find_child("GLB_*", false, false) == null:
+		var glb := node.find_child("GLB_*", false, false) as Node3D
+		if glb == null:
 			_fail("rig slot %d has no GLB" % slot)
+			return
+		var size: Vector3 = glb.get_meta("glb_size")
+		var min_length := 0.17 if slot == CharacterRig.SLOT_PISTOL else 0.5
+		var max_length := 0.30 if slot == CharacterRig.SLOT_PISTOL else 1.2
+		if size.z < min_length or size.z > max_length:
+			_fail("rig slot %d unrealistic weapon length %.2f" % [slot, size.z])
+			return
+		r.set_weapon(slot, true)
+		var front: float = CharacterRig.GLB_SPECS[slot][1]
+		if absf(r.muzzle.position.z - front) > 0.001:
+			_fail("rig slot %d muzzle does not match model" % slot)
 			return
 	for slot in [CharacterRig.SLOT_PISTOL, CharacterRig.SLOT_RIFLE, CharacterRig.SLOT_AK]:
 		r.set_weapon(slot, true)
@@ -83,6 +95,64 @@ func _init() -> void:
 			if not e.has("flash") or not e.has("muzzle"):
 				_fail("viewmodel entry lost muzzle/flash")
 				return
+	var arms: Node3D = vm.character_arms
+	if arms == null:
+		_fail("viewmodel character arms did not load")
+		return
+	var arm_meshes := arms.find_children("*", "MeshInstance3D", true, false)
+	if arm_meshes.size() != 1:
+		_fail("viewmodel must contain a single skinned arm mesh")
+		return
+	var arm_instance := arm_meshes[0] as MeshInstance3D
+	var arrays := arm_instance.mesh.surface_get_arrays(0)
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var source_meshes := r.character_model.find_children("*", "MeshInstance3D", true, false)
+	var source_arrays := (source_meshes[0] as MeshInstance3D).mesh.surface_get_arrays(0)
+	if indices.is_empty() or indices.size() >= (source_arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size():
+		_fail("viewmodel arm mesh was not filtered")
+		return
+	for vertex in indices:
+		var weight_sum := 0.0
+		for i in range(4):
+			var j := vertex * 4 + i
+			if weights[j] > 0.0 and String(arm_instance.skin.get_bind_name(bones[j])) not in arms.ARM_BONES:
+				_fail("arm mesh retains non-arm weights")
+				return
+			weight_sum += weights[j]
+		if absf(weight_sum - 1.0) > 0.001:
+			_fail("arm mesh weights are not normalized")
+			return
+	for mode in [false, true]:
+		vm.set_mode(mode)
+		for slot in [0, 1, 4]:
+			vm.set_weapon(slot)
+			for state in [{"show": true}, {"show": true, "ads_blend": 1.0}, {"show": true, "reloading": true, "reload_progress": 0.5}, {"show": true, "sprinting": true}]:
+				vm.update_viewmodel(1.0 / 60.0, state)
+				var entry: Dictionary = vm.get_active_entry()
+				if arms.get_parent() != entry["root"] or not arms.is_visible_in_tree():
+					_fail("arms did not follow active weapon")
+					return
+				var skeleton: Skeleton3D = arms.skeleton
+				skeleton.force_update_all_bone_transforms()
+				var left_hand := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("LeftHand")).origin)
+				var support: Node3D = entry["support_hand"]
+				if left_hand.distance_to(support.global_position) > 0.001:
+					_fail("support hand did not follow weapon animation")
+					return
+	vm.update_viewmodel(1.0 / 60.0, {"show": true, "knife_drawn": true, "melee_swing": 0.5})
+	if arms.get_parent() != vm.knife_model or not arms.is_visible_in_tree() or not vm.knife_model.visible:
+		_fail("knife must use visible character arms")
+		return
+	vm.update_viewmodel(1.0 / 60.0, {"show": true})
+	if arms.get_parent() != vm.get_active_entry()["root"] or vm.knife_model.visible:
+		_fail("arms did not return to weapon after melee")
+		return
+	vm.update_viewmodel(1.0 / 60.0, {"show": false})
+	if arms.is_visible_in_tree():
+		_fail("arms remain visible with viewmodel hidden")
+		return
 	print("WEAPON_GLB viewmodel=OK")
 	print("WEAPON_GLB PASS")
 	quit(0)

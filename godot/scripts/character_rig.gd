@@ -40,27 +40,27 @@ const WeaponModelLoader = preload("res://scripts/weapon_model_loader.gd")
 
 # slot -> [weapon GLB key, muzzle z, rear z, top y] in the weapon frame (grip at origin, barrel -Z).
 const GLB_SPECS := {
-	0: ["pistol", -0.312, 0.037, 0.094],
-	1: ["m4a1", -0.938, 0.375, 0.112],
-	2: ["shotgun", -0.975, 0.375, 0.088],
-	3: ["sniper", -1.163, 0.375, 0.088],
-	4: ["rpg", -0.950, 0.150, 0.100],
-	5: ["smg", -0.613, 0.225, 0.100],
-	6: ["m249", -1.125, 0.375, 0.112],
-	7: ["mk14", -1.075, 0.375, 0.088],
-	8: ["ak47", -1.013, 0.375, 0.112],
+	0: ["pistol", -0.203, 0.024, 0.061],
+	1: ["m4a1", -0.610, 0.244, 0.073],
+	2: ["shotgun", -0.634, 0.244, 0.057],
+	3: ["sniper", -0.756, 0.244, 0.057],
+	4: ["rpg", -0.760, 0.120, 0.080],
+	5: ["smg", -0.398, 0.146, 0.065],
+	6: ["m249", -0.731, 0.244, 0.073],
+	7: ["mk14", -0.699, 0.244, 0.057],
+	8: ["ak47", -0.658, 0.244, 0.073],
 }
 
 const MUZZLE_OFFSETS := {
-	SLOT_PISTOL: -0.31,
-	SLOT_RIFLE: -0.94,
-	SLOT_SHOTGUN: -0.98,
-	SLOT_SNIPER: -1.16,
-	SLOT_RPG: -0.95,
-	SLOT_SMG: -0.61,
-	SLOT_LMG: -1.12,
-	SLOT_DMR: -1.07,
-	SLOT_AK: -1.01,
+	SLOT_PISTOL: -0.203,
+	SLOT_RIFLE: -0.610,
+	SLOT_SHOTGUN: -0.634,
+	SLOT_SNIPER: -0.756,
+	SLOT_RPG: -0.760,
+	SLOT_SMG: -0.398,
+	SLOT_LMG: -0.731,
+	SLOT_DMR: -0.699,
+	SLOT_AK: -0.658,
 }
 
 # --- skeleton roots -----------------------------------------------------------
@@ -692,15 +692,15 @@ func _build_weapons(m: Dictionary, cfg: Dictionary) -> void:
 		var muz := float(MUZZLE_OFFSETS.get(i, -0.7))
 		var att_dict := {}
 		if i != SLOT_RPG and i != SLOT_DRONE:
-			var sup := _barrel(w, 0.026, 0.19, m["dark"], Vector3(0, 0.025, muz - 0.08))
-			var brk := _box(w, Vector3(0.044, 0.044, 0.08), m["steel"], Vector3(0, 0.025, muz - 0.03))
-			var hvb := _barrel(w, 0.021, 0.22, m["steel"], Vector3(0, 0.025, muz + 0.09))
-			var scp := _barrel(w, 0.03, 0.15, m["dark"], Vector3(0, 0.12, -0.12))
-			var fg := _box(w, Vector3(0.04, 0.12, 0.05), m["dark"], Vector3(0, -0.08, -0.39))
-			var ang := _box(w, Vector3(0.042, 0.05, 0.11), m["dark"], Vector3(0, -0.055, -0.38))
+			var sup := _barrel(w, 0.017, 0.12, m["dark"], Vector3(0, 0.025, muz - 0.05))
+			var brk := _box(w, Vector3(0.029, 0.029, 0.052), m["steel"], Vector3(0, 0.025, muz - 0.02))
+			var hvb := _barrel(w, 0.014, 0.14, m["steel"], Vector3(0, 0.025, muz + 0.06))
+			var scp := _barrel(w, 0.02, 0.10, m["dark"], Vector3(0, 0.078, -0.078))
+			var fg := _box(w, Vector3(0.026, 0.078, 0.033), m["dark"], Vector3(0, -0.052, -0.254))
+			var ang := _box(w, Vector3(0.027, 0.033, 0.072), m["dark"], Vector3(0, -0.036, -0.247))
 			ang.rotation.x = 0.45
-			var las := _box(w, Vector3(0.035, 0.032, 0.08), m["dark"], Vector3(0.045, 0.025, -0.34))
-			var ext := _box(w, Vector3(0.04, 0.10, 0.06), m["dark"], Vector3(0, -0.18, -0.02 if i == SLOT_PISTOL else -0.18))
+			var las := _box(w, Vector3(0.023, 0.021, 0.052), m["dark"], Vector3(0.029, 0.025, -0.221))
+			var ext := _box(w, Vector3(0.026, 0.065, 0.039), m["dark"], Vector3(0, -0.117, -0.013 if i == SLOT_PISTOL else -0.117))
 			att_dict = {
 				"silencer": sup, "muzzle_brake": brk, "heavy_barrel": hvb,
 				"scope": scp, "grip": fg, "angled_grip": ang, "laser": las, "extmag": ext,
@@ -719,6 +719,10 @@ func _apply_glb_model(w: Node3D, slot: int) -> void:
 	var s: Array = GLB_SPECS[slot]
 	var glb := WeaponModelLoader.build(String(s[0]), float(s[1]), float(s[2]), float(s[3]))
 	if glb == null:
+		for c in w.get_children():
+			if c is MeshInstance3D:
+				(c as MeshInstance3D).position *= 0.8 if slot == SLOT_RPG else 0.65
+				(c as MeshInstance3D).scale *= 0.8 if slot == SLOT_RPG else 0.65
 		return
 	for c in w.get_children():
 		if c is MeshInstance3D:
@@ -874,11 +878,11 @@ func set_weapon(index: int, drawn: bool = true) -> void:
 			if i == SLOT_PISTOL:
 				target = Vector3(0.20, 0.06, 0.02)
 			elif i == SLOT_RPG or i == SLOT_DRONE:
-				target = Vector3(0.13, 0.33, 0.31)
+				target = Vector3(0.13, 0.18 if i == SLOT_RPG else 0.33, 0.23 if i == SLOT_RPG else 0.31)
 			else:
 				target = Vector3(-0.09, 0.42, 0.27)
 		w.position = target
-		w.rotation = Vector3(PI * 0.5, 0.0, (0.32 if i == SLOT_RPG else (-0.15 if i != SLOT_PISTOL else 0.0))) if holstered else Vector3.ZERO
+		w.rotation = Vector3(-PI * 0.5 if i == SLOT_PISTOL else PI * 0.5, 0.0, (0.32 if i == SLOT_RPG else (-0.15 if i != SLOT_PISTOL else 0.0))) if holstered else Vector3.ZERO
 		w.scale = Vector3.ONE
 		if changed and was_visible and w.visible and parent.is_inside_tree():
 			var start := parent.to_local(old_global)
@@ -1206,7 +1210,7 @@ func set_pose(pose: Dictionary) -> void:
 
 func _solve_arms_to_weapon(is_long_gun: bool, reloading: bool, reload_wave: float, aim_shoulder: float = 0.0) -> void:
 	var right_grip := Vector3(0.0, -0.05, -0.02)
-	var support_grip := Vector3(0.0, -0.04, -0.30 if is_long_gun else -0.06)
+	var support_grip := Vector3(0.0, -0.04, -0.20 if is_long_gun else -0.04)
 	# Aim stance: the trigger hand hugs the stock side; the support hand drives
 	# the foregrip from the opposite side, elbows dropped like a shouldered rifle.
 	if aim_shoulder != 0.0 and not reloading:

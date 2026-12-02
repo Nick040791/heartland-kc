@@ -1,5 +1,11 @@
 # Game Design Document (GDD) - Living Feature Tracker
 
+> **Removed:** the downtown-Kansas-City world (`kc_downtown`), the `gtb` Urban Grid
+> map and the Act I campaign are no longer part of the game. They were too heavy to
+> load and have been deleted along with the legacy browser build. The playable map
+> set is `heartland` plus the six Arena theatres; `north_sea` is the default map.
+> Sections below that describe those features are retained as design history.
+
 **Status:** Active Draft
 **Current Product:** Heartland KC / polyGONE
 **Primary Project:** Godot 4
@@ -193,6 +199,8 @@ Implemented browser weapon families include pistols, assault rifles, carbines/SM
 
 **Godot partial:** vehicles have first-person low-poly interiors and type-specific HUDs in both views. Ground gear/RPM are estimates, aircraft altitude is world Y, helicopter LIFT is signed collective input (not simulated throttle), and tank ammunition is unlimited with fixed sight zoom. Aircraft and vehicle combat remain arcade/partial. Rotor shadows are disabled and the cockpit camera excludes its solid exterior; a synthetic stationary Forward+ rotor-frame check passed, but the reported strobe has not been reproduced during real flight.
 
+Player vehicle exits move clear before restoring collision on the next physics frame; the side offset accounts for wider vehicles. Exit positions are not checked for surrounding obstructions, and exiting airborne can cause a fall.
+
 Offline NPCs can board same-team vehicles as invisible passengers and military AI with distant assigned objectives can drive eligible ground vehicles directly toward them. Drivers leave on arrival or after getting stuck; there is no pathfinding, seated animation, passenger firing or seat selection. AI boarding is disabled in network matches, and vehicles/seats/damage are not network authoritative. Player/NPC bodies persist until manager/mode cleanup; they are static, not ragdolls, and may accumulate in long sessions. Managed wrecks persist until cleanup or FIFO eviction above 12. KC buildings have partial local explosion damage; distance streaming can hide building chunks. See `godot/README.md` for capacity, ejection and test limitations.
 
 The native port exposes drivable vehicle classes and Battlefield/arena vehicle setup. Ground vehicles include tactical cars/trucks and armored vehicles; aircraft and helicopter systems are represented across vehicle, camera, HUD, and audio infrastructure.
@@ -229,7 +237,7 @@ The status pill (`player.get_stance_pill()`) reflects the current stance and cam
 
 ## 8. Character and Attachment System
 
-**Godot character model (partial):** The player, NPCs, remote peers and bodies share `godot/assets/chars/Nicholas_Beighley.glb`. Its skeleton follows the existing procedural poses and IK, not the GLB's walking/running clips. The first-person viewmodel is unchanged. Character appearance options are disabled and faction/armor outfits are not shown; armor bonuses still apply. The model was pose-rendered and headlessly checked, not fully playtested. Later characters require compatible bones, proportions, rest pose and orientation or further retargeting.
+**Godot character model (partial):** The player, NPCs, remote peers and bodies share `godot/assets/chars/Nicholas_Beighley.glb`. Its skeleton follows the existing procedural poses and IK, not the GLB's walking/running clips. First-person arms use the character's skinned mesh with procedural weapon and knife poses; the GLB has no finger bones, so hands cannot close around equipment and may intersect it. Third-person weapons have been refitted and the character mesh bounds enlarged for close cameras. Character appearance options are disabled and faction/armor outfits are not shown; armor bonuses still apply. Static poses were rendered and headlessly checked, not fully playtested. Later characters require compatible bones, skin layout, proportions, rest pose and orientation or further retargeting.
 
 The broader design includes:
 

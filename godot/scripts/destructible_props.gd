@@ -4,7 +4,7 @@ extends Node3D
 ## Bunkers, arena building wall segments, and barricades register as
 ## destructible boxes with stable ids derived from their world position, so
 ## the host can broadcast hits and every client collapses the same prop.
-## Visuals are per-prop section MultiMeshes (like kc_world buildings) so a
+## Visuals are per-prop meshes that swap for a rubble mound so a
 ## damaged prop swaps its whole mesh for a low rubble mound and drops its
 ## collider. Blasts affect every registered prop within the radius.
 
@@ -42,8 +42,8 @@ func setup() -> void:
 	_rubble_mat.albedo_color = Color(0.36, 0.35, 0.32, 1.0)
 
 
-## Register a destructible box. Returns its stable prop id.
-func add_prop(size: Vector3, pos: Vector3, rot_y: float, color: Color, hp: float = 260.0) -> int:
+## Register a destructible box. Returns its stable prop id (or `id` when given).
+func add_prop(size: Vector3, pos: Vector3, rot_y: float, color: Color, hp: float = 260.0, id: int = 0) -> int:
 	var mi := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = size
@@ -62,7 +62,8 @@ func add_prop(size: Vector3, pos: Vector3, rot_y: float, color: Color, hp: float
 	col.position = pos
 	col.rotation.y = rot_y
 	_prop_body.add_child(col)
-	var id := prop_id_for(pos, rot_y)
+	if id == 0:
+		id = prop_id_for(pos, rot_y)
 	var rec := {
 		"id": id, "size": size, "pos": pos, "rot_y": rot_y,
 		"mesh": mi, "mat": mat, "shape": col, "hp": hp, "alive": true,
@@ -139,7 +140,8 @@ func _collapse(rec: Dictionary, at: Vector3) -> void:
 	# Low rubble mound where the prop stood.
 	var rubble := MeshInstance3D.new()
 	var rb := BoxMesh.new()
-	rb.size = Vector3((rec["size"] as Vector3).x * 0.8, 0.35, (rec["size"] as Vector3).z * 0.8)
+	var rsize: Vector3 = rec["size"] as Vector3
+	rb.size = Vector3(maxf(rsize.x * 0.8, 0.4), 0.35, maxf(rsize.z * 0.8, 0.4))
 	rubble.mesh = rb
 	rubble.material_override = _rubble_mat
 	rubble.position = (rec["pos"] as Vector3) + Vector3(0, 0.17, 0)
@@ -200,3 +202,40 @@ func apply_prop_damage_state(state: Dictionary) -> void:
 					var mi: MeshInstance3D = rec["mesh"]
 					var f := clampf(float(val) / 260.0, 0.55, 1.0)
 					mi.scale = Vector3(f, f, f)
+
+
+## Register a destructible using any Mesh (GLB, ArrayMesh, …). Used by custom
+## maps for authored destructible meshes; collision is a convex hull of the
+## mesh (convex-only, so hollow meshes get a filled hull).
+func add_mesh_prop(mesh: Mesh, xf: Transform3D, mat: Material, hp: float = 260.0, id: int = 0) -> int:
+	if mesh == null:
+		return 0
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	# Always supply a material: a material-less mesh spams "!material" errors.
+	mi.material_override = mat
+	mi.transform = xf
+	chunk_root.add_child(mi)
+
+	var col := CollisionShape3D.new()
+	var sh: Shape3D = null
+	if mesh.has_method("create_convex_shape"):
+		sh = mesh.create_convex_shape(true, true)
+	if sh == null:
+		var bs := BoxShape3D.new()
+		bs.size = mesh.get_aabb().size
+		sh = bs
+	col.shape = sh
+	col.transform = xf
+	_prop_body.add_child(col)
+
+	if id == 0:
+		id = prop_id_for(xf.origin, xf.basis.get_euler().y)
+	var rec := {
+		"id": id, "size": mesh.get_aabb().size, "pos": xf.origin,
+		"rot_y": xf.basis.get_euler().y, "mesh": mi, "mat": mat,
+		"shape": col, "hp": hp, "alive": true,
+	}
+	col.set_meta("prop_record", rec)
+	_props.append(rec)
+	return id

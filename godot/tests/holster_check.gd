@@ -8,6 +8,7 @@ func _init() -> void:
 	await physics_frame
 	assert(r.weapon_models[Rig.SLOT_RIFLE].get_parent() == r.weapon_anchor and r.weapon_models[Rig.SLOT_RIFLE].visible)
 	assert(r.weapon_models[Rig.SLOT_PISTOL].get_parent() == r.chest and r.weapon_models[Rig.SLOT_PISTOL].visible)
+	assert(((r.weapon_models[Rig.SLOT_PISTOL] as Node3D).transform.basis * Vector3.FORWARD).dot(Vector3.DOWN) > 0.9, "Holstered pistol must point down")
 	r.set_weapon(Rig.SLOT_PISTOL, true)
 	assert(r.weapon_models[Rig.SLOT_PISTOL].get_parent() == r.weapon_anchor)
 	assert(r.weapon_models[Rig.SLOT_RIFLE].get_parent() == r.chest and r.weapon_models[Rig.SLOT_RIFLE].visible)

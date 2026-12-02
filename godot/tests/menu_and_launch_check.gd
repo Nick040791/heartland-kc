@@ -34,43 +34,25 @@ func _init() -> void:
 		await physics_frame
 
 	var player = main.get_node("Player")
-	var campaign = main.get_node("Campaign")
 	var modes = main.get_node("Modes")
 	var menu = main.get_node("MenuUI")
 	var npc_mgr = main.get_node("NPCs")
 	var veh_mgr = main.get_node("Vehicles")
 
-	campaign.clear_save()
 	player.clear_profile()
 
-	# 1. Verify Tabbed Menu structure & Campaign + Continue + Free-Roam launches
+	# 1. Verify tabbed menu structure and the freeroam deployment launch.
 	menu.open_menu("campaign")
 	assert(menu.visible and menu.tab_containers.size() == 4, "Menu must open with 4 tabs")
-	assert(menu.buttons["continue_campaign"].disabled, "Continue button disabled before any save exists")
-
-	# Start Campaign via button, advance to scene 1 so user:// save writes scene_index=1
-	menu.buttons["new_campaign"].pressed.emit()
-	await process_frame
-	assert(not menu.visible and campaign.active and modes.mode == "campaign", "New Campaign button must close menu & start Act I")
-	campaign.go_to_scene(1)
-	assert(campaign.has_saved_progress(), "Scene transition checkpoint must persist campaign progress")
-
-	# Re-open menu -> Continue button now enabled; switch to Freeroam then back to Continue
-	menu.open_menu("campaign")
-	assert(not menu.buttons["continue_campaign"].disabled, "Continue button must enable when campaign save exists")
+	assert(not menu.buttons.has("continue_campaign"), "campaign UI must be gone")
 	menu.buttons["freeroam"].pressed.emit()
 	await process_frame
 	assert(modes.mode == "freeroam", "Free-Roam button must launch freeroam mode")
-
-	menu.open_menu("campaign")
-	menu.buttons["continue_campaign"].pressed.emit()
-	await process_frame
-	assert(modes.mode == "campaign" and campaign.active and campaign.scene_index == 1, "Continue Campaign must resume saved scene 1")
-	print("MENU_CHECK campaign_continue_freeroam=OK scene=%d" % campaign.scene_index)
+	print("MENU_CHECK freeroam=OK map=%s" % modes.map_id)
 
 	# 2. Launch each of the 4 Multiplayer modes across maps via Multiplayer tab buttons
 	for pair in [
-		["mode_conquest", "map_gtb", "conquest", "gtb"],
+		["mode_conquest", "map_north_sea", "conquest", "north_sea"],
 		["mode_tdm", "map_quarry", "tdm", "quarry"],
 		["mode_ctf", "map_heartland", "ctf", "heartland"],
 		["mode_base_defense", "map_guam", "base_defense", "guam"],
@@ -145,7 +127,6 @@ func _init() -> void:
 	print("MENU_CHECK vehicle_armor_tracks_repair=OK")
 
 	# 7. ENet Full State Sync (health, third_person, in_vehicle)
-	campaign.clear_save()
 	player.clear_profile()
 	main.queue_free()
 	await process_frame

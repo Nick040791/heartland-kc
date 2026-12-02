@@ -1,7 +1,6 @@
 extends SceneTree
-## Headless smoke check: load the main scene, confirm the world and campaign
-## came up, then quit. Run with:
-##   godot --headless --path godot --script /tmp/shot_godot.gd
+## Headless smoke check: boot the main scene on the default arena map and
+## confirm the world, player and mode came up.
 
 func _init() -> void:
 	var packed: PackedScene = load("res://scenes/main.tscn")
@@ -11,15 +10,18 @@ func _init() -> void:
 		return
 	var main = packed.instantiate()
 	root.add_child(main)
-	await process_frame
-	await process_frame
-	var world = main.get_node("KCWorld")
-	var campaign = main.get_node("Campaign")
+	for i in range(4):
+		await physics_frame
+	var world_manager = main.get_node("WorldManager")
 	var player = main.get_node("Player")
-	print("CHECK buildings=", world.buildings.size())
-	print("CHECK landmarks=", world.landmarks.size())
-	print("CHECK campaign_active=", campaign.active)
+	assert(world_manager.active_world != null, "a map must be active at boot")
+	print("CHECK map=", world_manager.active_map_id)
+	print("CHECK world=", world_manager.active_world.name)
+	print("CHECK landmarks=", world_manager.active_world.landmarks.size())
+	print("CHECK mode=", main.modes.mode)
 	print("CHECK player_armed=", player.armed)
-	print("CHECK terrain_h=", world.get_terrain_height(0, -400))
+	print("CHECK terrain_h=", world_manager.get_terrain_height(0, 0))
 	print("CHECK player_pos=", player.global_position)
+	assert(main.modes.mode == "freeroam", "boot must land in freeroam")
+	assert(String(world_manager.active_world.name).contains("ArenaWorld"), "default map must be an arena")
 	quit(0)

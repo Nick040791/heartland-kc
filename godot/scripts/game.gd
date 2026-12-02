@@ -13,15 +13,14 @@ const JoypadMapper = preload("res://scripts/joypad_mapper.gd")
 const CustomMapLoader = preload("res://scripts/custom_map_loader.gd")
 ## Entry point for the Godot 4 port of HEARTLAND 26.
 ##
-## Bootstraps KCWorld, WorldManager, Player (1P Viewmodel + 3P IK Rig),
+## Bootstraps WorldManager, Player (1P Viewmodel + 3P IK Rig),
 ## NPCManager, VehicleManager, ProjectileManager, DayNightWeather,
-## CinematicCamera, Campaign Act I, ModesManager, MultiplayerManager,
-## HUD, MenuUI, and AudioManager.
+## CinematicCamera, ModesManager, MultiplayerManager, HUD, MenuUI and
+## AudioManager. Downtown KC and the campaign were removed.
 
 var world: Node3D
 var world_manager: WorldManager
 var player: CharacterBody3D
-var campaign: Node
 var modes: ModesManager
 var mp_manager: MultiplayerManager
 var npc_manager: NPCManager
@@ -38,18 +37,15 @@ var active_custom_map_data: Dictionary = {}
 
 
 func _ready() -> void:
-	world = $KCWorld
 	player = $Player
-	campaign = $Campaign
 	hud = $HUD
 	audio = $AudioManager
-
-	world.build()
 
 	world_manager = WorldManager.new()
 	world_manager.name = "WorldManager"
 	add_child(world_manager)
-	world_manager.register_kc_world(world)
+	# Boot straight into the default arena map (small and fast to load).
+	world = world_manager.switch_map(world_manager.active_map_id)
 
 	projectiles = ProjectileManager.new()
 	projectiles.name = "Projectiles"
@@ -92,7 +88,6 @@ func _ready() -> void:
 	# Wire cross-system references.
 	projectiles.audio = audio
 	projectiles.world_manager = world_manager
-	projectiles.campaign = campaign
 	projectiles.modes_manager = modes
 	projectiles.multiplayer_manager = mp_manager
 
@@ -112,21 +107,10 @@ func _ready() -> void:
 
 	cinematic.player = player
 
-	campaign.world = world
-	campaign.world_manager = world_manager
-	campaign.player = player
-	campaign.npc_manager = npc_manager
-	campaign.vehicle_manager = vehicle_manager
-	campaign.projectiles = projectiles
-	campaign.audio = audio
-	campaign.day_weather = day_weather
-	campaign.cinematic = cinematic
-
 	modes.world = world
 	modes.player = player
 	modes.npc_manager = npc_manager
 	modes.vehicle_manager = vehicle_manager
-	modes.campaign = campaign
 	modes.multiplayer_manager = mp_manager
 
 	mp_manager.player = player
@@ -138,13 +122,9 @@ func _ready() -> void:
 	menu_ui.player = player
 	menu_ui.day_weather = day_weather
 	menu_ui.audio = audio
-	menu_ui.campaign = campaign
 	menu_ui.joypad_mapper = joypad_mapper
 
 	# Signal wiring.
-	campaign.objective_changed.connect(hud.show_objective)
-	campaign.subtitle.connect(hud.show_subtitle)
-	campaign.banner.connect(_on_banner)
 	modes.objective_changed.connect(hud.show_objective)
 	modes.banner.connect(_on_banner)
 	modes.bf_hud_updated.connect(hud.update_bf_bar)
@@ -153,8 +133,6 @@ func _ready() -> void:
 	player.hit_confirmed.connect(hud.show_hitmarker)
 	player.damaged_from.connect(_on_player_damaged_from)
 
-	menu_ui.start_campaign_requested.connect(start_campaign)
-	menu_ui.continue_campaign_requested.connect(continue_campaign)
 	menu_ui.start_freeroam_requested.connect(start_freeroam)
 	menu_ui.start_battlefield_requested.connect(start_battlefield)
 	menu_ui.host_mp_requested.connect(_on_host_mp_requested)
@@ -184,11 +162,12 @@ func _ready() -> void:
 		if launch == "play_custom":
 			var map_name := String(get_tree().root.get_meta("heartland_map", ""))
 			get_tree().root.remove_meta("heartland_map")
-			start_freeroam()
 			var loader = load("res://scripts/custom_map_loader.gd").new()
 			var data: Dictionary = loader.load_map(map_name)
+			var base_map := String(data.get("base_map", "north_sea")) if not data.is_empty() else "north_sea"
+			start_freeroam(base_map)
 			if not data.is_empty():
-				loader.populate(world, data)
+				populate_custom_map(data)
 				var spawn: Variant = loader.player_spawn(data)
 				if spawn is Vector3:
 					player.global_position = spawn + Vector3(0, 1.2, 0)
@@ -196,28 +175,33 @@ func _ready() -> void:
 			else:
 				push_error("Custom map load failed: " + loader.error)
 			menu_ui.close_menu()
-		elif launch == "campaign" or launch == "multiplayer" or launch == "settings":
-			# A menu launch must not start Act I: doing so writes a checkpoint.
+		elif launch == "multiplayer" or launch == "settings":
 			menu_ui.from_launch = true
 			menu_ui.open_menu(launch)
 		else:
-			campaign.start_act1()
-			await get_tree().physics_frame
-			_snap_player_to_ground()
-			await get_tree().physics_frame
-			await get_tree().physics_frame
+			start_freeroam()
 			_snap_player_to_ground()
 			if DisplayServer.get_name() != "headless":
-				menu_ui.open_menu("campaign")
+				menu_ui.open_menu("multiplayer")
+
+
+## Adds the authored objects of a custom map into the active world and wires
+## destructible entries into that world's destruction root.
+func populate_custom_map(data: Dictionary) -> Node3D:
+	var loader = CustomMapLoader.new()
+	# Pass the world's destruction root so custom destructibles register with it.
+	return loader.populate(world, data, world.get("props"))
 
 
 func _clear_custom_map() -> void:
 	active_custom_map_id = ""
 	active_custom_map_data.clear()
-	var custom := world.get_node_or_null("CustomMap") if world else null
-	if custom:
-		world.remove_child(custom)
-		custom.queue_free()
+	# `world` may have been freed by a map switch since the last frame.
+	if is_instance_valid(world):
+		var custom := world.get_node_or_null("CustomMap")
+		if custom:
+			world.remove_child(custom)
+			custom.queue_free()
 
 
 func _clear_player_bodies() -> void:
@@ -225,51 +209,20 @@ func _clear_player_bodies() -> void:
 		body.queue_free()
 
 
-func start_campaign() -> void:
-	_clear_player_bodies()
-	_clear_custom_map()
-	projectiles.clear_all()
-	var w := world_manager.switch_map("kc_downtown")
-	campaign.world = w
-	player.world = w
-	modes.mode = "campaign"
-	hud.set_hardcore_mode(false)
-	hud.update_bf_bar({"visible": false})
-	vehicle_manager.spawn_from_world(w)
-	campaign.start_act1()
-	_snap_player_to_ground()
-
-
-func continue_campaign() -> void:
-	_clear_player_bodies()
-	_clear_custom_map()
-	projectiles.clear_all()
-	var w := world_manager.switch_map("kc_downtown")
-	campaign.world = w
-	player.world = w
-	modes.mode = "campaign"
-	hud.set_hardcore_mode(false)
-	hud.update_bf_bar({"visible": false})
-	vehicle_manager.spawn_from_world(w)
-	if not campaign.continue_act1():
-		push_warning("Cannot continue: no valid campaign save")
-		menu_ui.open_menu("campaign")
-		return
-	_snap_player_to_ground()
-
-
 func _on_quit_requested() -> void:
 	get_tree().quit()
 
 
-func start_freeroam() -> void:
+func start_freeroam(base_map: String = "north_sea") -> void:
 	_clear_player_bodies()
 	_clear_custom_map()
 	projectiles.clear_all()
-	var w := world_manager.switch_map("kc_downtown")
+	var w := world_manager.switch_map(base_map if base_map != "" else "north_sea")
+	world = w
 	player.world = w
 	hud.set_hardcore_mode(false)
 	modes.start_freeroam(w)
+	modes.map_id = base_map
 	player.apply_armor_loadout()
 	_snap_player_to_ground()
 
@@ -293,12 +246,15 @@ func start_battlefield(mode_id: String, map_id: String, ruleset_id: String, team
 	_clear_player_bodies()
 	projectiles.clear_all()
 	_clear_custom_map()
-	var w := world_manager.switch_map("kc_downtown" if custom_name != "" else active_map_id)
+	var custom_base := String(custom_data.get("base_map", "north_sea")) if custom_name != "" else ""
+	var w := world_manager.switch_map(custom_base if custom_name != "" else active_map_id)
 	if custom_name != "":
 		active_custom_map_id = map_id
 		active_custom_map_data = custom_data.duplicate(true)
-		var custom_loader = CustomMapLoader.new()
-		custom_loader.populate(w, custom_data)
+		world = w
+		populate_custom_map(custom_data)
+	else:
+		world = w
 	player.world = w
 	hud.set_hardcore_mode(ruleset_id == "hardcore")
 	modes.start_battlefield(mode_id, w, ruleset_id, active_map_id, team)
@@ -390,10 +346,6 @@ func _apply_cli_mp_args() -> bool:
 func _snap_player_to_ground() -> void:
 	if world_manager == null or player == null:
 		return
-	# Campaign scenes stage their own flat ground and place the player exactly.
-	# Snapping to the raw terrain here drops Cole below the street diorama.
-	if campaign and campaign.active:
-		return
 	var p: Vector3 = player.global_position
 	p.y = world_manager.get_terrain_height(p.x, p.z) + 1.2
 	player.global_position = p
@@ -401,8 +353,8 @@ func _snap_player_to_ground() -> void:
 
 
 func _place_player() -> void:
-	var spawn := Vector3(0, 0, -400)
-	if world.landmarks.has("Power & Light"):
+	var spawn := Vector3(0, 0, -40)
+	if world != null and world.get("landmarks") != null and world.landmarks.has("Power & Light"):
 		var a: Dictionary = world.landmarks["Power & Light"]
 		spawn = Vector3(float(a["x"]) + 8.0, 0.0, float(a["z"]) + 22.0)
 	spawn.y = world.get_terrain_height(spawn.x, spawn.z) + 2.0

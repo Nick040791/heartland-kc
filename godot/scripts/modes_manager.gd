@@ -1,6 +1,6 @@
 extends Node
 const WeaponsData = preload("res://scripts/weapons_data.gd")
-## Non-campaign game modes: Free-Roam Downtown KC (contracts, wanted stars,
+## Game modes: Free-Roam contracts (wanted stars,
 ## pedestrians) + Battlefield / Multiplayer Modes (Conquest, TDM, CTF,
 ## Base Defense, Electronic Warfare Jammer).
 
@@ -9,7 +9,7 @@ signal banner(title: String, sub: String)
 signal bf_hud_updated(data: Dictionary)
 signal freeroam_updated(cash: int, wanted: int)
 
-var mode := "campaign"          # "campaign", "freeroam", "conquest", "tdm", "ctf", "base_defense"
+var mode := "freeroam"          # "freeroam", "conquest", "tdm", "ctf", "base_defense"
 var map_id := "heartland"
 var ruleset_id := "core"
 var player_team := "blue"
@@ -21,7 +21,6 @@ var world: Node3D = null
 var player: CharacterBody3D = null
 var npc_manager: Node = null
 var vehicle_manager: Node = null
-var campaign: Node = null
 var multiplayer_manager: Node = null
 
 var cash := 0
@@ -87,19 +86,17 @@ func _connect_npc_signals() -> void:
 
 func start_freeroam(p_world: Node3D) -> void:
 	mode = "freeroam"
-	map_id = "kc_downtown"
+	map_id = "north_sea"
 	match_ended = false
 	winner = ""
 	world = p_world
-	if campaign:
-		campaign.stop_act()
 	_clear_mode_objects()
 	_set_conquest_zone_visibility(false)
 	wanted = 0
 	if player:
 		player.set_bf_mode(false, false)
 		var sp_arr: Array = world.spawn_points["player"] if (world and world.get("spawn_points") != null and not world.spawn_points["player"].is_empty()) else []
-		var sp: Dictionary = sp_arr[0] if not sp_arr.is_empty() else {"x": 0.0, "z": -380.0}
+		var sp: Dictionary = sp_arr[0] if not sp_arr.is_empty() else {"x": 0.0, "z": 0.0}
 		var gx := float(sp["x"])
 		var gz := float(sp["z"])
 		var gy := float(world.get_terrain_height(gx, gz)) if world else 0.0
@@ -112,7 +109,7 @@ func start_freeroam(p_world: Node3D) -> void:
 		vehicle_manager.spawn_from_world(world)
 	_start_next_contract()
 	freeroam_updated.emit(cash, wanted)
-	banner.emit("DOWNTOWN KC", "FREE ROAM // CONTRACTS LIVE")
+	banner.emit(String(map_id).to_upper().replace("_", " "), "FREE ROAM // CONTRACTS LIVE")
 
 
 func start_battlefield(p_mode: String, p_world: Node3D, p_ruleset_id: String = "core", p_map_id: String = "heartland", p_team: String = "blue") -> void:
@@ -123,12 +120,10 @@ func start_battlefield(p_mode: String, p_world: Node3D, p_ruleset_id: String = "
 	player_team = "red" if p_team == "red" else "blue"
 	match_ended = false
 	winner = ""
-	if campaign:
-		campaign.stop_act()
 	_clear_mode_objects()
 	_connect_npc_signals()
 
-	max_tickets = 150.0 if map_id == "gtb" else 200.0
+	max_tickets = 200.0
 	if world and world.get("def") != null:
 		var def_dict: Dictionary = world.get("def")
 		if def_dict.has("tickets"):
@@ -263,7 +258,7 @@ func on_player_died() -> void:
 			_place_player_bf_spawn()
 		freeroam_updated.emit(cash, wanted)
 		banner.emit("WASTED", "BACK ON THE STREET")
-	elif mode != "campaign":
+	else:
 		if mode == "conquest" and not match_ended:
 			blue_tickets = maxf(0.0, blue_tickets - 1.0)
 		elif mode == "tdm" and not match_ended:
@@ -307,15 +302,13 @@ func on_npc_killed(actor: Node) -> void:
 
 
 func _process(delta: float) -> void:
-	if mode == "campaign":
-		return
 	if mode == "freeroam":
 		_update_freeroam(delta)
 	else:
 		_update_battlefield(delta)
 
 
-# ------------------------------------------------------------ Freeroam KC ----
+# -------------------------------------------------------------- Freeroam ----
 func _start_next_contract() -> void:
 	if world == null or world.landmarks.is_empty():
 		return

@@ -1,8 +1,6 @@
 [gd_scene load_steps=11 format=3 uid="uid://gy5j2ab42bgr"]
 
-[ext_resource type="Script" path="res://scripts/kc_world.gd" id="1_world"]
 [ext_resource type="Script" path="res://scripts/player.gd" id="2_player"]
-[ext_resource type="Script" path="res://scripts/campaign.gd" id="3_campaign"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="4_hud"]
 [ext_resource type="Script" path="res://scripts/audio_manager.gd" id="5_audio"]
 [ext_resource type="Script" path="res://scripts/game.gd" id="6_game"]
@@ -38,9 +36,6 @@ transform = Transform3D(0.866025, -0.25, 0.433013, 0, 0.866025, 0.5, -0.5, -0.43
 light_energy = 1.45
 shadow_enabled = true
 
-[node name="KCWorld" type="Node3D" parent="."]
-script = ExtResource("1_world")
-
 [node name="Player" type="CharacterBody3D" parent="."]
 script = ExtResource("2_player")
 
@@ -56,9 +51,6 @@ current = true
 fov = 70.0
 near = 0.01
 far = 2500.0
-
-[node name="Campaign" type="Node" parent="."]
-script = ExtResource("3_campaign")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 script = ExtResource("4_hud")

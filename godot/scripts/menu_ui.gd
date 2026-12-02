@@ -6,8 +6,6 @@ const WeaponsData = preload("res://scripts/weapons_data.gd")
 ## opens automatically in windowed interactive launch when no CLI MP flags are used,
 ## and toggles at any time with Esc / Tab.
 
-signal start_campaign_requested
-signal continue_campaign_requested
 signal start_freeroam_requested
 signal start_battlefield_requested(mode_id: String, map_id: String, ruleset_id: String, team: String)
 signal host_mp_requested(port: int, callsign: String, team: String, mode_id: String, map_id: String, ruleset_id: String, max_players: int)
@@ -33,11 +31,10 @@ const CAMO_OPTS := ["woodland", "desert", "urban"]
 var player: Node = null
 var day_weather: Node = null
 var audio: Node = null
-var campaign: Node = null
 var joypad_mapper: Node = null
 
 var from_launch := false
-var active_tab := "campaign"
+var active_tab := "multiplayer"
 var tab_containers: Dictionary = {}
 var tab_buttons: Dictionary = {}
 var buttons: Dictionary = {}
@@ -77,7 +74,6 @@ var _ip_edit: LineEdit
 var _port_edit: LineEdit
 var _custom_map_edit: LineEdit
 var _max_players: SpinBox
-var _new_campaign_confirmation: ConfirmationDialog
 
 
 func _ready() -> void:
@@ -88,8 +84,6 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _new_campaign_confirmation and _new_campaign_confirmation.visible:
-		return
 	if event.is_action_pressed("menu_toggle") or event.is_action_pressed("pause"):
 		toggle()
 		get_viewport().set_input_as_handled()
@@ -101,7 +95,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func open_menu(tab_id: String = "campaign") -> void:
+func open_menu(tab_id: String = "multiplayer") -> void:
 	visible = true
 	(buttons["resume"] as Button).visible = not from_launch
 	(buttons["back"] as Button).visible = from_launch
@@ -154,21 +148,8 @@ func switch_tab(tab_id: String) -> void:
 
 
 func refresh_campaign_save_state() -> void:
-	if not buttons.has("continue_campaign"):
-		return
-	var cont_btn: Button = buttons["continue_campaign"]
-	if campaign and campaign.has_method("load_saved_info"):
-		var info: Dictionary = campaign.load_saved_info()
-		if info.is_empty():
-			cont_btn.disabled = true
-			if _save_info_label:
-				_save_info_label.text = "NO SAVED CAMPAIGN CHECKPOINT YET"
-		else:
-			cont_btn.disabled = false
-			if _save_info_label:
-				_save_info_label.text = "SAVED CHECKPOINT: SCENE %d · %s" % [int(info.get("scene_index", 0)) + 1, String(info.get("label", "ACT I"))]
-	else:
-		cont_btn.disabled = true
+	if _save_info_label:
+		_save_info_label.text = "DOWNTOWN KC AND THE CAMPAIGN WERE REMOVED.\nArena theatres and the Heartland riverfront remain."
 
 
 func set_network_status(txt: String) -> void:
@@ -213,7 +194,7 @@ func _build_ui() -> void:
 	var tab_row := HBoxContainer.new()
 	root_vb.add_child(tab_row)
 	for td in [
-		["campaign", "CAMPAIGN"],
+		["campaign", "DEPLOY"],
 		["multiplayer", "MULTIPLAYER"],
 		["loadout", "LOADOUT"],
 		["settings", "SETTINGS"],
@@ -222,28 +203,20 @@ func _build_ui() -> void:
 		var tb := _btn(tab_row, String(td[1]), Callable(self, "switch_tab").bind(tid))
 		tab_buttons[tid] = tb
 
-	# --------------------------------------------------------- TAB 1: CAMPAIGN
+	# ------------------------------------------------------ TAB 1: DEPLOYMENT
 	var camp_vb := VBoxContainer.new()
 	camp_vb.add_theme_constant_override("separation", 10)
 	root_vb.add_child(camp_vb)
 	tab_containers["campaign"] = camp_vb
 
 	var camp_hdr := Label.new()
-	camp_hdr.text = "ACT I: SHATTERED GRID — KANSAS CITY"
+	camp_hdr.text = "DEPLOYMENT — ARENA THEATRES"
 	camp_hdr.add_theme_font_size_override("font_size", 16)
 	camp_vb.add_child(camp_hdr)
 
 	var camp_row := HBoxContainer.new()
 	camp_vb.add_child(camp_row)
-	buttons["new_campaign"] = _btn(camp_row, "NEW ACT I CAMPAIGN", Callable(self, "_on_new_campaign"))
-	buttons["continue_campaign"] = _btn(camp_row, "CONTINUE CAMPAIGN", Callable(self, "_on_continue_campaign"))
-	buttons["freeroam"] = _btn(camp_row, "FREE-ROAM DOWNTOWN KC", Callable(self, "_on_freeroam"))
-
-	_new_campaign_confirmation = ConfirmationDialog.new()
-	_new_campaign_confirmation.title = "NEW CAMPAIGN"
-	_new_campaign_confirmation.dialog_text = "Start a new campaign and overwrite the saved checkpoint?"
-	_new_campaign_confirmation.confirmed.connect(_start_new_campaign)
-	add_child(_new_campaign_confirmation)
+	buttons["freeroam"] = _btn(camp_row, "FREE-ROAM (SMALL MAP)", Callable(self, "_on_freeroam"))
 
 	_save_info_label = Label.new()
 	_save_info_label.modulate = Color(0.75, 0.88, 0.96)
@@ -266,8 +239,8 @@ func _build_ui() -> void:
 
 	var bf_maps1 := HBoxContainer.new()
 	mp_vb.add_child(bf_maps1)
-	for mp in ["gtb", "heartland", "north_sea", "quarry"]:
-		buttons["map_%s" % mp] = _btn(bf_maps1, "GTB URBAN" if mp == "gtb" else mp.to_upper(), Callable(self, "_pick_map").bind(mp))
+	for mp in ["heartland", "north_sea", "quarry"]:
+		buttons["map_%s" % mp] = _btn(bf_maps1, mp.to_upper(), Callable(self, "_pick_map").bind(mp))
 
 	var bf_maps2 := HBoxContainer.new()
 	mp_vb.add_child(bf_maps2)
@@ -414,36 +387,16 @@ func _build_ui() -> void:
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root_vb.add_child(_status_label)
 
-	switch_tab("campaign")
+	switch_tab("campaign")  # the Deployment tab is the first tab
 
 
 # ----------------------------------------------------------- callbacks -------
-func _on_new_campaign() -> void:
-	if FileAccess.file_exists("user://heartland_campaign.json"):
-		_new_campaign_confirmation.popup_centered()
-	else:
-		_start_new_campaign()
-
-
-func _start_new_campaign() -> void:
-	close_menu()
-	start_campaign_requested.emit()
-
-
 func _back_to_launch() -> void:
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 
 func _open_editor() -> void:
 	get_tree().change_scene_to_file("res://scenes/map_editor.tscn")
-
-
-func _on_continue_campaign() -> void:
-	if not campaign or not campaign.has_saved_progress():
-		refresh_campaign_save_state()
-		return
-	close_menu()
-	continue_campaign_requested.emit()
 
 
 func _on_freeroam() -> void:

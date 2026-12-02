@@ -14,7 +14,6 @@ func _init() -> void:
 	var before: int = p.ammo[0]
 	p._fire()
 	print("PLAY ammo ", before, " -> ", p.ammo[0])
-	# Does the campaign advance?
-	var c = main.get_node("Campaign")
-	print("PLAY scene=", c.scene_index, " objective=", c.objective)
+	# Mode and map should be live.
+	print("PLAY mode=", main.modes.mode, " map=", main.world_manager.active_map_id)
 	quit(0)

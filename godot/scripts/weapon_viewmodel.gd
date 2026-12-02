@@ -3,6 +3,7 @@ const WeaponsData = preload("res://scripts/weapons_data.gd")
 const MuzzleFlashFX = preload("res://scripts/muzzle_flash_fx.gd")
 const VIEWMODEL_DEPTH_SCALE := 0.16
 const WeaponModelLoader = preload("res://scripts/weapon_model_loader.gd")
+const CharacterViewmodelArms = preload("res://scripts/character_viewmodel_arms.gd")
 
 # GLB key -> [rear z, top y] in viewmodel units (front z comes from the entry's muzzle).
 const GLB_FIT := {
@@ -12,7 +13,7 @@ const GLB_FIT := {
 const STREET_GLB := ["pistol", "m4a1", "shotgun", "sniper", "smg", "rpg"]
 const BF_GLB := ["pistol", "m4a1", "ak47", "sniper", "rpg", "smg", "shotgun", "m249", "mk14"]
 const GLB_SIZE_BOOST := 1.2
-const HAND_COLORS := [0xc08a66, 0x8c8068, 0xb98a63, 0x2b333e, 0x4b533e, 0x2f333c]
+const HAND_COLORS := [0xc08a66, 0xd6a17a, 0x8c8068, 0xb98a63, 0x2b333e, 0x2b3328, 0x2a3326, 0x4b533e, 0x2f333c]
 ## First-person weapon viewmodel controller.
 ##
 ## Port of buildPistolView/buildRifleView/buildShotgunView/buildSniperView and
@@ -24,6 +25,7 @@ var weapon_index := 0
 var street_models: Array = []   # 6 entries (Dictionary)
 var bf_models: Array = []       # 9 legacy weapon visuals (Dictionary)
 var knife_model: Node3D
+var character_arms: Node3D
 
 var _elapsed := 0.0
 var _sprint_blend := 0.0
@@ -47,6 +49,11 @@ var _optic_id := "default"
 
 func _ready() -> void:
 	name = "Viewmodel"
+	character_arms = CharacterViewmodelArms.new()
+	add_child(character_arms)
+	if not character_arms.setup():
+		character_arms.queue_free()
+		character_arms = null
 	_build_all_models()
 	set_weapon(0)
 	visible = false
@@ -313,17 +320,12 @@ func _build_all_models() -> void:
 	_build_knife_model()
 
 
-## Replaces the procedural gun body with its GLB; hands/sleeves, the optic and flash stay.
+## Replaces the procedural gun body with its GLB, keeping hands only as a fallback.
 func _swap_glb(entry: Dictionary, key: String) -> void:
 	var fit: Array = GLB_FIT[key]
 	var muz: Vector3 = entry["muzzle"]
 	var k := GLB_SIZE_BOOST
 	var glb := WeaponModelLoader.build(key, muz.z * k, float(fit[0]) * k, float(fit[1]) * k)
-	if glb == null:
-		return
-	muz.z *= k
-	entry["muzzle"] = muz
-	(entry["flash"] as Node3D).position.z = muz.z
 	var root: Node3D = entry["root"]
 	for c in root.get_children():
 		if not (c is MeshInstance3D):
@@ -334,8 +336,13 @@ func _swap_glb(entry: Dictionary, key: String) -> void:
 			for hx in HAND_COLORS:
 				if mat.albedo_color.is_equal_approx(WeaponsData.hex(hx)):
 					is_hand = true
-		if not is_hand:
+		if (glb != null and not is_hand) or (is_hand and character_arms):
 			(c as MeshInstance3D).visible = false
+	if glb == null:
+		return
+	muz.z *= k
+	entry["muzzle"] = muz
+	(entry["flash"] as Node3D).position.z = muz.z
 	root.add_child(glb)
 	if key == "rpg":
 		entry.erase("rocket")
@@ -349,9 +356,12 @@ func _build_knife_model() -> void:
 	add_child(knife_model)
 	var blade := _mat(0xb9c3c4, 0.32, 0.72)
 	var grip := _mat(0x252a2d, 0.72, 0.12)
-	_box(knife_model, 0.035, 0.025, 0.24, blade, 0.0, 0.0, -0.07)
-	_box(knife_model, 0.12, 0.035, 0.035, grip, 0.0, -0.005, 0.035)
-	_box(knife_model, 0.04, 0.035, 0.11, grip, 0.0, 0.0, 0.105)
+	var knife := Node3D.new()
+	knife.scale = Vector3.ONE * 3.0
+	knife_model.add_child(knife)
+	_box(knife, 0.035, 0.025, 0.24, blade, 0.0, 0.0, -0.07)
+	_box(knife, 0.065, 0.035, 0.035, grip, 0.0, -0.005, 0.035)
+	_box(knife, 0.04, 0.035, 0.11, grip, 0.0, 0.0, 0.105)
 
 
 func _attach_common_parts(entry: Dictionary, index: int, is_bf: bool) -> void:
@@ -366,8 +376,9 @@ func _attach_common_parts(entry: Dictionary, index: int, is_bf: bool) -> void:
 	var sz := 0.10 if index == 0 else (-0.44 if (is_bf and index == 4) else (-0.36 if (not is_bf and index == 5) else -0.54))
 	var s_base := Vector3(-0.11, -0.15, sz)
 	support.position = s_base
-	_box(support, 0.18, 0.15, 0.22, glove_mat, 0.0, 0.0, 0.0)
-	_box(support, 0.19, 0.19, 0.48, sleeve_mat, -0.06, -0.12, 0.27, 0.12, -0.24, 0.0)
+	if not character_arms:
+		_box(support, 0.18, 0.15, 0.22, glove_mat, 0.0, 0.0, 0.0)
+		_box(support, 0.19, 0.19, 0.48, sleeve_mat, -0.06, -0.12, 0.27, 0.12, -0.24, 0.0)
 	root.add_child(support)
 	entry["support_hand"] = support
 	entry["support_base"] = s_base
@@ -843,8 +854,9 @@ func update_viewmodel(dt: float, st: Dictionary) -> void:
 	var e := get_active_entry()
 	var g: Node3D = e["root"]
 	if knife_drawn:
-		knife_model.position = Vector3(0.29, -0.22, -0.72) + Vector3(0.07, melee_swing * 0.06, -melee_swing * 0.12)
-		knife_model.rotation = Vector3(-0.2 - melee_swing * 0.35, 0.0, -0.45 + melee_swing * 0.8)
+		knife_model.position = (Vector3(0.36, -0.28, -1.05) + Vector3(0.07, melee_swing * 0.06, -melee_swing * 0.12)) * VIEWMODEL_DEPTH_SCALE
+		knife_model.rotation = Vector3(0.9 - melee_swing * 0.35, 0.0, -0.45 + melee_swing * 0.8)
+		knife_model.scale = Vector3.ONE * (0.68 * VIEWMODEL_DEPTH_SCALE)
 	var ads := clampf(float(st.get("ads_blend", 0.0)), 0.0, 1.0)
 	var speed_ratio := clampf(float(st.get("speed_ratio", 0.0)), 0.0, 1.35)
 	var bob_phase := float(st.get("bob_phase", 0.0))
@@ -921,6 +933,18 @@ func update_viewmodel(dt: float, st: Dictionary) -> void:
 		elif reloading and e.has("rocket"):
 			sup.position = s_base.lerp(Vector3(-0.09, -0.07, -0.95), dip)
 		sup.rotation.z = dip * 0.22
+
+	if character_arms:
+		var parent := knife_model if knife_drawn else g
+		if character_arms.get_parent() != parent:
+			character_arms.get_parent().remove_child(character_arms)
+			parent.add_child(character_arms)
+		character_arms.scale = Vector3.ONE * 2.0
+		if knife_drawn:
+			character_arms.pose(Vector3(0.0, -0.04, 0.30), Vector3(-100.0, 0.0, 0.0))
+		else:
+			var support: Node3D = e["support_hand"]
+			character_arms.pose(Vector3(0.015, -0.20, 0.08), support.position)
 
 	var flash: Node3D = e["flash"]
 	flash.visible = _muzzle_timer > 0.0
