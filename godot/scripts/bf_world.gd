@@ -1,5 +1,6 @@
 extends Node3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
+const DestructibleProps = preload("res://scripts/destructible_props.gd")
 ## Missouri Riverfront combined-arms Battlefield map ("heartland").
 ##
 ## Port of KC.buildBattlefield (js/world.js:2202-3331). Builds the 6 tactical
@@ -57,6 +58,7 @@ var terrain_nz := 97
 var terrain_h: Array = []
 var _col_body: StaticBody3D
 var _elapsed := 0.0
+var props: DestructibleProps = null
 
 
 func build() -> void:
@@ -73,6 +75,10 @@ func build() -> void:
 	_col_body.collision_layer = 1
 	_col_body.collision_mask = 1
 	add_child(_col_body)
+	props = DestructibleProps.new()
+	props.name = "BFProps"
+	add_child(props)
+	props.setup()
 
 	_build_terrain()
 	_build_river_and_roads()
@@ -293,18 +299,19 @@ func _build_sectors() -> void:
 		var t := 0.65
 		_box(Vector3(w + 0.5, 0.55, d + 0.5), conc_d, Vector3(x, h + 0.25, z), 0.0, true)
 		_box(Vector3(w, 0.14, d), conc, Vector3(x, 0.05, z))
+		# Walls are destructible props so RPG/vehicle fire can collapse the bunker.
 		if door_side == "north":
-			_box(Vector3(w * 0.34, h, t), conc, Vector3(x - w * 0.33, h * 0.5, z - d * 0.5), 0.0, true)
-			_box(Vector3(w * 0.34, h, t), conc, Vector3(x + w * 0.33, h * 0.5, z - d * 0.5), 0.0, true)
+			props.add_prop(Vector3(w * 0.34, h, t), Vector3(x - w * 0.33, h * 0.5, z - d * 0.5), 0.0, conc.albedo_color)
+			props.add_prop(Vector3(w * 0.34, h, t), Vector3(x + w * 0.33, h * 0.5, z - d * 0.5), 0.0, conc.albedo_color)
 		else:
-			_box(Vector3(w, h, t), conc, Vector3(x, h * 0.5, z - d * 0.5), 0.0, true)
+			props.add_prop(Vector3(w, h, t), Vector3(x, h * 0.5, z - d * 0.5), 0.0, conc.albedo_color)
 		if door_side == "south":
-			_box(Vector3(w * 0.34, h, t), conc, Vector3(x - w * 0.33, h * 0.5, z + d * 0.5), 0.0, true)
-			_box(Vector3(w * 0.34, h, t), conc, Vector3(x + w * 0.33, h * 0.5, z + d * 0.5), 0.0, true)
+			props.add_prop(Vector3(w * 0.34, h, t), Vector3(x - w * 0.33, h * 0.5, z + d * 0.5), 0.0, conc.albedo_color)
+			props.add_prop(Vector3(w * 0.34, h, t), Vector3(x + w * 0.33, h * 0.5, z + d * 0.5), 0.0, conc.albedo_color)
 		else:
-			_box(Vector3(w, h, t), conc, Vector3(x, h * 0.5, z + d * 0.5), 0.0, true)
-		_box(Vector3(t, h, d), conc, Vector3(x - w * 0.5, h * 0.5, z), 0.0, true)
-		_box(Vector3(t, h, d), conc, Vector3(x + w * 0.5, h * 0.5, z), 0.0, true)
+			props.add_prop(Vector3(w, h, t), Vector3(x, h * 0.5, z + d * 0.5), 0.0, conc.albedo_color)
+		props.add_prop(Vector3(t, h, d), Vector3(x - w * 0.5, h * 0.5, z), 0.0, conc.albedo_color)
+		props.add_prop(Vector3(t, h, d), Vector3(x + w * 0.5, h * 0.5, z), 0.0, conc.albedo_color)
 
 	var add_tower := func(x: float, z: float) -> void:
 		for ox in [-1.7, 1.7]:

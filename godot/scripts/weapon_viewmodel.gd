@@ -769,7 +769,7 @@ func _apply_customization_all() -> void:
 			sight_d["root"].visible = bool(e.get("built_in_scope", false)) and not scoped
 			var rd: Node3D = e.get("reddot_glb")
 			if rd != null:
-				rd.visible = _optic_id == "reddot" and not scoped
+				rd.visible = (_optic_id == "reddot" or _optic_id == "default") and not scoped and not use_acog and not is_rpg
 			var dot_m: StandardMaterial3D = sight_d["dot"]
 			var o_col := int(optic.get("color", 0xff3326))
 			dot_m.albedo_color = WeaponsData.hex(o_col, 0.96)

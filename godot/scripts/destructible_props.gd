@@ -74,14 +74,6 @@ static func prop_id_for(pos: Vector3, rot_y: float) -> int:
 	return int((int(pos.x * 16.0) & 0xffff) << 16 | (int(pos.z * 16.0) & 0xffff)) ^ (int(rot_y * 100.0) & 0xff)
 
 
-func can_process() -> bool:
-	return is_inside_tree()
-
-
-func has_method(name: String) -> bool:
-	return super.has_method(name) or name in ["damage_buildings_blast", "damage_prop_shape", "apply_remote_prop_damage", "get_prop_damage_state", "apply_prop_damage_state"]
-
-
 func damage_prop_shape(body: StaticBody3D, shape_index: int, amount: float, point: Vector3) -> void:
 	var owner_id := body.shape_find_owner(shape_index)
 	var shape_node = body.shape_owner_get_owner(owner_id)
