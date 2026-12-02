@@ -1,6 +1,7 @@
 extends CharacterBody3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
 const MuzzleFlashFX = preload("res://scripts/muzzle_flash_fx.gd")
+const VehicleModel = preload("res://scripts/vehicle_model.gd")
 const WRECK_MATERIAL = preload("res://assets/wreck_material.tres")
 
 signal destroyed(vehicle)
@@ -38,6 +39,8 @@ var _cam_pivot: Node3D = null
 var _cam: Camera3D = null
 var _cam_cockpit: Camera3D = null
 var _interior: Node3D = null
+var _model_node: Node3D = null
+var _interior_model: Node3D = null
 var _steering_wheel: Node3D = null
 var _heli_lift := 0.0
 var _ai_stuck_time := 0.0
@@ -120,17 +123,36 @@ func setup(opts: Dictionary) -> void:
 	_look_yaw = rotation.y
 
 
+## Mounts an aiming turret on an authored mesh: the model already has its own
+## turret, so only the rotating muzzle group and flash are added on top.
+func _add_mesh_turret(kind_name: String) -> void:
+	var t: Dictionary = VehicleModel.TURRET.get(kind_name, {})
+	if t.is_empty():
+		return
+	_turret = Node3D.new()
+	_turret.name = "Turret"
+	_turret.position = t["pos"]
+	_visual.add_child(_turret)
+	_barrel_pivot = Node3D.new()
+	_barrel_pivot.name = "BarrelPivot"
+	_barrel_pivot.position = Vector3.ZERO
+	_turret.add_child(_barrel_pivot)
+	_attach_muzzle(_barrel_pivot, t["barrel"], 1.6)
+
+
 func _bounds_for_kind() -> Vector3:
 	match kind:
 		"tank":
-			return Vector3(3.3, 2.1, 6.4)
+			return VehicleModel.FOOTPRINT["tank"] * Vector3(1.0, 0.8, 1.0) if VehicleModel.has_exterior("tank") else Vector3(3.3, 2.1, 6.4)
 		"heli":
 			return Vector3(2.4, 2.6, 5.6)
 		"plane":
-			return Vector3(6.8, 2.0, 7.2)
+			return VehicleModel.FOOTPRINT["plane"] * Vector3(1.0, 0.6, 1.0) if VehicleModel.has_exterior("plane") else Vector3(6.8, 2.0, 7.2)
 		"boat":
 			return Vector3(2.4, 1.4, 5.6)
 		_:
+			if VehicleModel.has_exterior(kind):
+				return VehicleModel.FOOTPRINT[kind] * Vector3(1.0, 0.8, 1.0)
 			return Vector3(2.1, 1.6, 4.4)
 
 
@@ -184,6 +206,14 @@ func _attach_muzzle(parent: Node3D, pos: Vector3, scale_mult: float) -> void:
 
 
 func _build_model() -> void:
+	# Prefer the authored mesh; fall back to the procedural body for kinds
+	# without art (cars, police, heli, boats).
+	if VehicleModel.has_exterior(kind):
+		var built: Array = VehicleModel.build_exterior(_visual, kind)
+		if not built.is_empty():
+			_model_node = built[0]
+			_add_mesh_turret(kind)
+			return
 	var paint := _mat(color_hex, 0.62, 0.28)
 	var dark := _mat(0x181b20, 0.85, 0.2)
 	var steel := _mat(0x464d56, 0.42, 0.7)
@@ -299,6 +329,14 @@ func _build_model() -> void:
 func _build_cockpit_cam() -> void:
 	_cam_cockpit = Camera3D.new()
 	_cam_cockpit.far = 2500.0
+	# Authored cockpits are seated at the model's own eye point, so the camera
+	# only needs to sit at the vehicle origin with a kind-appropriate FOV.
+	if VehicleModel.has_interior(kind):
+		_cam_cockpit.fov = 66.0 if kind == "tank" else (78.0 if kind == "plane" else 72.0)
+		_cam_cockpit.position = Vector3.ZERO
+		_cam_cockpit.rotation = Vector3.ZERO
+		_visual.add_child(_cam_cockpit)
+		return
 	if kind == "tank" and _barrel_pivot:
 		_cam_cockpit.fov = 52.0
 		_cam_cockpit.position = Vector3(0.45, 0.38, -0.8)
@@ -325,6 +363,17 @@ func _build_interior() -> void:
 	_interior = Node3D.new()
 	_interior.name = "CockpitInterior"
 	_cam_cockpit.add_child(_interior)
+	if VehicleModel.has_interior(kind):
+		# Parent under the visibility wrapper so 3P mode can hide the cockpit.
+		_interior_model = VehicleModel.build_interior(_interior, kind)
+		if _interior_model != null:
+			# The authored cockpit has a static wheel; keep a hidden pivot so the
+			# steering input still drives a node (and future wheel animation).
+			_steering_wheel = Node3D.new()
+			_steering_wheel.name = "SteeringWheel"
+			_interior.add_child(_steering_wheel)
+			_interior.visible = false
+			return
 	var frame := _mat(0x263039, 0.9, 0.0)
 	var panel := _mat(0x192129, 0.9, 0.0)
 	var instrument := _mat(0x769a8d, 0.8, 0.0)

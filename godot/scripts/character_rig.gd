@@ -1040,8 +1040,9 @@ func set_pose(pose: Dictionary) -> void:
 	var swing := sin(walk_phase) * (0.72 if is_sprinting else 0.55) * move_amt * (1.0 - p_b * 0.8)
 	var l_hip_x := swing + c_b * crouch_hip_l - p_b * 0.15
 	var r_hip_x := -swing + c_b * crouch_hip_r - p_b * 0.15
-	var l_knee_x := -maxf(0.0, cos(walk_phase - 0.35)) * 0.92 * move_amt - c_b * crouch_knee_l
-	var r_knee_x := -maxf(0.0, cos(walk_phase + PI - 0.35)) * 0.92 * move_amt - c_b * crouch_knee_r
+	var knee_gait := lerpf(1.50 if is_sprinting else 1.35, 0.92, maxf(c_b, p_b))
+	var l_knee_x := -maxf(0.0, cos(walk_phase - 0.35)) * knee_gait * move_amt - c_b * crouch_knee_l
+	var r_knee_x := -maxf(0.0, cos(walk_phase + PI - 0.35)) * knee_gait * move_amt - c_b * crouch_knee_r
 	if not on_ground and not climbing:
 		var air_lift := clampf(vy * 0.08, -0.3, 0.35)
 		l_hip_x = 0.45 + air_lift

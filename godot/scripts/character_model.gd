@@ -87,6 +87,12 @@ func update_pose() -> void:
 				var offset := Vector3(0.0, _rig.lower_body.position.y - 0.75 - stance_drop, 0.0)
 				current.origin += skeleton.global_transform.basis.inverse() * (rig_basis * offset)
 			skeleton.set_bone_global_pose_override(i, current, 1.0, true)
+		elif bone_name == "LeftHand" or bone_name == "RightHand":
+			if _rig.weapon_anchor.visible:
+				var weapon_basis: Basis = skeleton.global_transform.basis.orthonormalized().inverse() * _rig.weapon_anchor.global_transform.basis.orthonormalized()
+				var direction: Vector3 = weapon_basis * Vector3(0.0, -0.25, -1.0).normalized()
+				current.basis = Basis(_rig._quat_from_to(current.basis.y, direction)) * current.basis
+			skeleton.set_bone_global_pose_override(i, current, 1.0, true)
 		poses.append(current)
 	_shoulders = [
 		skeleton.to_global(poses[_bones["LeftArm"]].origin),
