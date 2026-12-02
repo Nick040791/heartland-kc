@@ -25,6 +25,21 @@ const ASSET_HOUSE_BUNGALOW := "res://assets/Coles Street/Meshy_AI_independence_b
 const ASSET_HOUSE_COLONIAL := "res://assets/Coles Street/Meshy_AI_independence_two_story_colonial_20261201_texture.glb" # House #3 Two-Story Colonial
 const ASSET_HOUSE_QUEEN_ANNE := "res://assets/Coles Street/Meshy_AI_independence_queen_anne_20261201_texture.glb" # House #4 Victorian Queen Anne with Turret
 
+# Meshy exports each model normalized to roughly a 1-unit cube, so every asset
+# needs its own real-world scale. These values put the houses at 5–9 m tall and
+# spread the street terrain across one city block instead of one metre.
+const SCALE_STREET := 70.0
+const SCALE_RANCH := 10.0
+const SCALE_COTTAGE := 9.0
+const SCALE_BUNGALOW := 10.0
+const SCALE_COLONIAL := 9.0
+const SCALE_QUEEN_ANNE := 9.0
+const SCALE_INTERIOR := 8.0
+# The street diorama's flat roadway sits at ~42% of its vertical extent above
+# the lowest vertex; the rest is the terrain slab underneath it.
+const STREET_GROUND_RATIO := 0.42
+const STREET_CENTER_OFFSET := 3.0
+
 # Scene 2 asset manifest (user-facing list / wiring)
 const SCENE2_ASSETS := [
 	{"id": "house_1", "name": "House #1 — White Siding Cottage with Porch", "path": ASSET_HOUSE_COTTAGE, "role": "Neighbor cover house / porch sightline"},
@@ -252,15 +267,20 @@ func _ground_y(x: float, z: float) -> float:
 	return 0.0
 
 
-func _place_player(x: float, z: float, yaw: float = 0.0) -> void:
+func _place_player(x: float, z: float, yaw: float = 0.0, ground_y: float = NAN) -> void:
 	if player == null:
 		return
-	var y := _ground_y(x, z) + 0.15
+	var gy := _ground_y(x, z) if is_nan(ground_y) else ground_y
+	var y := gy + 0.15
 	player.global_position = Vector3(x, y, z)
 	player.velocity = Vector3.ZERO
 	player.rotation.y = yaw
 	player.set("_yaw", yaw)
 	player.set("_pitch", 0.0)
+
+
+func _street_ground() -> float:
+	return float(_street_set.get("ground_y", NAN))
 
 
 func _clear_scene_nodes() -> void:
@@ -341,14 +361,34 @@ func _missing_asset_marker(path: String) -> Node3D:
 	return n
 
 
-func _spawn_asset(path: String, pos: Vector3, yaw: float = 0.0, scale: float = 1.0) -> Node3D:
+func _spawn_asset(path: String, pos: Vector3, yaw: float = 0.0, scale: float = 1.0, ground_ratio: float = 0.0) -> Node3D:
+	# pos.y is the surface the asset should stand on. ground_ratio selects which
+	# part of the model's vertical bounds is its support plane (0 = AABB bottom).
 	var node := _load_glb(path)
-	node.position = pos
+	node.position = Vector3(pos.x, 0.0, pos.z)
 	node.rotation.y = yaw
 	node.scale = Vector3.ONE * scale
 	add_child(node)
+	var aabb := _node_global_aabb(node)
+	var support_y := aabb.position.y + aabb.size.y * clampf(ground_ratio, 0.0, 1.0)
+	node.position.y += pos.y - support_y
 	_scene_nodes.append(node)
 	return node
+
+
+func _add_scene_floor(center: Vector3, ground_y: float, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = "CampaignStreetFloor"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	cs.shape = shape
+	body.add_child(cs)
+	body.position = Vector3(center.x, ground_y - size.y * 0.5, center.z)
+	add_child(body)
+	_scene_nodes.append(body)
 
 
 # ------------------------------------------------------- scene prop helpers ----
@@ -465,6 +505,11 @@ func _set_interior_mode(inside: bool) -> void:
 	var fb = _home_props.get("floor_body")
 	if is_instance_valid(fb):
 		(fb as StaticBody3D).set_deferred("collision_layer", 1 if inside else 0)
+	# The street terrain is larger than the house footprint. Hide it while the
+	# interior is active so its relief cannot poke through the floor/walls.
+	var street = _street_set.get("street")
+	if is_instance_valid(street):
+		(street as Node3D).visible = not inside
 	if _street_set.has("houses"):
 		var houses: Dictionary = _street_set["houses"]
 		var ranch = houses.get("ranch")
@@ -497,22 +542,45 @@ func _scene_anchor() -> Vector3:
 	return Vector3(station.x + 40.0, 0.0, station.z - 70.0)
 
 
+func _street_block_ground_y(anchor: Vector3) -> float:
+	# The street is a single flat block. Pick the highest terrain under the
+	# staging footprint so no part of the diorama is buried by a terrain rise.
+	var probes := [
+		anchor,
+		Vector3(anchor.x - 10.0, 0.0, anchor.z - 8.0),
+		Vector3(anchor.x + 12.0, 0.0, anchor.z - 8.0),
+		Vector3(anchor.x - 10.0, 0.0, anchor.z + 12.0),
+		Vector3(anchor.x + 12.0, 0.0, anchor.z + 12.0),
+		Vector3(anchor.x + 21.0, 0.0, anchor.z + 2.0),
+		Vector3(anchor.x + 10.0, 0.0, anchor.z + 28.0),
+		Vector3(anchor.x - 20.0, 0.0, anchor.z + 10.0),
+		Vector3(anchor.x - 28.0, 0.0, anchor.z + 15.0),
+		Vector3(anchor.x + 28.0, 0.0, anchor.z + 15.0),
+	]
+	var gy := -INF
+	for p in probes:
+		gy = maxf(gy, _ground_y(p.x, p.z))
+	return gy + 0.15
+
+
 func _ensure_street_set(anchor: Vector3) -> Dictionary:
 	# Idempotent: reuse existing street nodes if already spawned for this anchor.
 	if not _street_set.is_empty() and is_instance_valid(_street_set.get("street")):
 		return _street_set
-	var gy := _ground_y(anchor.x, anchor.z)
-	var base_y := gy
-	var street := _spawn_asset(ASSET_STREET_BASE, Vector3(anchor.x, base_y, anchor.z), 0.0, 1.0)
-	# Place 5 houses around the street diorama. Offsets are staging defaults; tune in-editor to asset pivots.
+	var base_y := _street_block_ground_y(anchor)
+	var street_pos := Vector3(anchor.x, base_y, anchor.z + STREET_CENTER_OFFSET)
+	var street := _spawn_asset(ASSET_STREET_BASE, street_pos, 0.0, SCALE_STREET, STREET_GROUND_RATIO)
+	# Houses are placed on the street's flat plane. Their foundations all sit at
+	# base_y, which keeps the block readable and the porch/door thresholds level.
 	var houses := {
-		"ranch": _spawn_asset(ASSET_HOUSE_RANCH, Vector3(anchor.x - 10.0, base_y, anchor.z - 8.0), PI, 1.0),          # House #5 Cole's house
-		"cottage": _spawn_asset(ASSET_HOUSE_COTTAGE, Vector3(anchor.x + 12.0, base_y, anchor.z - 8.0), PI, 1.0),      # House #1
-		"bungalow": _spawn_asset(ASSET_HOUSE_BUNGALOW, Vector3(anchor.x - 10.0, base_y, anchor.z + 12.0), 0.0, 1.0),   # House #2
-		"colonial": _spawn_asset(ASSET_HOUSE_COLONIAL, Vector3(anchor.x + 12.0, base_y, anchor.z + 12.0), 0.0, 1.0),   # House #3
-		"queen_anne": _spawn_asset(ASSET_HOUSE_QUEEN_ANNE, Vector3(anchor.x + 28.0, base_y, anchor.z + 2.0), -PI * 0.5, 1.0), # House #4
+		"ranch": _spawn_asset(ASSET_HOUSE_RANCH, Vector3(anchor.x - 10.0, base_y, anchor.z - 8.0), PI, SCALE_RANCH),          # House #5 Cole's house
+		"cottage": _spawn_asset(ASSET_HOUSE_COTTAGE, Vector3(anchor.x + 12.0, base_y, anchor.z - 8.0), PI, SCALE_COTTAGE),      # House #1
+		"bungalow": _spawn_asset(ASSET_HOUSE_BUNGALOW, Vector3(anchor.x - 10.0, base_y, anchor.z + 12.0), 0.0, SCALE_BUNGALOW),   # House #2
+		"colonial": _spawn_asset(ASSET_HOUSE_COLONIAL, Vector3(anchor.x + 12.0, base_y, anchor.z + 12.0), 0.0, SCALE_COLONIAL),   # House #3
+		"queen_anne": _spawn_asset(ASSET_HOUSE_QUEEN_ANNE, Vector3(anchor.x + 21.0, base_y, anchor.z + 2.0), -PI * 0.5, SCALE_QUEEN_ANNE), # House #4
 	}
-	_street_set = {"street": street, "houses": houses, "anchor": anchor}
+	_street_set = {"street": street, "houses": houses, "anchor": anchor, "ground_y": base_y}
+	_add_scene_floor(Vector3(anchor.x, 0.0, anchor.z + 5.0), base_y, Vector3(90.0, 1.0, 72.0))
 	_build_street_lights(anchor)
 	return _street_set
 
@@ -520,16 +588,28 @@ func _ensure_street_set(anchor: Vector3) -> Dictionary:
 func _ensure_home_interior(anchor: Vector3) -> Node3D:
 	if is_instance_valid(_home_interior):
 		return _home_interior
-	var gy := _ground_y(anchor.x, anchor.z)
-	var ip := Vector3(anchor.x - 10.0, gy, anchor.z - 8.0)
+	var base_y := _street_ground()
+	if is_nan(base_y):
+		base_y = _street_block_ground_y(anchor)
+	var ip := Vector3(anchor.x - 10.0, base_y, anchor.z - 8.0)
 	if _street_set.has("houses"):
 		var houses: Dictionary = _street_set["houses"]
 		var ranch = houses.get("ranch")
 		if is_instance_valid(ranch):
-			ip = (ranch as Node3D).position
+			var ra := _node_global_aabb(ranch)
+			ip = Vector3(ra.position.x + ra.size.x * 0.5, base_y, ra.position.z + ra.size.z * 0.5)
 	# True continuity: the interior diorama occupies House #5's footprint and the
 	# ranch shell is hidden while inside (see _set_interior_mode).
-	_home_interior = _spawn_asset(ASSET_MARINE_HOME, ip, PI, 1.0)
+	_home_interior = _spawn_asset(ASSET_MARINE_HOME, ip, PI, SCALE_INTERIOR)
+	# Align the interior footprint to the ranch footprint center, not just pivots.
+	if _street_set.has("houses") and is_instance_valid(_street_set["houses"].get("ranch")):
+		var ranch = _street_set["houses"]["ranch"]
+		var ra := _node_global_aabb(ranch)
+		var ia := _node_global_aabb(_home_interior)
+		var dx := (ra.position.x + ra.size.x * 0.5) - (ia.position.x + ia.size.x * 0.5)
+		var dz := (ra.position.z + ra.size.z * 0.5) - (ia.position.z + ia.size.z * 0.5)
+		_home_interior.position.x += dx
+		_home_interior.position.z += dz
 	_build_home_props(_home_interior)
 	_build_interior_floor(_home_interior)
 	return _home_interior
@@ -548,6 +628,8 @@ func _build_interior_floor(home: Node3D) -> void:
 	cs.position = Vector3(0, -0.22, 0)
 	body.add_child(cs)
 	home.add_child(body)
+	# The scaled diorama parent must not scale the collision shape or its offset.
+	body.scale = Vector3.ONE / home.scale
 	body.global_position = Vector3(aabb.position.x + aabb.size.x * 0.5, aabb.position.y, aabb.position.z + aabb.size.z * 0.5)
 	_home_props["floor_body"] = body
 
@@ -564,6 +646,8 @@ func _build_home_props(home: Node3D) -> void:
 	var root := Node3D.new()
 	root.name = "CampaignHomeProps"
 	home.add_child(root)
+	# Keep hand-built props at world scale even though the GLB diorama is scaled.
+	root.scale = Vector3.ONE / home.scale
 	var local := func(world: Vector3) -> Vector3: return root.to_local(world)
 
 	var dark := _mat(Color(0.09, 0.10, 0.12), Color.BLACK, 0.0, false)
@@ -641,8 +725,11 @@ func _build_home_props(home: Node3D) -> void:
 func _build_street_lights(anchor: Vector3) -> void:
 	if not _street_lights.is_empty():
 		return
+	var base_y := _street_ground()
+	if is_nan(base_y):
+		base_y = _ground_y(anchor.x, anchor.z)
 	for i in range(5):
-		var p := Vector3(anchor.x - 28.0 + float(i) * 14.0, _ground_y(anchor.x, anchor.z), anchor.z + 15.0)
+		var p := Vector3(anchor.x - 22.0 + float(i) * 11.0, base_y, anchor.z + 15.0)
 		var root := Node3D.new()
 		root.name = "Streetlight%d" % i
 		root.position = p
@@ -691,7 +778,9 @@ func _build_lockbox(pos: Vector3) -> void:
 
 
 func _spawn_convoy_fx(anchor: Vector3) -> void:
-	var gy := _ground_y(anchor.x, anchor.z)
+	var gy := _street_ground()
+	if is_nan(gy):
+		gy = _ground_y(anchor.x, anchor.z)
 	var root := Node3D.new()
 	root.name = "ConvoyPassFX"
 	add_child(root)
@@ -735,7 +824,9 @@ func _spawn_convoy_fx(anchor: Vector3) -> void:
 
 
 func _spawn_lakecity_flash(anchor: Vector3) -> void:
-	var gy := _ground_y(anchor.x, anchor.z)
+	var gy := _street_ground()
+	if is_nan(gy):
+		gy = _ground_y(anchor.x, anchor.z)
 	# Language/Lake City direction: past the east treeline of the street base.
 	var fire_pos := Vector3(anchor.x + 150.0, gy + 8.0, anchor.z - 72.0)
 	var root := Node3D.new()
@@ -841,8 +932,11 @@ func _enter_home(data: Dictionary) -> void:
 
 	var aabb := _node_global_aabb(_home_interior) if is_instance_valid(_home_interior) else AABB(ic, Vector3(7, 2.6, 6))
 	var spawn := ic + Vector3(0, 0, aabb.size.z * 0.22)
-	_place_player(spawn.x, spawn.z, PI)
-	data["door_pos"] = Vector3(ic.x + 0.95, 0.0, ic.z + aabb.size.z * 0.36)
+	var base_y := _street_ground()
+	if is_nan(base_y):
+		base_y = aabb.position.y
+	_place_player(spawn.x, spawn.z, PI, base_y)
+	data["door_pos"] = Vector3(ic.x + 0.95, base_y, ic.z + aabb.size.z * 0.36)
 	set_objective("CHECK OUTSIDE")
 	say("COLE BEANS", "Ten days of leave. Ten days of quiet.")
 	data["timer"] = 0.0
@@ -862,7 +956,7 @@ func _enter_home(data: Dictionary) -> void:
 			day_weather.apply_world_settings({"startTimeMinutes": 21 * 60 + 30})
 		_set_interior_mode(false)
 		var door_p: Vector3 = data.get("door_pos", Vector3(anchor.x - 10.0, 0.0, anchor.z - 4.2))
-		_place_player(door_p.x, anchor.z - 4.2, 0.0)
+		_place_player(door_p.x, anchor.z - 4.2, 0.0, base_y)
 		set_objective("STEP OUTSIDE AND CHECK THE STREET")
 		return
 
@@ -1105,7 +1199,10 @@ func _enter_street(data: Dictionary) -> void:
 
 	if resumed:
 		_set_interior_mode(false)
-		_place_player(anchor.x - 10.0, anchor.z - 4.2, 0.0)
+		var resumed_y := _street_ground()
+		if is_nan(resumed_y):
+			resumed_y = _ground_y(anchor.x - 10.0, anchor.z - 4.2)
+		_place_player(anchor.x - 10.0, anchor.z - 4.2, 0.0, resumed_y)
 		if player:
 			if player.has_method("set_campaign_sidearm"):
 				player.set_campaign_sidearm(true)
@@ -1121,12 +1218,15 @@ func _enter_street(data: Dictionary) -> void:
 	var aabb := _node_global_aabb(_home_interior) if is_instance_valid(_home_interior) else AABB(anchor, Vector3(7, 2.6, 6))
 	var room := Vector3(clampf(aabb.size.x, 4.0, 12.0), clampf(aabb.size.y, 2.2, 4.0), clampf(aabb.size.z, 4.0, 12.0))
 	var ic := _interior_center()
-	var safe_pos := Vector3(ic.x - room.x * 0.22, aabb.position.y + 0.02, ic.z - room.z * 0.18)
-	var door_pos := Vector3(ic.x + 0.95, aabb.position.y + 0.02, ic.z + room.z * 0.36)
+	var base_y := _street_ground()
+	if is_nan(base_y):
+		base_y = aabb.position.y
+	var safe_pos := Vector3(ic.x - room.x * 0.22, base_y, ic.z - room.z * 0.18)
+	var door_pos := Vector3(ic.x + 0.95, base_y, ic.z + room.z * 0.36)
 	data["safe_pos"] = safe_pos
 	data["door_pos"] = door_pos
 	_build_lockbox(safe_pos)
-	_place_player(ic.x - room.x * 0.10, ic.z - room.z * 0.10, PI)
+	_place_player(ic.x - room.x * 0.10, ic.z - room.z * 0.10, PI, base_y)
 	if player and player.has_method("_set_armed"):
 		player._set_armed(false, true)
 
@@ -1139,7 +1239,9 @@ func _enter_street(data: Dictionary) -> void:
 func _build_street_scene_props(anchor: Vector3) -> void:
 	if not _street_props.is_empty():
 		return
-	var gy := _ground_y(anchor.x, anchor.z)
+	var gy := _street_ground()
+	if is_nan(gy):
+		gy = _ground_y(anchor.x, anchor.z)
 	# Overturned SUV + fire at the T-intersection.
 	var suv := Node3D.new()
 	suv.name = "BurningSUV"
@@ -1261,9 +1363,12 @@ func _spawn_street_skirmish(anchor: Vector3, data: Dictionary) -> void:
 		return
 	data["skirmish_spawned"] = true
 	_build_street_scene_props(anchor)
+	var gy := _street_ground()
+	if is_nan(gy):
+		gy = _ground_y(anchor.x, anchor.z)
 	var ix := anchor.x + 10.0
 	var iz := anchor.z + 28.0  # intersection/T-junction end of street base
-	data["intersection"] = Vector3(ix, 0.0, iz)
+	data["intersection"] = Vector3(ix, gy, iz)
 
 	if npc_manager:
 		npc_manager.clear_hostiles()
@@ -1278,26 +1383,26 @@ func _spawn_street_skirmish(anchor: Vector3, data: Dictionary) -> void:
 			var p: Vector3 = spawns[i]
 			npc_manager.spawn_actor({
 				"type": "thug", "team": "enemy", "military": true,
-				"x": p.x, "y": _ground_y(p.x, p.z) + 0.1, "z": p.z,
+				"x": p.x, "y": gy + 0.1, "z": p.z,
 				"callsign": "RGB-%d" % (i + 1),
 			})
 
 		# Allied AI: Officer Miller behind cruiser, two armed neighbors.
 		npc_manager.spawn_actor({
 			"type": "ally", "team": "player", "military": false,
-			"x": anchor.x + 2.0, "y": _ground_y(anchor.x + 2.0, anchor.z + 8.0) + 0.1, "z": anchor.z + 8.0,
+			"x": anchor.x + 2.0, "y": gy + 0.1, "z": anchor.z + 8.0,
 			"callsign": "OFFICER MILLER",
 		})
 		# House #3 Two-Story Colonial upstairs overwatch (simulated at ground+offset position).
 		npc_manager.spawn_actor({
 			"type": "ally", "team": "player", "military": false,
-			"x": anchor.x + 12.0, "y": _ground_y(anchor.x + 12.0, anchor.z + 10.0) + 0.1, "z": anchor.z + 10.0,
+			"x": anchor.x + 12.0, "y": gy + 0.1, "z": anchor.z + 10.0,
 			"callsign": "NEIGHBOR RIFLE",
 		})
 		# House #2 Brick Bungalow retaining wall.
 		npc_manager.spawn_actor({
 			"type": "ally", "team": "player", "military": false,
-			"x": anchor.x - 8.0, "y": _ground_y(anchor.x - 8.0, anchor.z + 10.0) + 0.1, "z": anchor.z + 10.0,
+			"x": anchor.x - 8.0, "y": gy + 0.1, "z": anchor.z + 10.0,
 			"callsign": "NEIGHBOR SHOTGUN",
 		})
 
@@ -1338,7 +1443,10 @@ func _update_street(delta: float, data: Dictionary) -> void:
 			var dp := Vector2(door.x, door.z)
 			if pp2.distance_to(dp) < 1.6 or float(data["porch_t"]) > 20.0:
 				_set_interior_mode(false)
-				_place_player(door.x, anchor.z - 4.2, 0.0)
+				var exit_y := _street_ground()
+				if is_nan(exit_y):
+					exit_y = _ground_y(door.x, anchor.z - 4.2)
+				_place_player(door.x, anchor.z - 4.2, 0.0, exit_y)
 				data["stage"] = "skirmish"
 				set_objective("MOVE TO THE INTERSECTION")
 				say("", "Tires shriek. Red-blue strobes splash across the ranch house walls.", 3.0)

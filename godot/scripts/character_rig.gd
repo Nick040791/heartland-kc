@@ -37,27 +37,27 @@ const WeaponModelLoader = preload("res://scripts/weapon_model_loader.gd")
 
 # slot -> [weapon GLB key, muzzle z, rear z, top y] in the weapon frame (grip at origin, barrel -Z).
 const GLB_SPECS := {
-	0: ["pistol", -0.25, 0.03, 0.075],
-	1: ["m4a1", -0.75, 0.30, 0.09],
-	2: ["shotgun", -0.78, 0.30, 0.07],
-	3: ["sniper", -0.93, 0.30, 0.07],
-	4: ["rpg", -0.76, 0.12, 0.08],
-	5: ["smg", -0.49, 0.18, 0.08],
-	6: ["m249", -0.90, 0.30, 0.09],
-	7: ["mk14", -0.86, 0.30, 0.07],
-	8: ["ak47", -0.81, 0.30, 0.09],
+	0: ["pistol", -0.312, 0.037, 0.094],
+	1: ["m4a1", -0.938, 0.375, 0.112],
+	2: ["shotgun", -0.975, 0.375, 0.088],
+	3: ["sniper", -1.163, 0.375, 0.088],
+	4: ["rpg", -0.950, 0.150, 0.100],
+	5: ["smg", -0.613, 0.225, 0.100],
+	6: ["m249", -1.125, 0.375, 0.112],
+	7: ["mk14", -1.075, 0.375, 0.088],
+	8: ["ak47", -1.013, 0.375, 0.112],
 }
 
 const MUZZLE_OFFSETS := {
-	SLOT_PISTOL: -0.25,
-	SLOT_RIFLE: -0.75,
-	SLOT_SHOTGUN: -0.78,
-	SLOT_SNIPER: -0.93,
-	SLOT_RPG: -0.76,
-	SLOT_SMG: -0.49,
-	SLOT_LMG: -0.90,
-	SLOT_DMR: -0.86,
-	SLOT_AK: -0.81,
+	SLOT_PISTOL: -0.31,
+	SLOT_RIFLE: -0.94,
+	SLOT_SHOTGUN: -0.98,
+	SLOT_SNIPER: -1.16,
+	SLOT_RPG: -0.95,
+	SLOT_SMG: -0.61,
+	SLOT_LMG: -1.12,
+	SLOT_DMR: -1.07,
+	SLOT_AK: -1.01,
 }
 
 # --- skeleton roots -----------------------------------------------------------

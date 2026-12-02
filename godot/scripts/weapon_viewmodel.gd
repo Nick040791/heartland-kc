@@ -11,6 +11,7 @@ const GLB_FIT := {
 }
 const STREET_GLB := ["pistol", "m4a1", "shotgun", "sniper", "smg", "rpg"]
 const BF_GLB := ["pistol", "m4a1", "ak47", "sniper", "rpg", "smg", "shotgun", "m249", "mk14"]
+const GLB_SIZE_BOOST := 1.2
 const HAND_COLORS := [0xc08a66, 0x8c8068, 0xb98a63, 0x2b333e, 0x4b533e, 0x2f333c]
 ## First-person weapon viewmodel controller.
 ##
@@ -235,9 +236,13 @@ func _build_all_models() -> void:
 func _swap_glb(entry: Dictionary, key: String) -> void:
 	var fit: Array = GLB_FIT[key]
 	var muz: Vector3 = entry["muzzle"]
-	var glb := WeaponModelLoader.build(key, muz.z, float(fit[0]), float(fit[1]))
+	var k := GLB_SIZE_BOOST
+	var glb := WeaponModelLoader.build(key, muz.z * k, float(fit[0]) * k, float(fit[1]) * k)
 	if glb == null:
 		return
+	muz.z *= k
+	entry["muzzle"] = muz
+	(entry["flash"] as Node3D).position.z = muz.z
 	var root: Node3D = entry["root"]
 	for c in root.get_children():
 		if not (c is MeshInstance3D):
