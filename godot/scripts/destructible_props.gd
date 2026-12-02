@@ -85,6 +85,21 @@ func damage_prop_shape(body: StaticBody3D, shape_index: int, amount: float, poin
 		_notify(rec, amount, point)
 
 
+## Single entry point used by projectiles for any collider in this destruction
+## root. Returns true when the collider belonged to this prop set.
+func apply_hit_damage(collider: StaticBody3D, shape_index: int, amount: float, point: Vector3) -> bool:
+	if not is_instance_valid(collider) or shape_index < 0:
+		return false
+	var owner_id := collider.shape_find_owner(shape_index)
+	var shape_node = collider.shape_owner_get_owner(owner_id)
+	if not is_instance_valid(shape_node) or not shape_node.has_meta("prop_record"):
+		return false
+	var rec = shape_node.get_meta("prop_record")
+	_damage_prop(rec, amount, point)
+	_notify(rec, amount, point)
+	return true
+
+
 func damage_buildings_blast(at: Vector3, radius: float, amount: float, notify: bool = false) -> void:
 	if radius <= 0.0 or amount <= 0.0:
 		return

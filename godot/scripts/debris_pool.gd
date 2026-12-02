@@ -15,6 +15,10 @@ func _ready() -> void:
 	for i in range(CAPACITY):
 		var mesh := MeshInstance3D.new()
 		mesh.mesh = box_mesh
+		# Assign a material up front: a material-less mesh spams renderer
+		# "!material" errors every frame even while hidden.
+		mesh.material_override = concrete
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mesh.visible = false
 		add_child(mesh)
 		pieces.append({"node": mesh, "life": 0.0, "velocity": Vector3.ZERO, "chunk": null})

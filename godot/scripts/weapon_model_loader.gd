@@ -147,21 +147,33 @@ static func _small_texture(tex: Texture2D) -> Texture2D:
 
 
 static func _share_materials(meshes: Array) -> void:
+	# All weapon GLB meshes are single-surface. Godot 4.0 spams renderer
+	# "!material" errors when per-surface override materials are assigned while
+	# the mesh is being built, so apply one shared Material per mesh instead.
+	var fallback_col := Color(0.30, 0.30, 0.28)
 	for d in meshes:
 		var mi: MeshInstance3D = d["mi"]
-		for s in range(mi.mesh.get_surface_count()):
-			var m := mi.get_active_material(s)
-			if m is StandardMaterial3D:
-				var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
-				sm.albedo_texture = _small_texture(sm.albedo_texture)
-				sm.normal_enabled = false
-				sm.normal_texture = null
-				sm.metallic_texture = null
-				sm.roughness_texture = null
-				sm.metallic = minf(sm.metallic, 0.4)
-				sm.roughness = maxf(sm.roughness, 0.45)
-				sm.cull_mode = BaseMaterial3D.CULL_DISABLED
-				mi.set_surface_override_material(s, sm)
+		if mi.mesh == null or mi.mesh.get_surface_count() == 0:
+			continue
+		var m := mi.get_active_material(0)
+		if m is StandardMaterial3D:
+			var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
+			sm.albedo_texture = _small_texture(sm.albedo_texture)
+			sm.normal_enabled = false
+			sm.normal_texture = null
+			sm.metallic_texture = null
+			sm.roughness_texture = null
+			sm.metallic = minf(sm.metallic, 0.4)
+			sm.roughness = maxf(sm.roughness, 0.45)
+			sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mi.material_override = sm
+		elif m == null:
+			var fb := StandardMaterial3D.new()
+			fb.albedo_color = fallback_col
+			fb.roughness = 0.7
+			fb.metallic = 0.25
+			fb.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mi.material_override = fb
 
 
 ## Returns a Node3D in the weapon frame, or null if the asset can't be loaded.

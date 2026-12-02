@@ -283,22 +283,8 @@ func _step_bullets(dt: float) -> void:
 							continue
 			if collider is StaticBody3D and float((b["weapon"] as Dictionary).get("building_damage", 0.0)) > 0.0:
 				for city in get_tree().get_nodes_in_group("city_destruction"):
-					if not city.can_process():
-						continue
-					# KC city: collider -> BuildingBody -> chunk -> City root.
-					# MP props: collider -> PropColliders -> Destructibles root.
-					var parent: Node = collider.get_parent()
-					var owner: Node = parent.get_parent() if is_instance_valid(parent) else null
-					var dest_root: Node = city.chunk_root
-					var matches := (owner == dest_root) or (parent == dest_root) or (owner != null and owner.get_parent() == dest_root)
-					if matches:
-						var si: int = hit.get("shape", -1)
-						if city.has_method("damage_prop_shape") and parent == dest_root:
-							city.damage_prop_shape(collider, si, float(b["weapon"]["building_damage"]), hp)
-						elif city.has_method("damage_building_shape") and owner != null and owner.get_parent() == dest_root:
-							city.damage_building_shape(collider, si, float(b["weapon"]["building_damage"]), hp)
-						elif city.has_method("damage_prop_shape"):
-							city.damage_prop_shape(collider, si, float(b["weapon"]["building_damage"]), hp)
+					if city.can_process() and city.has_method("apply_hit_damage"):
+						city.apply_hit_damage(collider, int(hit.get("shape", -1)), float(b["weapon"]["building_damage"]), hp)
 			_on_bullet_hit(b, collider, hp, total_dist)
 			_cleanup_bullet(i)
 			continue

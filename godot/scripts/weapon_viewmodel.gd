@@ -189,14 +189,17 @@ func _prep_sight_node(n: Node, see_through: bool) -> void:
 	if n is MeshInstance3D:
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		for si in range(mi.mesh.get_surface_count()):
-			var m := mi.mesh.surface_get_material(si) as StandardMaterial3D
+		# Godot 4.0 logs renderer "!material" errors when per-surface override
+		# materials are assigned to a freshly instanced GLB mesh. Sight meshes
+		# are single-surface, so use a whole-mesh material_override instead.
+		if mi.mesh != null and mi.mesh.get_surface_count() == 1:
+			var m := mi.mesh.surface_get_material(0) as StandardMaterial3D
 			if m != null and m.albedo_texture != null:
 				var small := m.duplicate() as StandardMaterial3D
 				small.albedo_texture = _small_texture(m.albedo_texture, see_through)
 				if see_through:
 					small.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
-				mi.set_surface_override_material(si, small)
+				mi.material_override = small
 	for c in n.get_children():
 		_prep_sight_node(c, see_through)
 

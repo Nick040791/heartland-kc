@@ -368,6 +368,22 @@ func damage_building_shape(body: StaticBody3D, shape_index: int, amount: float, 
 		_notify_building_damage(rec, amount, point)
 
 
+## Single entry point used by projectiles for any collider in this destruction
+## root. Returns true when the collider belonged to this world.
+func apply_hit_damage(collider: StaticBody3D, shape_index: int, amount: float, point: Vector3) -> bool:
+	if not is_instance_valid(collider) or collider.shape_find_owner(shape_index) < 0:
+		return false
+	var shape_node = collider.shape_owner_get_owner(collider.shape_find_owner(shape_index))
+	if not is_instance_valid(shape_node) or not shape_node.has_meta("building_record"):
+		return false
+	var rec = shape_node.get_meta("building_record")
+	if rec.get("chunk") == null or (rec["chunk"] as Node).get_parent() != chunk_root:
+		return false
+	_damage_building(rec, amount, point)
+	_notify_building_damage(rec, amount, point)
+	return true
+
+
 func damage_buildings_blast(at: Vector3, radius: float, amount: float, notify: bool = true) -> void:
 	if radius <= 0.0 or amount <= 0.0:
 		return
