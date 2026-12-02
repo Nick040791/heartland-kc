@@ -14,7 +14,7 @@ The Godot project now owns the primary native implementation of the character, w
 
 ### 1.1 Playable modes
 
-- **Freeroam / open-world (Godot partial):** Explore Kansas City, run landmark contracts (reach the site, clear hostiles, earn cash), customize a character, enter vehicles, and use street weapons. A wanted-response helper can spawn cop NPCs near the player, but no normal gameplay trigger is wired; a vehicle pursuit system is not implemented. Vendors, stashes, purchases and enterable interiors remain legacy/planned, not Godot features.
+- **Freeroam / open-world (Godot partial):** Explore Kansas City, run landmark contracts (reach the site, clear hostiles, earn cash), customize equipment, enter vehicles, and use street weapons. Character appearance is temporarily fixed to one model. A wanted-response helper can spawn cop NPCs near the player, but no normal gameplay trigger is wired; a vehicle pursuit system is not implemented. Vendors, stashes, purchases and enterable interiors remain legacy/planned, not Godot features.
 - **Single-player campaign:** Act I: *Shattered Grid* (*HEARTLAND*) is staged in Kansas City in Godot 4 with 4 scenes, opening 5-shot cinematic code, fast-rope helicopters, militia/USMC allies, an RPG-7 gunship encounter, mission objectives, dialogue subtitles, `user://` checkpoint save/continue persistence, and death rewind. `full_port_check.gd` verifies scene progression/rewind; headless checks do not verify cinematic rendering or every mission interaction.
 - **Battlefield modes (Godot partial):** local Conquest, Team Deathmatch (+HVT), Capture the Flag, Base Defense and EW jammers run on built-in maps with AI and vehicles. ENet match configuration and players synchronize, but objectives, AI and vehicle state are not authoritative/replicated.
 - **Arena multiplayer:** 6 tactical arena maps (`north_sea`, `quarry`, `crossroads`, `kharkiv`, `guam`, `yellow_sea`) support smaller infantry and combined-arms sessions.
@@ -30,11 +30,11 @@ The Godot project now owns the primary native implementation of the character, w
 - Godot 4 supports keyboard and mouse plus gamepad bindings (movement, jump, sprint, fire/aim triggers, crouch, reload, interact, shoulder-button lean, and right-stick look).
 - Godot 4 native multiplayer uses `ENetMultiplayerPeer` for LAN / Direct IP hosting and joining (`MenuUI` + CLI `--host` / `--join`), alongside the legacy Three.js Node/WebSocket/WebRTC transport.
 - Legacy proximity voice chat exists in the browser build only (not yet ported to Godot `MultiplayerManager`).
-- Godot ENet multiplayer synchronizes match configuration, player position, yaw/pitch, crouch/prone/slide, cover state, lean, aiming/firing/reloading, logical weapon category (Primary/Sidearm/Special), hit damage and 3P IK rigs. Weapon finish/attachment flags, optic selection and armor presets replicate as remote rig cosmetics; other character appearance, objectives, AI authority and vehicle state do not.
+- Godot ENet multiplayer synchronizes match configuration, player position, yaw/pitch, crouch/prone/slide, cover state, lean, aiming/firing/reloading, logical weapon category (Primary/Sidearm/Special), hit damage and 3P IK rigs. Weapon finish/attachment flags, optic selection and armor presets replicate; armor presets currently have no character-model cosmetic effect. Objectives, AI authority and vehicle state do not synchronize.
 
 ### 1.3 Current weapons and equipment
 
-The Godot player has exactly three equippable categories: Primary, Sidearm and Special. They map to a carbine/M4A1, pistol and selectable RPG-7 or recon drone; additional rifle families remain source/NPC/visual catalogs rather than separate player slots. NPCs do not use drones. Both 1P and 3P use the selected category; switching is `1`–`3` (plus existing next/previous gamepad or mouse-wheel input), holster/draw is `U`, reload `R`, melee `X`, grenade `G`, optics `P`, zoom `B`, flashlight `L`, and cover bandage `H`. The RPG or drone and primary weapon stow on the back, pistol on the hip, and a simple knife model is chest-sheathed and drawn for the existing melee hit logic. Knife animation is procedural, not motion-captured. Slot attachments/finishes/optics and standard/light/heavy armor presets are saved in `user://loadouts.json` and applied in free-roam and Battlefield spawns; finish, attachment flags, optic choice and armor preset replicate to ENet remote rigs (non-iron optics use a generic 3P scope); other appearance settings remain local.
+The Godot player has exactly three equippable categories: Primary, Sidearm and Special. They map to a carbine/M4A1, pistol and selectable RPG-7 or recon drone; additional rifle families remain source/NPC/visual catalogs rather than separate player slots. NPCs do not use drones. Both 1P and 3P use the selected category; switching is `1`–`3` (plus existing next/previous gamepad or mouse-wheel input), holster/draw is `U`, reload `R`, melee `X`, grenade `G`, optics `P`, zoom `B`, flashlight `L`, and cover bandage `H`. The RPG or drone and primary weapon stow on the back, pistol on the hip, and a simple knife model is chest-sheathed and drawn for the existing melee hit logic. Knife animation is procedural, not motion-captured. Slot attachments/finishes/optics and standard/light/heavy armor bonuses are saved in `user://loadouts.json` and applied in free-roam and Battlefield spawns; finish, attachment flags, optic choice and armor preset replicate to ENet remote rigs (non-iron optics use a generic 3P scope). Armor does not change the fixed character model's appearance.
 
 **Drone (Godot 4.0, partial):** Select SPECIAL: DRONE in Loadout and save; draw slot 3 and fire to launch one disposable quadcopter. WASD/left stick moves, mouse/right stick looks, Space/A rises and C/Ctrl/B descends. Aim (right mouse / left trigger) tags a line-of-sight enemy NPC for 15 seconds (yellow minimap ring and HUD count); F/Y returns to the body, X/melee detonates using the existing 6 m, 150 damage blast. The body remains damageable and the blast also hurts nearby friendlies and the pilot. Battery lasts 90 seconds; expiry returns to the body, and range is approximately 180 m. Exit/expiry consumes the drone; choosing the special again or reinitializing the loadout replenishes it. The HUD shows battery, world-Y altitude, distance and tag count. Existing minimap hostile dots are not gated by spotting. ENet replicates special choice and a non-authoritative drone position/yaw visual at 15 Hz; battery, tags, collisions, explosions and damage are local and not synchronized, including damage to remote players. The campaign RPG pickup replaces the current Special with the launcher for that session. NPC drone use, drone targeting of remote players and authoritative multiplayer gameplay are not implemented. `drone_check.gd` and the two-peer replica portion of `multiplayer_check.gd` exercise headless behavior; visual/controller play has not been verified.
 
@@ -96,7 +96,7 @@ Lean is independent of the cover state and does not require cover. The player ca
 - The 3P rig mirrors the shoulder and commits to a proper two-handed aim stance: the torso squares up and yaws toward the stock side so the chest-mounted barrel stays parallel to the camera ray (verified ≤3° in `tests/shoulder_feedback_check.gd`), the spine pitches slightly into the stock, the support elbow drops, and the weapon anchor shifts laterally to the active shoulder (`shoulderSide` pose key in `character_rig.gd`). The head stays upright and tracks aim pitch instead of cheeking separately. Shoulder side is synced to multiplayer peers via `_rpc_peer_state(..., shoulder_val)`.
 - 3P bullets always originate at the muzzle and fly toward the crosshair hit (`player._fire()`), so the shooting line matches the visual barrel.
 - Movement spread now bleeds proportionally with speed (`(speed−1)/（SPRINT−1)`) instead of snapping to full `move_spread` at any movement, so aiming while walking is usable.
-- The rig raycasts both boot soles each grounded frame (`_ground_feet()` in `character_rig.gd`) and lifts/tilts the root so feet rest on ground, slopes, and objects instead of clipping through them.
+- The rig raycasts its procedural boot probes each grounded frame (`_ground_feet()` in `character_rig.gd`) and lifts/tilts the root. The imported model is fitted approximately; foot placement on slopes and objects remains unverified.
 
 ### 2.3 Stances
 
@@ -176,7 +176,7 @@ Godot ENet peers (`scripts/multiplayer_manager.gd`) synchronize:
 - Cover state (`in_cover`)
 - Lean state (`lean`)
 - Aim/firing/reload/weapon slot & tracers
-- Per-slot finish/attachment flags and optic selection, plus armor preset (cosmetics only; other character settings are not replicated)
+- Per-slot finish/attachment flags and optic selection, plus armor preset (the fixed character model does not display armor variants)
 - Drone special selection and visual craft position/yaw (not battery, tags, explosion or damage authority)
 - Health & remote hit damage
 - Vehicle occupancy metadata (`in_vehicle`, `vehicle_kind`) & match config (`mode`, `map`, `ruleset`); actual vehicles, seats, damage and authority are **not** replicated
@@ -229,7 +229,9 @@ The status pill (`player.get_stance_pill()`) reflects the current stance and cam
 
 ## 8. Character and Attachment System
 
-Players can customize:
+**Godot character model (partial):** The player, NPCs, remote peers and bodies share `godot/assets/chars/Nicholas_Beighley.glb`. Its skeleton follows the existing procedural poses and IK, not the GLB's walking/running clips. The first-person viewmodel is unchanged. Character appearance options are disabled and faction/armor outfits are not shown; armor bonuses still apply. The model was pose-rendered and headlessly checked, not fully playtested. Later characters require compatible bones, proportions, rest pose and orientation or further retargeting.
+
+The broader design includes:
 
 - Skin tone
 - Hair style and color

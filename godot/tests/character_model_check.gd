@@ -1,0 +1,57 @@
+extends SceneTree
+
+const Rig = preload("res://scripts/character_rig.gd")
+const NPCActor = preload("res://scripts/npc_actor.gd")
+
+
+func _init() -> void:
+	var rig := Rig.new()
+	root.add_child(rig)
+	rig.build({"military": true, "drawn": true, "weaponIndex": Rig.SLOT_RIFLE})
+	await process_frame
+	assert(rig.character_model != null, "Imported character model must load")
+	var skeleton: Skeleton3D = rig.character_model.skeleton
+	assert(skeleton != null and skeleton.get_bone_count() > 0)
+	assert(not (rig.right_hand as MeshInstance3D).visible, "Procedural body must be hidden")
+	assert(rig.weapon_models[Rig.SLOT_RIFLE].visible, "Held equipment must remain visible")
+
+	var hip_heights: Array[float] = []
+	for pose in [
+		{"hasWeapon": true, "aiming": true},
+		{"hasWeapon": true, "aiming": true, "crouching": 1.0},
+		{"hasWeapon": true, "aiming": true, "prone": 1.0},
+	]:
+		for i in range(60):
+			rig.set_pose(pose)
+		skeleton.force_update_all_bone_transforms()
+		hip_heights.append(skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("Hips")).origin).y)
+		for pair in [["LeftHand", rig.left_hand], ["RightHand", rig.right_hand]]:
+			var hand := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone(pair[0])).origin)
+			assert(hand.distance_to((pair[1] as Node3D).global_position) < 0.04, "Imported hands must follow the procedural weapon grips")
+		var shoulder_amount: float = rig.aim_blend * (1.0 - rig.prone_blend)
+		var grips := [
+			["LeftHand", Vector3(shoulder_amount * 0.05, -0.04, -0.30)],
+			["RightHand", Vector3(-shoulder_amount * 0.06, -0.05, -0.02)],
+		]
+		for grip in grips:
+			var hand := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone(grip[0])).origin)
+			assert(hand.distance_to(rig.weapon_anchor.to_global(grip[1])) < 0.10, "Imported hands must reach the weapon")
+		var left_upper := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("LeftUpLeg")).origin)
+		var left_knee := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("LeftLeg")).origin)
+		assert(rig.left_leg_hitbox.global_position.distance_to((left_upper + left_knee) * 0.5) < 0.01, "Leg hitbox must follow the imported thigh")
+		if not pose.has("prone"):
+			for toe in ["LeftToeBase", "RightToeBase"]:
+				var toe_y := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone(toe)).origin).y
+				assert(toe_y > -0.02 and toe_y < 0.15, "Standing and crouched feet must remain near the ground")
+	assert(hip_heights[0] > hip_heights[1] + 0.2 and hip_heights[1] > hip_heights[2] + 0.2, "Imported skeleton must follow crouch and prone")
+
+	rig.build({"drawn": false})
+	await process_frame
+	assert(rig.character_model != null and rig.character_model.visible)
+	assert(not rig.weapon_anchor.visible, "Unarmed character should not show a held weapon")
+	var npc := NPCActor.new()
+	root.add_child(npc)
+	npc.setup({"type": "ped"})
+	assert(npc.rig.character_model != null, "NPCs must use the imported model")
+	print("CHARACTER_MODEL_CHECK import, NPC, poses, grips, hitboxes and rebuild OK")
+	quit(0)

@@ -329,7 +329,7 @@ func _build_ui() -> void:
 	tab_containers["loadout"] = load_vb
 
 	var c_lbl := Label.new()
-	c_lbl.text = "CHARACTER CUSTOMIZATION:"
+	c_lbl.text = "CHARACTER APPEARANCE: FIXED MODEL (CUSTOMIZATION TEMPORARILY UNAVAILABLE)"
 	load_vb.add_child(c_lbl)
 
 	var char_row1 := HBoxContainer.new()
@@ -346,6 +346,8 @@ func _build_ui() -> void:
 	buttons["accent_color"] = _btn(char_row2, "ACCENT COLOR", Callable(self, "_cycle_accent_color"))
 	buttons["pants_color"] = _btn(char_row2, "PANTS COLOR", Callable(self, "_cycle_pants_color"))
 	buttons["camo"] = _btn(char_row2, "CAMO PATTERN", Callable(self, "_cycle_camo"))
+	for key in ["skin", "hair_style", "hair_color", "outfit", "accessory", "shirt_color", "accent_color", "pants_color", "camo"]:
+		(buttons[key] as Button).disabled = true
 
 	var g_lbl := Label.new()
 	g_lbl.text = "GUNSMITH (5 ATTACHMENT SLOTS + FINISH):"

@@ -1,9 +1,12 @@
 extends Node3D
 const WeaponsData = preload("res://scripts/weapons_data.gd")
 const MuzzleFlashFX = preload("res://scripts/muzzle_flash_fx.gd")
+const CharacterModel = preload("res://scripts/character_model.gd")
 const LEG_SEG := 0.38
 const SOLE_DROP := 0.0
 const TOE_LEN := 0.13
+const ARM_UPPER := 0.195
+const ARM_LOWER := 0.213
 ## Articulated low-poly character rig with 2-bone analytical arm IK.
 ##
 ## Port of KC.buildCustomPersonMesh + KC.applyCharacterPose (js/multiplayer.js).
@@ -77,6 +80,8 @@ var left_leg: Node3D
 var left_knee: Node3D
 var right_leg: Node3D
 var right_knee: Node3D
+var left_leg_hitbox: Area3D
+var right_leg_hitbox: Area3D
 
 # --- weapons ------------------------------------------------------------------
 var weapon_anchor: Node3D
@@ -114,6 +119,7 @@ var blade_yaw := 0.0
 var recoil_kick := 0.0
 var _muzzle_timer := 0.0
 var _breathe_t := 0.0
+var character_model: Node3D
 
 
 func build(opts: Dictionary = {}) -> void:
@@ -130,9 +136,18 @@ func build(opts: Dictionary = {}) -> void:
 	var cfg := _config_for(opts)
 	var mats := _materials(cfg)
 	_build_body(mats, cfg)
-	_build_chest_holster(mats, int(opts.get("grenades", 0)))
 	_build_arms(mats)
 	_build_legs(mats)
+	character_model = CharacterModel.new()
+	add_child(character_model)
+	if character_model.setup(self):
+		for body_part in [lower_body, upper_body]:
+			for mesh in body_part.find_children("*", "MeshInstance3D", true, false):
+				(mesh as MeshInstance3D).visible = false
+	else:
+		character_model.queue_free()
+		character_model = null
+	_build_chest_holster(mats, int(opts.get("grenades", 0)))
 	_build_weapons(mats, cfg)
 	_build_muzzle()
 	_build_hitboxes()
@@ -413,11 +428,11 @@ func _build_body(m: Dictionary, cfg: Dictionary) -> void:
 
 # ------------------------------------------------------------------- arms ----
 func _build_arms(m: Dictionary) -> void:
-	var made := _make_arm(m, -0.26)
+	var made := _make_arm(m, -0.185)
 	left_arm = made[0]
 	left_forearm = made[1]
 	left_hand = made[2]
-	made = _make_arm(m, 0.26)
+	made = _make_arm(m, 0.185)
 	right_arm = made[0]
 	right_forearm = made[1]
 	right_hand = made[2]
@@ -430,8 +445,8 @@ func _make_arm(m: Dictionary, x: float) -> Array:
 	var sleeve_mat: Material = m["armor"] if military else m["shirt"]
 	_sphere(shoulder, 0.082, sleeve_mat, Vector3.ZERO, Vector3(1.0, 1.05, 1.0))
 
-	var upper_len := 0.30
-	var lower_len := 0.30
+	var upper_len := ARM_UPPER
+	var lower_len := ARM_LOWER
 	_cyl(shoulder, 0.070, 0.058, upper_len, sleeve_mat, Vector3(0, -upper_len * 0.5, 0))
 	if military:
 		_cyl(shoulder, 0.078, 0.072, 0.12, m["armor"], Vector3(0, -0.06, 0))
@@ -791,15 +806,15 @@ func set_grenade_count(count: int) -> void:
 func _build_hitboxes() -> void:
 	_add_hitbox(head_pivot, "head", 0.22, Vector3(0, 0.18, 0))
 	_add_hitbox(chest, "torso", 0.34, Vector3(0, 0.36, 0))
-	_add_hitbox(left_arm, "limb", 0.16, Vector3(0, -0.22, 0))
-	_add_hitbox(right_arm, "limb", 0.16, Vector3(0, -0.22, 0))
-	_add_hitbox(left_leg, "limb", 0.16, Vector3(0, -0.28, 0))
-	_add_hitbox(right_leg, "limb", 0.16, Vector3(0, -0.28, 0))
+	_add_hitbox(left_arm, "limb", 0.16, Vector3(0, -0.14, 0))
+	_add_hitbox(right_arm, "limb", 0.16, Vector3(0, -0.14, 0))
+	left_leg_hitbox = _add_hitbox(left_leg, "limb", 0.16, Vector3(0, -0.28, 0))
+	right_leg_hitbox = _add_hitbox(right_leg, "limb", 0.16, Vector3(0, -0.28, 0))
 
 
-func _add_hitbox(parent: Node3D, part: String, radius: float, offset: Vector3) -> void:
+func _add_hitbox(parent: Node3D, part: String, radius: float, offset: Vector3) -> Area3D:
 	if parent == null:
-		return
+		return null
 	var area := Area3D.new()
 	area.collision_layer = 8   # layer 4: character hitboxes
 	area.collision_mask = 0
@@ -814,6 +829,7 @@ func _add_hitbox(parent: Node3D, part: String, radius: float, offset: Vector3) -
 	col.shape = sp
 	area.add_child(col)
 	parent.add_child(area)
+	return area
 
 
 func set_owner_actor(actor: Node) -> void:
@@ -1183,6 +1199,9 @@ func set_pose(pose: Dictionary) -> void:
 			right_forearm.rotation = Vector3(lerpf(right_forearm.rotation.x, r_el_x, 0.35), 0.0, 0.0)
 		if left_forearm:
 			left_forearm.rotation = Vector3(lerpf(left_forearm.rotation.x, l_el_x, 0.35), 0.0, 0.0)
+	if character_model:
+		character_model.update_pose()
+		character_model.align_upper_body()
 
 
 func _solve_arms_to_weapon(is_long_gun: bool, reloading: bool, reload_wave: float, aim_shoulder: float = 0.0) -> void:
@@ -1201,7 +1220,7 @@ func _solve_arms_to_weapon(is_long_gun: bool, reloading: bool, reload_wave: floa
 		{"shoulder": right_arm, "point": right_grip},
 		{"shoulder": left_arm, "point": support_grip},
 	]
-	# Pull weapon_anchor inward if either grip exceeds arm reach (0.59 m).
+	var max_reach := ARM_UPPER + ARM_LOWER - 0.01
 	for _iter in range(10):
 		var adjusted := false
 		for g in grips:
@@ -1211,8 +1230,8 @@ func _solve_arms_to_weapon(is_long_gun: bool, reloading: bool, reload_wave: floa
 			var target: Vector3 = weapon_anchor.transform * (g["point"] as Vector3)
 			var offset: Vector3 = target - sh.position
 			var dist := offset.length()
-			if dist > 0.5901:
-				weapon_anchor.position -= offset * ((dist - 0.59) / dist)
+			if dist > max_reach:
+				weapon_anchor.position -= offset * ((dist - max_reach) / dist)
 				adjusted = true
 		if not adjusted:
 			break
@@ -1226,7 +1245,7 @@ func _grip_arm(shoulder: Node3D, elbow: Node3D, grip_local: Vector3, side: float
 		return
 	var target: Vector3 = weapon_anchor.transform * grip_local
 	var delta := target - shoulder.position
-	var dist := minf(delta.length(), 0.599)
+	var dist := minf(delta.length(), ARM_UPPER + ARM_LOWER - 0.001)
 	if dist < 0.001:
 		return
 	var dir := delta / delta.length()
@@ -1239,12 +1258,12 @@ func _grip_arm(shoulder: Node3D, elbow: Node3D, grip_local: Vector3, side: float
 		bend = Vector3(side, 0.0, 0.0)
 	else:
 		bend = bend.normalized()
-	var along := dist * 0.5
-	var perp := sqrt(maxf(0.0, 0.3 * 0.3 - along * along))
+	var along := (ARM_UPPER * ARM_UPPER - ARM_LOWER * ARM_LOWER + dist * dist) / (2.0 * dist)
+	var perp := sqrt(maxf(0.0, ARM_UPPER * ARM_UPPER - along * along))
 	var elbow_offset := dir * along + bend * perp
 	var sh_quat := _quat_from_to(Vector3.DOWN, elbow_offset.normalized())
 	shoulder.quaternion = sh_quat
-	var forearm_world := dir * dist - elbow_offset.normalized() * 0.3
+	var forearm_world := dir * dist - elbow_offset.normalized() * ARM_UPPER
 	var forearm_local := (sh_quat.inverse() * forearm_world).normalized()
 	elbow.quaternion = _quat_from_to(Vector3.DOWN, forearm_local)
 

@@ -85,11 +85,10 @@ func _init() -> void:
 		assert(not menu.visible and player.armed and player.bf_mode, "Player must deploy armed in BF mode")
 	print("MENU_CHECK mp_all_4_modes_via_ui=OK")
 
-	# 3. Loadout Tab: 5-slot Gunsmith & Character customization buttons
+	# 3. Loadout Tab: 5-slot Gunsmith and unavailable appearance controls
 	menu.open_menu("loadout")
-	menu.buttons["skin"].pressed.emit()
-	menu.buttons["outfit"].pressed.emit()
-	menu.buttons["camo"].pressed.emit()
+	for key in ["skin", "hair_style", "hair_color", "outfit", "accessory", "shirt_color", "accent_color", "pants_color", "camo"]:
+		assert(menu.buttons[key].disabled, "Fixed character appearance controls must be disabled")
 	menu.buttons["optic"].pressed.emit()
 	menu.buttons["barrel"].pressed.emit()
 	menu.buttons["muzzle"].pressed.emit()

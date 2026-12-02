@@ -215,6 +215,7 @@ func _init() -> void:
 	assert(connected, "ENet peers failed to connect & sync state/match on 127.0.0.1")
 	assert(synced[0] == ["ctf", "quarry", "core"], "Client did not receive synced match config")
 	var remote_entry: Dictionary = host_mp.remote_peers.values()[0]
+	assert(remote_entry["rig"].character_model != null, "Remote peers must use the imported character model")
 	for _slot_wait in range(30):
 		host_mp.multiplayer.poll()
 		client_mp.multiplayer.poll()
