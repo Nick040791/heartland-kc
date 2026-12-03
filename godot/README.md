@@ -38,6 +38,41 @@ ENet sends the chosen special and a 15 Hz visual craft position/yaw; it does not
 - **`scripts/multiplayer_manager.gd`**: Native Godot 4 `ENetMultiplayerPeer` networking (`HOST MATCH`, `JOIN MATCH`, `DISCONNECT`, 15 Hz state sync with remote `CharacterRig` 2-bone weapon IK, match config broadcast `_rpc_sync_match`, tracer broadcast `_rpc_weapon_fire`, and reliable remote hit damage `_rpc_player_hit`).
 - **`scripts/npc_actor.gd` & `scripts/npc_manager.gd`**: Armed civilian/militia/squad/enemy NPCs using `CharacterRig` with weapon IK, combat/AI states, tactical objective routing, and hitbox damage.
 - **`scripts/vehicle.gd` & `scripts/vehicle_manager.gd`**: Drivable vehicles (cars, police cruisers, humvees, tanks, helicopters, jets, boats), enter/exit (`F`), first/third-person toggle (`V`), cockpit geometry and vehicle telemetry. The M1 Abrams, M-ATV (humvee/armored) and F-22 now render the authored meshes in `assets/vehicles/` for both exterior and cockpit-interior views through **`scripts/vehicle_model.gd`** (authored noses point -X, so all three share one yaw; footprint scaling, ground seating, and per-kind cockpit eyes measured by raycasting forward clearance — Abrams is hatch-up `zf 0.55/yf 1.10`, M-ATV driver seat offset left of the A-pillar, F-22 behind the canopy bow); cars, police, helicopters and boats keep the procedural bodies. NPC vehicle use is partial; see below.
+### Editing vehicle 1P (cockpit) views
+
+Cockpit views are authored data, not hand-placed nodes — you tune numbers, not a
+scene. Everything lives in **`scripts/vehicle_model.gd`**:
+
+`SEAT` maps a vehicle kind to the driver's eye inside that vehicle's
+`*_interior.glb`:
+
+| key | meaning |
+|---|---|
+| `zf` | position along the interior's AABB Z, **0 = dashboard end**, 1 = rear. The cockpit mesh is yawed 180°, so +Z is the vehicle's *front*. |
+| `yf` | height as a fraction of the interior AABB, 0 = floor, 1 = roof. Values > 1 put the eye above the hull (used by the Abrams hatch). |
+| `xf` | sideways offset as a fraction of the AABB width. Negative = driver's side (used by the M-ATV to clear the dash A-pillar). |
+| `scale` | how large the interior reads at the camera. Bigger = smaller cockpit. |
+
+To change a view:
+
+1. Edit the `SEAT` entry for that kind (`tank`, `armored`, `humvee`, `plane`).
+2. Enter the vehicle in-game, press `V` for the cockpit camera, and look around.
+3. Raycast check — the seat should be **inside** the hull with a **clear forward
+   cone**. `_aabb_of()`/`build_interior()` in the same file is the code path; the
+   values currently committed were measured by casting a 5×5 raft of forward
+   rays from a grid of candidates and taking the position with the most
+   clearance that was still inside the hull.
+
+Camera lens lives in `scripts/vehicle.gd` → `_build_cockpit_cam()`:
+`_cam_cockpit.fov` (70 tank / 78 plane / 76 the rest). Raise it if the canopy
+frame crowds the view.
+
+Meshes are picked by `EXTERIOR` / `INTERIOR` maps in the same file; drop a new
+`.glb` in `assets/vehicles/<name>/` and point the map at it. Authored models are
+expected **nose toward -X** (that is why every entry shares the same yaw) — a
+model authored differently needs its own entry in `MODEL_YAW`, and
+`FOOTPRINT` sets how big it is scaled.
+
 - **`scripts/cinematic_camera.gd`**: Letterboxed cinematic camera sequences.
 - **`scripts/day_night_weather.gd`**: Dynamic time-of-day lighting, weather/rain particle effects, and NVG / thermal vision toggles.
 - **`scripts/audio_manager.gd`** (`assets/audio/sfx/`): 25 WAV/MP3 SFX assets with a 16-player 3D audio pool.

@@ -37,6 +37,7 @@ func _ready() -> void:
 
 func _choose(choice: String) -> void:
 	if choice == "quit":
+		# The main menu never builds a world, so there is nothing to release.
 		get_tree().quit()
 	elif choice == "editor":
 		get_tree().change_scene_to_file("res://scenes/map_editor.tscn")

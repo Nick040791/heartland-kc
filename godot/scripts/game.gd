@@ -209,8 +209,38 @@ func _clear_player_bodies() -> void:
 		body.queue_free()
 
 
+var _shutting_down := false
+
+
 func _on_quit_requested() -> void:
-	get_tree().quit()
+	if _shutting_down:
+		return
+	_shutting_down = true
+	# The request arrives from a menu button's signal, so never free the scene
+	# (which owns that button) inside the emit; defer the destructive part.
+	_finish_shutdown.call_deferred()
+
+
+## Clears the engine model caches and frees the world plus this scene before
+## quitting, so Godot does not report "allocations were leaked at exit" for
+## meshes/materials still held by the renderer.
+func _finish_shutdown() -> void:
+	var tree := get_tree()
+	if tree == null:
+		queue_free()
+		return
+	for key in ["weapon_model_cache", "muzzle_star_img"]:
+		if Engine.has_meta(key):
+			Engine.remove_meta(key)
+	# Free the scene's contents (world, player rig, viewmodel, HUD) but not this
+	# node: queue_free()ing `self` would cancel the coroutine still awaiting
+	# frames, so the quit below would never run.
+	for child in get_children():
+		child.queue_free()
+	# Give the renderer a couple of frames to drop the freed resources.
+	await tree.process_frame
+	await tree.process_frame
+	tree.quit()
 
 
 func start_freeroam(base_map: String = "north_sea") -> void:
