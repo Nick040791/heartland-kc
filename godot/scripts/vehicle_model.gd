@@ -24,13 +24,13 @@ const FOOTPRINT := {
 	"humvee": Vector3(2.5, 2.1, 5.4),
 	"plane": Vector3(9.5, 2.0, 8.6),
 }
-## Yaw (radians) applied to each authored model before it faces the game's -Z.
-## Most meshes are authored nose toward +X; the F-22 is mirrored.
+## Yaw so the authored nose (-X, verified with marker renders for all three
+## models) maps onto the game's forward (-Z).
 const MODEL_YAW := {
 	"tank": -PI * 0.5,
 	"armored": -PI * 0.5,
 	"humvee": -PI * 0.5,
-	"plane": PI * 0.5,
+	"plane": -PI * 0.5,
 }
 ## Turret/barrel offsets per kind, relative to the vehicle origin.
 const TURRET := {
@@ -40,13 +40,16 @@ const TURRET := {
 }
 ## Cockpit seat used by the interior mesh: offsets are in the interior's own
 ## space, so each kind only needs the eye height and how deep to sit.
+## Cockpit eye as a fraction of the interior mesh's own AABB. `zf` runs from the
+## mesh's -Z end (0) to +Z end (1); the meshes are yawed 180 deg, so +Z is the
+## vehicle's front. `yf` runs floor (0) to roof (1). Values were measured by
+## raycasting a raft of forward rays from a grid of candidate points and taking
+## the highest-clearance position that is still inside the hull.
 const SEAT := {
-	# "back" pushes the eye toward the rear of the cockpit, "up" raises it, and
-	# "scale" tunes how large the cockpit reads at the camera.
-	"tank": {"scale": 1.5, "back": 0.75, "up": 0.16},
-	"armored": {"scale": 2.4, "back": 0.34, "up": 0.02},
-	"humvee": {"scale": 2.4, "back": 0.34, "up": 0.02},
-	"plane": {"scale": 2.6, "back": 0.34, "up": 0.10},
+	"tank": {"zf": 0.55, "yf": 1.10, "scale": 2.0},
+	"armored": {"zf": 0.50, "yf": 0.82, "scale": 2.6, "xf": -0.22},
+	"humvee": {"zf": 0.50, "yf": 0.82, "scale": 2.6, "xf": -0.22},
+	"plane": {"zf": 0.42, "yf": 0.82, "scale": 2.6},
 }
 
 
@@ -107,12 +110,17 @@ static func build_interior(parent: Node3D, kind: String) -> Node3D:
 	var seat: Dictionary = SEAT[kind]
 	var s := float(seat["scale"])
 	holder.scale = Vector3.ONE * s
-	# Put the driver's eye at the anchor origin. The dashboard is at the mesh's
-	# -Z end, so bias the eye backward (+Z) and slightly up into the seat.
 	var aabb := _aabb_of(inst)
-	var centre := aabb.position + aabb.size * 0.5
-	var eye_local := centre + Vector3(0.0, aabb.size.y * 0.5 * float(seat["up"]), aabb.size.z * float(seat["back"]))
-	holder.position = -(eye_local * s)
+	# `xf` shifts the eye sideways onto the driver's seat where the canopy has
+	# a centre pillar (ATV/Humvee dash), so the view is not split by it.
+	var eye_local := Vector3(
+		aabb.size.x * float(seat.get("xf", 0.0)),
+		aabb.position.y + aabb.size.y * float(seat["yf"]),
+		aabb.position.z + aabb.size.z * float(seat["zf"]))
+	# The holder is yawed and scaled, so the eye offset goes through its basis;
+	# a plain negate would mirror the seat along X and Z.
+	# eye_local is already in mesh units; the holder scale is applied by the basis.
+	holder.position = -(holder.transform.basis * eye_local)
 	_shadow_off_and_material(inst)
 	return holder
 

@@ -332,7 +332,7 @@ func _build_cockpit_cam() -> void:
 	# Authored cockpits are seated at the model's own eye point, so the camera
 	# only needs to sit at the vehicle origin with a kind-appropriate FOV.
 	if VehicleModel.has_interior(kind):
-		_cam_cockpit.fov = 66.0 if kind == "tank" else (78.0 if kind == "plane" else 72.0)
+		_cam_cockpit.fov = 70.0 if kind == "tank" else (78.0 if kind == "plane" else 76.0)
 		_cam_cockpit.position = Vector3.ZERO
 		_cam_cockpit.rotation = Vector3.ZERO
 		_visual.add_child(_cam_cockpit)
