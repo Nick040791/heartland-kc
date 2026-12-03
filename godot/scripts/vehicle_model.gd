@@ -65,12 +65,27 @@ const PARTS := {
 	"heli": {
 		"hull": "res://assets/vehicles/viper/viper_hull.glb",
 		"hull_len": 1.0,
-		"main_rotor": "res://assets/vehicles/viper/viper_main_rotor.glb",
-		"main_rotor_at": Vector3(0.0, 0.175, 0.02),
-		"main_rotor_size": 1.0,
+		# Measured from the hull mesh: the rotor head tops out at y 0.1643 over
+		# z ~0.13, and the fin's hub boss is centred at (x +-0.021, y 0.100,
+		# z -0.4785). `main_rotor_at` is the blade plane, so the mast hangs down
+		# onto the roof rather than standing proud as a column.
+		#
+		# The main rotor is our own build, not the supplied GLB: that GLB's tall
+		# gearbox stack reads as a black column once scaled to the hull. Diameter
+		# is 14.63 m against a 17.78 m fuselage (0.82), in authored hull units.
+		"main_rotor_procedural": true,
+		"main_rotor_at": Vector3(0.0, 0.176, 0.132),
+		"main_rotor_diameter": 0.823,
+		"main_rotor_mast": 0.034,
+		"main_rotor_blades": 4,
+		"main_rotor_chord": 0.072,
 		"tail_rotor": "res://assets/vehicles/viper/viper_tail_rotor.glb",
-		"tail_rotor_at": Vector3(0.0, 0.235, -0.455),
-		"tail_rotor_size": 0.22,
+		"tail_rotor_at": Vector3(-0.021, 0.100, -0.4785),
+		# Sized against the fin it mounts on (0.189 tall in this mesh), not just
+		# the fuselage, so the blades read at the real AH-1Z's rotor/fin ratio
+		# (~1.03 here vs 1.24 real) instead of looking undersized.
+		"tail_rotor_size": 0.195,
+		"tail_rotor_disc": "x",
 		# Nose cannon, roughly where the procedural heli put its muzzle.
 		"muzzle_local": Vector3(0.0, -0.10, 0.62),
 	},
@@ -295,23 +310,18 @@ static func build_parts(parent: Node3D, kind: String) -> Dictionary:
 	var cupola: Node3D = null
 	var gun: Node3D = null
 
-	# Rotating parts (helicopter rotors).
+	# Rotating parts (helicopter rotors). Each rotor GLB is normalised to its own
+	# unit box, so it needs its real span and its authored disc axis re-derived:
+	# the main rotor's mast hangs below its blades, and the tail rotor's disc is
+	# authored in XY (axis Z) and must be yawed onto the fin's lateral boss.
 	var main_rotor: Node3D = null
 	var tail_rotor: Node3D = null
-	if spec.has("main_rotor") and ResourceLoader.exists(String(spec["main_rotor"])):
-		main_rotor = (load(String(spec["main_rotor"])) as PackedScene).instantiate()
-		main_rotor.position = spec.get("main_rotor_at", Vector3(0.0, 0.2, 0.0))
-		var mr := maxf(_aabb_of(main_rotor).size.z, 1e-4)
-		main_rotor.scale = Vector3.ONE * (float(spec.get("main_rotor_size", 1.0)) / mr)
-		root.add_child(main_rotor)
-		_ensure_materials(main_rotor)
+	if bool(spec.get("main_rotor_procedural", false)):
+		main_rotor = _build_main_rotor(root, spec)
+	elif spec.has("main_rotor") and ResourceLoader.exists(String(spec["main_rotor"])):
+		main_rotor = _place_rotor(root, String(spec["main_rotor"]), spec, "main_rotor")
 	if spec.has("tail_rotor") and ResourceLoader.exists(String(spec["tail_rotor"])):
-		tail_rotor = (load(String(spec["tail_rotor"])) as PackedScene).instantiate()
-		tail_rotor.position = spec.get("tail_rotor_at", Vector3(0.0, 0.12, -0.47))
-		var tr := maxf(_aabb_of(tail_rotor).size.y, 1e-4)
-		tail_rotor.scale = Vector3.ONE * (float(spec.get("tail_rotor_size", 0.22)) / tr)
-		root.add_child(tail_rotor)
-		_ensure_materials(tail_rotor)
+		tail_rotor = _place_rotor(root, String(spec["tail_rotor"]), spec, "tail_rotor")
 
 	# Traversing turret + elevating barrel (authored separate from the hull).
 	if spec.has("turret") and ResourceLoader.exists(String(spec["turret"])):
@@ -380,6 +390,191 @@ static func build_parts(parent: Node3D, kind: String) -> Dictionary:
 		"tail_rotor": tail_rotor,
 		"muzzle_local": spec.get("muzzle_local", Vector3(0.0, 0.10, -0.55)),
 	}
+
+
+## Builds our own main rotor instead of using the supplied GLB. The authored
+## rotor carries a tall gearbox stack that reads as a black column once the hull
+## scales it up, so this builds the whole assembly to the hull's real dimensions:
+## a short mast seated on the fuselage roof, a hub, and low-poly tapered blades.
+## `main_rotor_diameter` and `main_rotor_mast` are in AUTHORED hull units, so it
+## scales with the model holder like every other part.
+static func _build_main_rotor(root: Node3D, spec: Dictionary) -> Node3D:
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.055, 0.058, 0.065)
+	dark.roughness = 0.62
+	dark.metallic = 0.25
+	var hub_mat := StandardMaterial3D.new()
+	hub_mat.albedo_color = Color(0.10, 0.105, 0.115)
+	hub_mat.roughness = 0.5
+	hub_mat.metallic = 0.45
+
+	var pivot := Node3D.new()
+	pivot.name = "MainRotor"
+	pivot.position = spec.get("main_rotor_at", Vector3.ZERO)
+	root.add_child(pivot)
+
+	var radius := float(spec.get("main_rotor_diameter", 0.823)) * 0.5
+	var mast := float(spec.get("main_rotor_mast", 0.035))
+	var blades := int(spec.get("main_rotor_blades", 4))
+	var chord := float(spec.get("main_rotor_chord", 0.085))
+
+	# Mast: a short tapered drum sitting on the roof, hidden from the pivot down.
+	if mast > 0.0:
+		var mast_mesh := CylinderMesh.new()
+		mast_mesh.top_radius = radius * 0.09
+		mast_mesh.bottom_radius = radius * 0.13
+		mast_mesh.height = mast
+		mast_mesh.radial_segments = 6
+		mast_mesh.rings = 1
+		var mast_node := MeshInstance3D.new()
+		mast_node.name = "Mast"
+		mast_node.mesh = mast_mesh
+		mast_node.material_override = hub_mat
+		# The pivot is the blade plane, so the mast hangs below it.
+		mast_node.position = Vector3(0.0, -mast * 0.5, 0.0)
+		mast_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		pivot.add_child(mast_node)
+
+	# Hub: a flattened block the blade roots bolt into. Sized to cover the
+	# rotor head the hull already models, so the assembly has no visible seam.
+	var hub_mesh := BoxMesh.new()
+	hub_mesh.size = Vector3(radius * 0.17, radius * 0.085, radius * 0.17)
+	var hub_node := MeshInstance3D.new()
+	hub_node.name = "Hub"
+	hub_node.mesh = hub_mesh
+	hub_node.material_override = hub_mat
+	pivot.add_child(hub_node)
+
+	# Blades: a low-poly tapered plank each, rotating about the hub. Built as one
+	# convex prism so the silhouette stays faceted instead of reading as a plane.
+	for i in range(blades):
+		var blade := MeshInstance3D.new()
+		blade.name = "Blade%d" % i
+		blade.mesh = _blade_mesh(radius, chord)
+		blade.material_override = dark
+		var holder := Node3D.new()
+		holder.rotation.y = TAU * float(i) / float(maxi(blades, 1))
+		holder.add_child(blade)
+		pivot.add_child(holder)
+	return pivot
+
+
+## One tapered rotor blade, authored along +X from the hub out to `radius`.
+## A cambered, slightly coned plank with a swept tip, so it reads as a blade in
+## silhouette rather than a flat card.
+static func _blade_mesh(radius: float, chord: float) -> ArrayMesh:
+	var r0 := radius * 0.14          # root, buried in the hub
+	var thick := maxf(chord * 0.19, 0.006)
+	var t := thick * 0.5
+	var root_c := chord * 0.5
+	var tip_c := chord * 0.26
+	# Blades cone up a little as they run out, like a loaded rotor.
+	var cone := radius * 0.03
+	# Sweep the tip back so the disc is not a perfect cross.
+	var sweep := -chord * 0.28
+	# Section corners: leading/trailing edge at root and tip, doubled for thickness.
+	var pts := [
+		Vector3(r0, t, -root_c), Vector3(radius, cone + t * 0.6, -tip_c * 0.5 + sweep),
+		Vector3(radius, cone + t * 0.6, tip_c + sweep), Vector3(r0, t, root_c),
+		Vector3(r0, -t, root_c), Vector3(radius, cone - t * 0.6, tip_c + sweep),
+		Vector3(radius, cone - t * 0.6, -tip_c * 0.5 + sweep), Vector3(r0, -t, -root_c),
+	]
+	# Quads around the blade, then the root cap. Wound so normals face out.
+	var faces := [
+		[0, 1, 2], [0, 2, 3],          # top
+		[4, 5, 6], [4, 6, 7],          # bottom
+		[3, 2, 5], [3, 5, 4],          # trailing edge
+		[7, 6, 1], [7, 1, 0],          # leading edge
+		[0, 3, 4], [0, 4, 7],          # root cap
+		[1, 6, 5], [1, 5, 2],          # tip cap
+	]
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	for f in faces:
+		var a: Vector3 = pts[f[0]]
+		var b: Vector3 = pts[f[1]]
+		var c: Vector3 = pts[f[2]]
+		var n := (b - a).cross(c - a).normalized()
+		verts.append(a); verts.append(b); verts.append(c)
+		normals.append(n); normals.append(n); normals.append(n)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## Places one authored rotor mesh. The rotor GLBs are each normalised into
+## their own unit box, so the assembly cannot assume a shared scale or axis:
+##   * the main rotor's disc lies in XZ (spin about Y) with its mast hanging
+##     below the blades, so the blades set the span and the mast centre is the
+##     true pivot - otherwise the blades orbit off the hub;
+##   * the tail rotor's disc is authored in XY (axis Z) and is yawed onto the
+##     tail fin's lateral boss.
+## Returns the pivot node; the vehicle spins it about `disc_axis`.
+static func _place_rotor(root: Node3D, path: String, spec: Dictionary, key: String) -> Node3D:
+	var spin_about_y := bool(spec.get(key + "_disc", "y") == "y")
+	var mesh: Node3D = (load(path) as PackedScene).instantiate()
+	var v: Array = _vertices(mesh)
+	var aabb := _aabb_of(mesh)
+
+	# Split the mesh into "disc" (the spinning blades) and everything below it
+	# (the mast/gearbox). Only the main rotor has a meaningful split: its mast
+	# hangs below the blades along Y. The tail rotor is a flat plate, so all of it
+	# is disc.
+	var split := aabb.position.y - 1.0
+	if spin_about_y:
+		split = aabb.position.y + aabb.size.y * 0.72
+	var disc_lo := Vector3(9e9, 9e9, 9e9)
+	var disc_hi := Vector3(-9e9, -9e9, -9e9)
+	for p in v:
+		if p.y < split:
+			continue
+		disc_lo.x = minf(disc_lo.x, p.x); disc_lo.y = minf(disc_lo.y, p.y); disc_lo.z = minf(disc_lo.z, p.z)
+		disc_hi.x = maxf(disc_hi.x, p.x); disc_hi.y = maxf(disc_hi.y, p.y); disc_hi.z = maxf(disc_hi.z, p.z)
+
+	var disc := disc_hi - disc_lo
+	var span := disc.z if spin_about_y else disc.y
+	var scale := float(spec.get(key + "_size", 1.0)) / maxf(span, 1e-4)
+
+	# The pivot goes on the hub. Use the BLADE disc's centre in the plane it
+	# turns in, not the whole mesh's: the authored gearbox adds a little
+	# asymmetry to the mast, and offsetting the spin axis makes the blades orbit
+	# off the hub instead of turning on it.
+	var hub := (disc_lo + disc_hi) * 0.5
+	if spin_about_y:
+		# Seat the blade plane on the pivot so it turns in the horizontal plane.
+		hub.y = disc_lo.y
+
+	var pivot := Node3D.new()
+	pivot.name = "MainRotor" if spin_about_y else "TailRotor"
+	pivot.position = spec.get(key + "_at", Vector3.ZERO)
+	pivot.rotation.y = float(spec.get(key + "_yaw", 0.0))
+	pivot.scale = Vector3.ONE * scale
+	root.add_child(pivot)
+	# Undo the hub offset in authored units; the pivot's scale carries it.
+	mesh.position = -hub
+	if not spin_about_y:
+		# Authored disc is XY (axis Z); the fin wants it in ZY (axis X).
+		mesh.rotation.y = PI * 0.5
+	pivot.add_child(mesh)
+	_ensure_materials(mesh)
+	return pivot
+
+## All mesh vertices in `root`'s own space, used to measure authored parts.
+static func _vertices(root: Node) -> Array:
+	var out: Array = []
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var xf := mi.transform
+		for s in range(mi.mesh.get_surface_count()):
+			for p in (mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+				out.append(xf * p)
+	return out
 
 
 ## Assigns a material to any surface that has none (empty surfaces spam
