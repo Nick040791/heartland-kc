@@ -110,7 +110,12 @@ const INTERIOR := {
 ## Footprint each model is scaled into (length along -Z, width, height).
 const FOOTPRINT := {
 	"tank": Vector3(3.5, 2.6, 7.4),
-	"heli": Vector3(2.4, 2.2, 6.2),
+	# The Viper was a 6.2 m fuselage, which read as a toy next to the 5.4 m M-ATV
+	# even though an AH-1Z is more than twice its length. Stretched to 9.6 m long
+	# with the width coming from the hull's own 1.63 length-to-span ratio and the
+	# height keeping the real 0.29 height/length. That reads correctly against
+	# the Abrams and still parks on the 8.5 m-radius helipads.
+	"heli": Vector3(3.72, 2.78, 9.6),
 	"armored": Vector3(2.5, 2.1, 5.4),
 	"humvee": Vector3(2.5, 2.1, 5.4),
 	"plane": Vector3(9.5, 2.0, 8.6),

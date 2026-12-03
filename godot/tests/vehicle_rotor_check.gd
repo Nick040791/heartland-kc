@@ -135,5 +135,22 @@ func _init() -> void:
 		quit(1)
 		return
 
-	print("VEHICLE_ROTOR_CHECK main and tail rotor placed, oriented and spinning OK")
+	# --- Size against the other vehicles on the map -------------------------
+	# The Viper used to be a 6.2 m fuselage, barely longer than the 5.4 m M-ATV,
+	# and read as a toy. An AH-1Z is more than twice an M-ATV's length, so pin a
+	# floor here or the model silently shrinks again if the footprint is edited.
+	var hull_len: float = maxf(hull_box.size.x, hull_box.size.z)
+	var humvee_len: float = maxf(
+		VehicleModel.FOOTPRINT["humvee"].x, VehicleModel.FOOTPRINT["humvee"].z)
+	if hull_len < humvee_len * 1.6:
+		push_error("ROTOR_CHECK helicopter is too small: %.2f m fuselage against a %.2f m M-ATV" % [hull_len, humvee_len])
+		quit(1)
+		return
+	# ...but it still has to park on the map's helipads (8.5 m radius).
+	if hull_len > 17.0:
+		push_error("ROTOR_CHECK helicopter is too long for the helipads: %.2f m" % hull_len)
+		quit(1)
+		return
+
+	print("VEHICLE_ROTOR_CHECK rotors placed and spinning, heli scaled against the fleet OK")
 	quit(0)

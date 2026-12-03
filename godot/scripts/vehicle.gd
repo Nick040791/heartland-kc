@@ -167,7 +167,9 @@ func _bounds_for_kind() -> Vector3:
 		"tank":
 			return VehicleModel.FOOTPRINT["tank"] * Vector3(1.0, 0.8, 1.0) if VehicleModel.has_exterior("tank") else Vector3(3.3, 2.1, 6.4)
 		"heli":
-			return Vector3(2.4, 2.6, 5.6)
+			# Follow the authored footprint, or the heli keeps a hitbox sized for
+			# the old 6.2 m body and shots pass through the stretched hull.
+			return VehicleModel.FOOTPRINT["heli"] * Vector3(1.0, 0.62, 0.72)
 		"plane":
 			return VehicleModel.FOOTPRINT["plane"] * Vector3(1.0, 0.6, 1.0) if VehicleModel.has_exterior("plane") else Vector3(6.8, 2.0, 7.2)
 		"boat":
@@ -381,7 +383,12 @@ func _build_cockpit_cam() -> void:
 		_visual.add_child(_cam_cockpit)
 	elif kind == "heli":
 		_cam_cockpit.fov = 76.0
-		_cam_cockpit.position = Vector3(0.0, 1.48, -1.75)
+		# The heli has no authored interior mesh, so this fallback eye is placed
+		# relative to the authored footprint rather than a fixed offset: the old
+		# Vector3(0, 1.48, -1.75) was tuned to a 6.2 m body and left the view
+		# behind the seats once the hull was scaled up.
+		var fp: Vector3 = VehicleModel.FOOTPRINT["heli"]
+		_cam_cockpit.position = Vector3(0.0, fp.y * 0.53, -fp.z * 0.20)
 		_visual.add_child(_cam_cockpit)
 	else:
 		_cam_cockpit.fov = 72.0
