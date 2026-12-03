@@ -33,10 +33,15 @@ const PARTS := {
 			{"side": "front", "x": 0.185, "y": -0.151, "z": 0.315},
 			{"side": "rear", "x": 0.185, "y": -0.151, "z": -0.262},
 		],
-		"cupola_at": Vector3(0.0, 0.198, -0.075),
-		"cupola_size": 0.30,
+		# Measured from the hull: the cupola ring on the roof is centred at
+		# (x -0.006, y 0.198, z -0.029) with an outer radius of 0.132, i.e.
+		# 0.264 across. The previous z of -0.075 dropped the cupola onto the
+		# cargo bed instead of into the ring.
+		"cupola_at": Vector3(-0.006, 0.198, -0.029),
+		"cupola_size": 0.264,
 		"gun_size": 0.34,
 		"gun_dir": 1.0,
+		"gun_rise": 0.05,
 	},
 	"tank": {
 		"hull": "res://assets/vehicles/m1-abrams/m1-abrams_hull.glb",
@@ -364,16 +369,26 @@ static func build_parts(parent: Node3D, kind: String) -> Dictionary:
 	if spec.has("gun") and ResourceLoader.exists(String(spec["gun"])):
 		gun = (load(String(spec["gun"])) as PackedScene).instantiate()
 		gun.name = "Gun"
-		var gun_authored := maxf(_aabb_of(gun).size.x, 1e-4)
-		gun.scale = Vector3.ONE * (float(spec.get("gun_size", 0.34)) / gun_authored)
-		# Mount the gun on the cupola so it inherits the traverse.
+		# The gun is authored barrel-along-+X (a receiver with a thin barrel out
+		# to one side), so it must be yawed onto the vehicle's forward axis first
+		# and its span measured AFTER that yaw - measuring the raw X extent and
+		# then yawing leaves the gun scaled by its barrel length on the wrong axis.
+		gun.rotation.y = -PI * 0.5 * float(spec.get("gun_dir", 1.0))
+		var gun_box := _aabb_of(gun)
+		var gun_span := maxf(maxf(gun_box.size.x, gun_box.size.z), 1e-4)
+		var gun_scale := float(spec.get("gun_size", 0.34)) / gun_span
+		# Mount the gun on the cupola so it inherits the traverse. The cupola is
+		# already scaled for the hull, so divide that out or the gun inherits it
+		# twice and lands a fraction of its intended size.
 		if cupola != null:
-			gun.position = Vector3(0.0, 0.08, 0.0)
-			# Turn the authored +X barrel to point out of the cupola's front.
-			gun.rotation.y = 0.0 if float(spec.get("gun_dir", 1.0)) > 0.0 else PI
+			gun_scale /= maxf(cupola.scale.x, 1e-4)
+		gun.scale = Vector3.ONE * gun_scale
+		# The gun sits on the cupola's ring, so its own mesh centre is the mount.
+		gun.position = spec.get("gun_at", Vector3(0.0, float(spec.get("gun_rise", 0.06)), 0.0))
+		if cupola != null:
 			cupola.add_child(gun)
 		else:
-			gun.position = cupola_at + Vector3(0.0, 0.10, 0.0)
+			gun.position += cupola_at
 			root.add_child(gun)
 		_ensure_materials(gun)
 
