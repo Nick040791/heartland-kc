@@ -40,6 +40,11 @@ var _cam: Camera3D = null
 var _cam_cockpit: Camera3D = null
 var _interior: Node3D = null
 var _model_node: Node3D = null
+var _part_wheels: Array = []      # [{node, front, radius}] for part-assembled vehicles
+var _part_cupola: Node3D = null
+var _part_gun: Node3D = null
+var _wheel_spin := 0.0
+var _wheel_steer := 0.0
 var _interior_model: Node3D = null
 var _steering_wheel: Node3D = null
 var _heli_lift := 0.0
@@ -140,6 +145,20 @@ func _add_mesh_turret(kind_name: String) -> void:
 	_attach_muzzle(_barrel_pivot, t["barrel"], 1.6)
 
 
+## Mounts the aiming pivot on the part-assembled cupola so the existing turret
+## and barrel code drives the authored gun, and the muzzle sits at its tip.
+func _add_part_turret(parts: Dictionary) -> void:
+	if _part_cupola == null:
+		return
+	_turret = _part_cupola
+	_barrel_pivot = Node3D.new()
+	_barrel_pivot.name = "BarrelPivot"
+	_barrel_pivot.position = Vector3(0.0, 0.10, 0.0)
+	_part_cupola.add_child(_barrel_pivot)
+	var muzzle: Vector3 = parts.get("muzzle_local", Vector3(0.0, 0.10, -0.55))
+	_attach_muzzle(_barrel_pivot, muzzle, 1.1)
+
+
 func _bounds_for_kind() -> Vector3:
 	match kind:
 		"tank":
@@ -208,6 +227,15 @@ func _attach_muzzle(parent: Node3D, pos: Vector3, scale_mult: float) -> void:
 func _build_model() -> void:
 	# Prefer the authored mesh; fall back to the procedural body for kinds
 	# without art (cars, police, heli, boats).
+	if VehicleModel.is_part_vehicle(kind):
+		var parts: Dictionary = VehicleModel.build_parts(_visual, kind)
+		if not parts.is_empty():
+			_model_node = parts["root"]
+			_part_wheels = parts["wheels"]
+			_part_cupola = parts["cupola"]
+			_part_gun = parts["gun"]
+			_add_part_turret(parts)
+			return
 	if VehicleModel.has_exterior(kind):
 		var built: Array = VehicleModel.build_exterior(_visual, kind)
 		if not built.is_empty():
@@ -661,6 +689,27 @@ func _move_with_building_impacts() -> void:
 		break
 
 
+## Spins the authored wheels from ground speed and steers the front axle.
+## Wheel meshes are authored with the axle along X, so spin is rotation about X.
+func _animate_wheels(delta: float, steer: float) -> void:
+	if _part_wheels.is_empty():
+		return
+	_wheel_steer = lerpf(_wheel_steer, steer * 0.42, minf(1.0, delta * 8.0))
+	for w in _part_wheels:
+		var node: Node3D = w["node"]
+		if not is_instance_valid(node):
+			continue
+		var radius := maxf(float(w["radius"]), 0.05)
+		# Authored radius is in hull units; the model holder carries the scale.
+		var holder_scale := 1.0
+		if _model_node != null and _model_node.scale.x > 0.0001:
+			holder_scale = _model_node.scale.x
+		var world_radius := radius * holder_scale
+		_wheel_spin = fposmod(_wheel_spin + (_speed / maxf(world_radius, 0.01)) * delta, TAU)
+		node.rotation.x = _wheel_spin
+		node.rotation.y = _wheel_steer if bool(w["front"]) else 0.0
+
+
 func _align_to_floor(delta: float, pitch_bias: float = 0.0) -> void:
 	if _visual == null:
 		return
@@ -851,6 +900,7 @@ func _step_ground(delta: float) -> void:
 	var steer := Input.get_action_strength("move_left") - Input.get_action_strength("move_right")
 	if _steering_wheel:
 		_steering_wheel.rotation.z = lerpf(_steering_wheel.rotation.z, steer * 1.1, minf(1.0, delta * 8.0))
+	_animate_wheels(delta, steer)
 	var braking := Input.is_action_pressed("jump")
 	var max_spd := 28.0 * (0.40 if tracks_damaged else 1.0)
 	if braking:
