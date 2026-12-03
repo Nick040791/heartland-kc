@@ -702,32 +702,21 @@ func _scroll_tracks(delta: float) -> void:
 	if _part_tracks.is_empty():
 		return
 	for tr in _part_tracks:
-		var mm: MultiMesh = tr.get("multimesh")
-		if mm == null:
+		if tr.get("multimesh") == null:
 			continue
-		var centre: PackedVector3Array = tr["centre"]
-		var tangents: PackedVector3Array = tr["tangents"]
-		var count: int = int(tr["count"])
-		var size: Vector3 = tr["link_size"]
-		tr["phase"] = float(tr.get("phase", 0.0)) + _speed * delta * 0.5
-		var phase := float(tr["phase"])
-		for i in range(count):
-			var t := fposmod(phase / maxf(float(count), 1.0) + float(i) / float(count), 1.0)
-			var idx := clampi(int(t * float(count)), 0, count - 1)
-			var pos := centre[idx]
-			var tan := tangents[idx]
-			var basis := Basis(Vector3.RIGHT, Vector3.UP, Vector3.FORWARD)
-			# Orient each link's long axis along the loop tangent.
-			if tan.length_squared() > 0.0001:
-				var up := Vector3(1, 0, 0)
-				var fwd := tan.normalized()
-				var right := fwd.cross(Vector3.UP)
-				if right.length_squared() < 0.0001:
-					right = Vector3.RIGHT
-				right = right.normalized()
-				var nup := right.cross(fwd).normalized()
-				basis = Basis(right, nup, fwd)
-			mm.set_instance_transform(i, Transform3D(basis, pos))
+		var node: Node3D = tr.get("node")
+		# The loop's link positions are in the model holder's authored units, so
+		# one world metre of travel is 1/scale authored units, and the band
+		# advances one link per authored link-pitch travelled.
+		var scale := 1.0
+		if node != null:
+			scale = maxf(node.global_transform.basis.get_scale().x, 0.001)
+		var pitch := float(tr.get("pitch", 0.07))
+		var links := _speed * delta / maxf(pitch * scale, 0.0001)
+		tr["phase"] = float(tr.get("phase", 0.0)) + links
+		# The layout lives with the track builder so the build-time pass and the
+		# per-frame pass can never drift apart.
+		VehicleModel._layout_track_links(tr)
 
 
 func _animate_wheels(delta: float, steer: float) -> void:
@@ -869,9 +858,6 @@ func _step_heli(delta: float) -> void:
 		_part_main_rotor.rotation.y += delta * 28.0
 	if _part_tail_rotor:
 		_part_tail_rotor.rotation.x += delta * 42.0
-	# Procedural tracks scroll their links instead of spinning a mesh.
-	_scroll_tracks(delta)
-
 	var fwd_in := Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
 	var strafe_in := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 	var trigs := _gamepad_triggers()
@@ -925,6 +911,10 @@ func _step_tank(delta: float) -> void:
 	_move_with_building_impacts()
 
 	_align_to_floor(delta, clampf(-throttle * 0.035, -0.05, 0.05))
+
+	# Procedural tracks scroll their links instead of spinning a mesh. This used
+	# to live only in _step_heli, so a tank's tracks never moved at all.
+	_scroll_tracks(delta)
 
 	if _turret:
 		var target_y := wrapf(_look_yaw - rotation.y, -PI, PI)

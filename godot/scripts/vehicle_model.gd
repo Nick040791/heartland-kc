@@ -61,11 +61,15 @@ const PARTS := {
 		# 2.05 m tall against a 7.4 x 2.4 m hull), so the tracks are built
 		# procedurally from scrolling links instead of stretching that mesh.
 		"procedural_tracks": true,
-		"track_len_frac": 0.96,
-		"track_height": 0.80,
-		"track_width": 0.10,
-		"track_inset": 0.06,
-		"link_pitch": 0.075,
+		"track_len_frac": 0.92,
+		# Measured from the hull mesh: the road-wheel band runs y -0.164 (ground)
+		# to about -0.05, so the loop is 0.114 tall against a 0.327 hull - the old
+		# 0.80 made it 0.26, taller than the wheels it wraps. The wheels' outer
+		# face is at |z| 0.272, so the loop is centred just inboard of that.
+		"track_height": 0.36,
+		"track_width": 0.094,
+		"track_x": 0.225,
+		"link_pitch": 0.070,
 	},
 	"heli": {
 		"hull": "res://assets/vehicles/viper/viper_hull.glb",
@@ -334,10 +338,13 @@ static func build_parts(parent: Node3D, kind: String) -> Dictionary:
 		cupola.name = "TurretModel"
 		cupola.position = spec.get("turret_at", Vector3(0.0, 0.164, 0.0))
 		var tr_aabb := _aabb_of(cupola)
-		# The turret mesh already models the gun, so scale it by its LONG axis
-		# against a fraction of the hull, not by its width.
+		# The turret mesh already models the gun, so scale it by its LONG axis.
+		# The reference has to be the hull's long horizontal axis, not its Z
+		# extent: the Abrams hull is authored long in X, so reading Z sized the
+		# turret against the hull's WIDTH and left it a third of its real size.
 		var tr_long := maxf(tr_aabb.size.x, maxf(tr_aabb.size.y, tr_aabb.size.z))
-		var wanted := hull_aabb.size.z * float(spec.get("turret_long", 0.58))
+		var hull_long := maxf(hull_aabb.size.x, hull_aabb.size.z)
+		var wanted := hull_long * float(spec.get("turret_long", 0.58))
 		cupola.scale = Vector3.ONE * (wanted / maxf(tr_long, 1e-4))
 		root.add_child(cupola)
 		_ensure_materials(cupola)
@@ -615,17 +622,23 @@ static func _ensure_materials(root: Node) -> void:
 ## The loop is a closed band in the ZY plane: straight top/bottom runs plus
 ## half-rounds at each end, so links wrap continuously and never distort.
 static func _build_tracks(root: Node3D, spec: Dictionary, hull_aabb: AABB) -> Array:
-	var hull_len := hull_aabb.size.z
+	# The tracks run front-to-back, so their length is the hull's LONG horizontal
+	# axis - not its Z extent. The Abrams is authored long in X, and reading Z
+	# here made its tracks a third of the hull's length and only half as tall.
+	var long_axis := 0 if hull_aabb.size.x >= hull_aabb.size.z else 2
+	var hull_len := hull_aabb.size.x if long_axis == 0 else hull_aabb.size.z
 	var hull_h := hull_aabb.size.y
 	var track_len := hull_len * float(spec.get("track_len_frac", 0.96))
 	var track_h := hull_h * float(spec.get("track_height", 0.80))
 	var width := float(spec.get("track_width", 0.10))
-	var half_x := maxf(hull_aabb.size.x * 0.5 - float(spec.get("track_inset", 0.06)), 0.01)
+	# The lateral half-extent is the axis that ISN'T the length. `track_x`
+	# overrides it outright: the loop has to wrap the road wheels, so it belongs
+	# near the hull's outer face, not inset toward the centre line.
+	var lateral := hull_aabb.size.z if long_axis == 0 else hull_aabb.size.x
+	var half_x := float(spec.get("track_x", lateral * 0.5 - float(spec.get("track_inset", 0.06))))
+	half_x = maxf(half_x, 0.01)
 
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.13, 0.13, 0.14)
-	mat.roughness = 0.82
-	mat.metallic = 0.35
+	var mat := _track_material()
 
 	# Perimeter walk: two straights + two half-circles.
 	var r := track_h * 0.5
@@ -633,7 +646,9 @@ static func _build_tracks(root: Node3D, spec: Dictionary, hull_aabb: AABB) -> Ar
 	var perim := 2.0 * straight + TAU * r
 	var pitch := float(spec.get("link_pitch", 0.075))
 	var count := maxi(8, int(round(perim / pitch)))
-	var link_size := Vector3(width, hull_h * 0.055, maxf(perim / float(count), 0.02))
+	# Link thickness scales with the loop, not the hull: tying it to hull_h made
+	# the links slab-like once the loop was sized correctly.
+	var link_size := Vector3(width, track_h * 0.10, maxf(perim / float(count), 0.02))
 
 	var out: Array = []
 	for side in [-1.0, 1.0]:
@@ -661,9 +676,97 @@ static func _build_tracks(root: Node3D, spec: Dictionary, hull_aabb: AABB) -> Ar
 			var d := _track_point(float(i) / float(count), straight, r)
 			centre.append(d[0])
 			tangents.append(d[1])
-		out.append({"node": holder, "multimesh": mm, "centre": centre, "tangents": tangents,
-			"count": count, "link_size": link_size})
+		# Lay the links out now. This used to be left entirely to
+		# _scroll_tracks(), which was only ever called from _step_heli() - so a
+		# tank spawned with every link stacked at the loop origin and never moved.
+		# Real spacing between adjacent links around the loop, in authored units.
+		# Scrolling must use this, not the link's own length: the links are spaced
+		# slightly apart, so using half the link length drove the band at twice
+		# ground speed and the tread visibly slipped.
+		var entry := {"node": holder, "multimesh": mm, "centre": centre, "tangents": tangents,
+			"count": count, "link_size": link_size, "phase": 0.0,
+			"pitch": perim / float(count)}
+		_layout_track_links(entry)
+		out.append(entry)
 	return out
+
+
+## Writes the link transforms for the loop's current phase. Called once at build
+## time and again every frame while the vehicle rolls.
+static func _layout_track_links(entry: Dictionary) -> void:
+	var mm: MultiMesh = entry["multimesh"]
+	var centre: PackedVector3Array = entry["centre"]
+	var tangents: PackedVector3Array = entry["tangents"]
+	var count: int = int(entry["count"])
+	# `phase` is measured in LINK units (fractional links travelled), not in loop
+	# fractions, so one link of travel advances the band by exactly one link.
+	var phase := float(entry.get("phase", 0.0))
+	for i in range(count):
+		var t := fposmod((phase + float(i)) / maxf(float(count), 1.0), 1.0)
+		var idx := clampi(int(t * float(count)), 0, count - 1)
+		var pos := centre[idx]
+		var tan := tangents[idx]
+		var basis := Basis(Vector3.RIGHT, Vector3.UP, Vector3.FORWARD)
+		# Orient each link's long axis along the loop tangent.
+		if tan.length_squared() > 0.0001:
+			var fwd := tan.normalized()
+			var right := fwd.cross(Vector3.UP)
+			if right.length_squared() < 0.0001:
+				right = Vector3.RIGHT
+			right = right.normalized()
+			var nup := right.cross(fwd).normalized()
+			basis = Basis(right, nup, fwd)
+		mm.set_instance_transform(i, Transform3D(basis, pos))
+
+
+## Track link material. The links are a single shared MultiMesh box, so a
+## per-link mesh cannot carry tread detail; instead a small procedurally
+## generated texture gives each link a steel face, a raised centre pad and dark
+## gaps, which reads as segmentation once UV-mapped across the loop. No image
+## files, so it stays low-texture like the rest of the vehicles.
+static func _track_material() -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	# albedo_color multiplies albedo_texture, so it stays white or the tread is
+	# darkened twice and the loop reads as a black slab.
+	mat.albedo_color = Color(1.0, 1.0, 1.0)
+	mat.roughness = 0.78
+	mat.metallic = 0.30
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.albedo_texture = _track_texture()
+	# The links are a plain BoxMesh, which already carries UVs, so the tread maps
+	# onto each link face without any projection. Triplanar was tried here and is
+	# not usable: world-space triplanar on a MultiMesh renders black under the
+	# gl_compatibility renderer this project targets.
+	return mat
+
+
+## 32x32 procedural track-link face: a steel link with a darker outer edge, a
+## bright centre pad and a worn highlight along one edge.
+static func _track_texture() -> ImageTexture:
+	var size := 32
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	for y in range(size):
+		for x in range(size):
+			var u := float(x) / float(size - 1)
+			var v := float(y) / float(size - 1)
+			# Dark gap around each link so the loop reads as separate pads.
+			var edge := minf(minf(u, 1.0 - u), minf(v, 1.0 - v))
+			var col := Color(0.50, 0.50, 0.53)
+			if edge < 0.10:
+				col = Color(0.26, 0.26, 0.28)
+			elif edge < 0.18:
+				col = Color(0.38, 0.38, 0.40)
+			# Raised centre pad.
+			elif absf(u - 0.5) < 0.22 and absf(v - 0.5) < 0.30:
+				col = Color(0.62, 0.62, 0.65)
+			# Worn highlight along the leading edge of the pad.
+			if absf(v - 0.5) < 0.32 and u > 0.20 and u < 0.28:
+				col = Color(0.74, 0.74, 0.77)
+			# A little deterministic grain so flat faces are not plastic.
+			var g := float((x * 7 + y * 13) % 11) / 11.0 * 0.05 - 0.025
+			col = Color(col.r + g, col.g + g, col.b + g)
+			img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
 
 
 ## Point + tangent at normalised distance `t` around the loop (0..1).
