@@ -34,15 +34,48 @@ const PARTS := {
 			{"side": "rear", "x": 0.185, "y": -0.151, "z": -0.262},
 		],
 		"cupola_at": Vector3(0.0, 0.198, -0.075),
-		# Each loose part is authored normalised to ~1 unit, so these are the
-		# part's size in HULL units (hull is 1.0 long), not world metres.
 		"cupola_size": 0.30,
 		"gun_size": 0.34,
-		# Authored barrel points +X; the holder yaws 180 deg, so the gun needs
-		# to face -X in its own space to point along the vehicle's forward.
 		"gun_dir": 1.0,
 	},
+	"tank": {
+		"hull": "res://assets/vehicles/m1-abrams/m1-abrams_hull.glb",
+		# The Abrams is authored nose-at-+Z in Z and long in X, so it is yawed
+		# 90 deg to put the length along +Z before the usual 180 deg.
+		"hull_len": 1.0,
+		"hull_yaw": PI * 0.5,
+		"turret": "res://assets/vehicles/m1-abrams/m1-abrams_turret.glb",
+		"turret_at": Vector3(0.0, 0.163, -0.045),
+		"turret_size": 0.52,
+		"turret_long": 0.58,
+		"barrel": "res://assets/vehicles/m1-abrams/m1-abrams_barrell.glb",
+		"barrel_len": 0.62,
+		"barrel_from": Vector3(0.0, 0.02, -0.16),
+		"barrel_forward": true,
+		# The supplied track GLB is proportioned as a short unit (4.3 m long and
+		# 2.05 m tall against a 7.4 x 2.4 m hull), so the tracks are built
+		# procedurally from scrolling links instead of stretching that mesh.
+		"procedural_tracks": true,
+		"track_len_frac": 0.96,
+		"track_height": 0.80,
+		"track_width": 0.10,
+		"track_inset": 0.06,
+		"link_pitch": 0.075,
+	},
+	"heli": {
+		"hull": "res://assets/vehicles/viper/viper_hull.glb",
+		"hull_len": 1.0,
+		"main_rotor": "res://assets/vehicles/viper/viper_main_rotor.glb",
+		"main_rotor_at": Vector3(0.0, 0.175, 0.02),
+		"main_rotor_size": 1.0,
+		"tail_rotor": "res://assets/vehicles/viper/viper_tail_rotor.glb",
+		"tail_rotor_at": Vector3(0.0, 0.235, -0.455),
+		"tail_rotor_size": 0.22,
+		# Nose cannon, roughly where the procedural heli put its muzzle.
+		"muzzle_local": Vector3(0.0, -0.10, 0.62),
+	},
 }
+
 ## Cockpit meshes. The Humvee has no authored cockpit right now (its old
 ## `m-atv_interior.glb` was replaced by the part set), so it falls back to the
 ## procedural dashboard in `vehicle.gd` until a new interior mesh is supplied.
@@ -53,6 +86,7 @@ const INTERIOR := {
 ## Footprint each model is scaled into (length along -Z, width, height).
 const FOOTPRINT := {
 	"tank": Vector3(3.5, 2.6, 7.4),
+	"heli": Vector3(2.4, 2.2, 6.2),
 	"armored": Vector3(2.5, 2.1, 5.4),
 	"humvee": Vector3(2.5, 2.1, 5.4),
 	"plane": Vector3(9.5, 2.0, 8.6),
@@ -212,8 +246,11 @@ static func build_parts(parent: Node3D, kind: String) -> Dictionary:
 	root.scale = Vector3.ONE * s
 	parent.add_child(root)
 
+	# Some hulls are authored long along X (the Abrams); spin the hull itself so
+	# the length lies along Z for the rest of the assembly.
 	var hull: Node3D = hull_ps.instantiate()
 	hull.name = "Hull"
+	hull.rotation.y = float(spec.get("hull_yaw", 0.0))
 	root.add_child(hull)
 	_ensure_materials(hull)
 
@@ -225,7 +262,9 @@ static func build_parts(parent: Node3D, kind: String) -> Dictionary:
 	root.position.y = -ground_y * s
 
 	var wheels: Array = []
-	var wheel_ps: PackedScene = load(String(spec["wheel"]))
+	var wheel_ps: PackedScene = null
+	if spec.has("wheel"):
+		wheel_ps = load(String(spec["wheel"]))
 	if wheel_ps != null:
 		# The wheel mesh is authored at the origin, axle along X, ~1 unit across.
 		var probe: Node = wheel_ps.instantiate()
@@ -249,8 +288,56 @@ static func build_parts(parent: Node3D, kind: String) -> Dictionary:
 				_ensure_materials(w)
 				wheels.append({"node": holder, "front": String(axle["side"]) == "front", "radius": radius})
 
+	var tracks: Array = []
+	if bool(spec.get("procedural_tracks", false)):
+		tracks = _build_tracks(root, spec, hull_aabb)
+
 	var cupola: Node3D = null
 	var gun: Node3D = null
+
+	# Rotating parts (helicopter rotors).
+	var main_rotor: Node3D = null
+	var tail_rotor: Node3D = null
+	if spec.has("main_rotor") and ResourceLoader.exists(String(spec["main_rotor"])):
+		main_rotor = (load(String(spec["main_rotor"])) as PackedScene).instantiate()
+		main_rotor.position = spec.get("main_rotor_at", Vector3(0.0, 0.2, 0.0))
+		var mr := maxf(_aabb_of(main_rotor).size.z, 1e-4)
+		main_rotor.scale = Vector3.ONE * (float(spec.get("main_rotor_size", 1.0)) / mr)
+		root.add_child(main_rotor)
+		_ensure_materials(main_rotor)
+	if spec.has("tail_rotor") and ResourceLoader.exists(String(spec["tail_rotor"])):
+		tail_rotor = (load(String(spec["tail_rotor"])) as PackedScene).instantiate()
+		tail_rotor.position = spec.get("tail_rotor_at", Vector3(0.0, 0.12, -0.47))
+		var tr := maxf(_aabb_of(tail_rotor).size.y, 1e-4)
+		tail_rotor.scale = Vector3.ONE * (float(spec.get("tail_rotor_size", 0.22)) / tr)
+		root.add_child(tail_rotor)
+		_ensure_materials(tail_rotor)
+
+	# Traversing turret + elevating barrel (authored separate from the hull).
+	if spec.has("turret") and ResourceLoader.exists(String(spec["turret"])):
+		cupola = (load(String(spec["turret"])) as PackedScene).instantiate()
+		cupola.name = "TurretModel"
+		cupola.position = spec.get("turret_at", Vector3(0.0, 0.164, 0.0))
+		var tr_aabb := _aabb_of(cupola)
+		# The turret mesh already models the gun, so scale it by its LONG axis
+		# against a fraction of the hull, not by its width.
+		var tr_long := maxf(tr_aabb.size.x, maxf(tr_aabb.size.y, tr_aabb.size.z))
+		var wanted := hull_aabb.size.z * float(spec.get("turret_long", 0.58))
+		cupola.scale = Vector3.ONE * (wanted / maxf(tr_long, 1e-4))
+		root.add_child(cupola)
+		_ensure_materials(cupola)
+		if spec.has("barrel") and ResourceLoader.exists(String(spec["barrel"])):
+			var barrel: Node3D = (load(String(spec["barrel"])) as PackedScene).instantiate()
+			barrel.name = "BarrelModel"
+			var b_len := float(spec.get("barrel_len", 0.62))
+			var b_scale := b_len / maxf(_aabb_of(barrel).size.z, 1e-4)
+			barrel.scale = Vector3.ONE * b_scale
+			# The barrel is authored centred and long in Z. `barrel_from` is the
+			# mantlet position (in turret units) where its breech end should sit.
+			var from: Vector3 = spec.get("barrel_from", Vector3(0.0, 0.02, -0.16))
+			var back := 1.0 if bool(spec.get("barrel_forward", true)) else -1.0
+			barrel.position = from + Vector3(0.0, 0.0, -back * b_len * 0.5)
+			cupola.add_child(barrel)
 	# Cupola sits on the hull roof unless the spec overrides the height.
 	var cupola_at: Vector3 = spec.get("cupola_at", Vector3.ZERO)
 	if not spec.has("cupola_at"):
@@ -286,9 +373,12 @@ static func build_parts(parent: Node3D, kind: String) -> Dictionary:
 		"scale": s,
 		"ground_y": ground_y,
 		"wheels": wheels,
+		"tracks": tracks,
 		"cupola": cupola,
 		"gun": gun,
-		"muzzle_local": Vector3(0.0, 0.10, -0.55),
+		"main_rotor": main_rotor,
+		"tail_rotor": tail_rotor,
+		"muzzle_local": spec.get("muzzle_local", Vector3(0.0, 0.10, -0.55)),
 	}
 
 
@@ -308,3 +398,84 @@ static func _ensure_materials(root: Node) -> void:
 				fb.roughness = 0.72
 				mi.material_override = fb
 				break
+
+
+## Builds a scrolling tank track out of instanced link boxes.
+## Returns [{node, links: MultiMesh, link_pitch: float, speed: float}].
+## The loop is a closed band in the ZY plane: straight top/bottom runs plus
+## half-rounds at each end, so links wrap continuously and never distort.
+static func _build_tracks(root: Node3D, spec: Dictionary, hull_aabb: AABB) -> Array:
+	var hull_len := hull_aabb.size.z
+	var hull_h := hull_aabb.size.y
+	var track_len := hull_len * float(spec.get("track_len_frac", 0.96))
+	var track_h := hull_h * float(spec.get("track_height", 0.80))
+	var width := float(spec.get("track_width", 0.10))
+	var half_x := maxf(hull_aabb.size.x * 0.5 - float(spec.get("track_inset", 0.06)), 0.01)
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.13, 0.13, 0.14)
+	mat.roughness = 0.82
+	mat.metallic = 0.35
+
+	# Perimeter walk: two straights + two half-circles.
+	var r := track_h * 0.5
+	var straight := maxf(track_len - track_h, 0.05)
+	var perim := 2.0 * straight + TAU * r
+	var pitch := float(spec.get("link_pitch", 0.075))
+	var count := maxi(8, int(round(perim / pitch)))
+	var link_size := Vector3(width, hull_h * 0.055, maxf(perim / float(count), 0.02))
+
+	var out: Array = []
+	for side in [-1.0, 1.0]:
+		var holder := Node3D.new()
+		holder.name = "Track_%s" % ("L" if side < 0.0 else "R")
+		holder.position = Vector3(half_x * side, hull_aabb.position.y + track_h * 0.5, 0.0)
+		root.add_child(holder)
+
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var box := BoxMesh.new()
+		box.size = link_size
+		mm.mesh = box
+		mm.instance_count = count
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Links"
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		holder.add_child(mmi)
+
+		# Precompute the loop's centreline so scrolling only rotates the phase.
+		var centre := PackedVector3Array()
+		var tangents := PackedVector3Array()
+		for i in range(count + 1):
+			var d := _track_point(float(i) / float(count), straight, r)
+			centre.append(d[0])
+			tangents.append(d[1])
+		out.append({"node": holder, "multimesh": mm, "centre": centre, "tangents": tangents,
+			"count": count, "link_size": link_size})
+	return out
+
+
+## Point + tangent at normalised distance `t` around the loop (0..1).
+## Runs: bottom (front->rear), front half-round, top (rear->front), rear round.
+static func _track_point(t: float, straight: float, r: float) -> Array:
+	var arc := PI * r
+	var leg := straight + arc
+	var total := 2.0 * leg
+	var d := fposmod(t, 1.0) * total
+	# Bottom straight goes -Z (forward) at y = -r.
+	if d < straight:
+		return [Vector3(0, -r, d - straight * 0.5), Vector3(0, 0, 1)]
+	d -= straight
+	# Front half-round (from bottom to top around +Z end).
+	if d < arc:
+		var a := -PI * 0.5 + (d / arc) * PI
+		return [Vector3(0, r * sin(a), straight * 0.5 + r * cos(a)), Vector3(0, cos(a), -sin(a))]
+	d -= arc
+	# Top straight goes +Z (rearward) at y = +r.
+	if d < straight:
+		return [Vector3(0, r, straight * 0.5 - d), Vector3(0, 0, -1)]
+	d -= straight
+	# Rear half-round.
+	var a2 := PI * 0.5 + (d / arc) * PI
+	return [Vector3(0, r * sin(a2), -straight * 0.5 + r * cos(a2)), Vector3(0, cos(a2), -sin(a2))]

@@ -41,8 +41,11 @@ var _cam_cockpit: Camera3D = null
 var _interior: Node3D = null
 var _model_node: Node3D = null
 var _part_wheels: Array = []      # [{node, front, radius}] for part-assembled vehicles
+var _part_tracks: Array = []
 var _part_cupola: Node3D = null
 var _part_gun: Node3D = null
+var _part_main_rotor: Node3D = null
+var _part_tail_rotor: Node3D = null
 var _wheel_spin := 0.0
 var _wheel_steer := 0.0
 var _interior_model: Node3D = null
@@ -232,8 +235,11 @@ func _build_model() -> void:
 		if not parts.is_empty():
 			_model_node = parts["root"]
 			_part_wheels = parts["wheels"]
+			_part_tracks = parts.get("tracks", [])
 			_part_cupola = parts["cupola"]
 			_part_gun = parts["gun"]
+			_part_main_rotor = parts.get("main_rotor")
+			_part_tail_rotor = parts.get("tail_rotor")
 			_add_part_turret(parts)
 			return
 	if VehicleModel.has_exterior(kind):
@@ -691,8 +697,41 @@ func _move_with_building_impacts() -> void:
 
 ## Spins the authored wheels from ground speed and steers the front axle.
 ## Wheel meshes are authored with the axle along X, so spin is rotation about X.
+## Walks the MultiMesh links around the precomputed track loop by ground speed.
+func _scroll_tracks(delta: float) -> void:
+	if _part_tracks.is_empty():
+		return
+	for tr in _part_tracks:
+		var mm: MultiMesh = tr.get("multimesh")
+		if mm == null:
+			continue
+		var centre: PackedVector3Array = tr["centre"]
+		var tangents: PackedVector3Array = tr["tangents"]
+		var count: int = int(tr["count"])
+		var size: Vector3 = tr["link_size"]
+		tr["phase"] = float(tr.get("phase", 0.0)) + _speed * delta * 0.5
+		var phase := float(tr["phase"])
+		for i in range(count):
+			var t := fposmod(phase / maxf(float(count), 1.0) + float(i) / float(count), 1.0)
+			var idx := clampi(int(t * float(count)), 0, count - 1)
+			var pos := centre[idx]
+			var tan := tangents[idx]
+			var basis := Basis(Vector3.RIGHT, Vector3.UP, Vector3.FORWARD)
+			# Orient each link's long axis along the loop tangent.
+			if tan.length_squared() > 0.0001:
+				var up := Vector3(1, 0, 0)
+				var fwd := tan.normalized()
+				var right := fwd.cross(Vector3.UP)
+				if right.length_squared() < 0.0001:
+					right = Vector3.RIGHT
+				right = right.normalized()
+				var nup := right.cross(fwd).normalized()
+				basis = Basis(right, nup, fwd)
+			mm.set_instance_transform(i, Transform3D(basis, pos))
+
+
 func _animate_wheels(delta: float, steer: float) -> void:
-	if _part_wheels.is_empty():
+	if not _part_main_rotor and not _part_tail_rotor and _part_wheels.is_empty():
 		return
 	_wheel_steer = lerpf(_wheel_steer, steer * 0.42, minf(1.0, delta * 8.0))
 	for w in _part_wheels:
@@ -825,6 +864,13 @@ func _step_heli(delta: float) -> void:
 		_rotor_hub.rotation.y += delta * 28.0
 	if _tail_rotor:
 		_tail_rotor.rotation.x += delta * 42.0
+	# Authored (part-assembled) rotors spin on the same cadence.
+	if _part_main_rotor:
+		_part_main_rotor.rotation.y += delta * 28.0
+	if _part_tail_rotor:
+		_part_tail_rotor.rotation.x += delta * 42.0
+	# Procedural tracks scroll their links instead of spinning a mesh.
+	_scroll_tracks(delta)
 
 	var fwd_in := Input.get_action_strength("move_forward") - Input.get_action_strength("move_back")
 	var strafe_in := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")

@@ -55,9 +55,15 @@ func _init() -> void:
 		else:
 			assert("ALT" in hud.vehicle_label.text and "HDG" in hud.vehicle_label.text)
 		if kind == "heli":
-			assert(aircraft._tail_rotor.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-			for blade in aircraft._rotor_hub.get_children():
-				assert(blade.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+			# The Viper is assembled from parts, so the procedural rotor nodes
+			# only exist for the fallback body.
+			if aircraft._rotor_hub != null:
+				assert(aircraft._tail_rotor.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+				for blade in aircraft._rotor_hub.get_children():
+					assert(blade.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+			else:
+				assert(aircraft._part_main_rotor != null and aircraft._part_tail_rotor != null,
+					"part-assembled heli must expose both rotors")
 	var dead = npcs.spawn_actor({"type": "thug", "x": base.x + 90, "z": base.z})
 	dead.take_damage(999.0)
 	dead._physics_process(7.0)
